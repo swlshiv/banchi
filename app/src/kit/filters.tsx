@@ -101,7 +101,7 @@ export type FilterBarCount = {
   /** Rows the resting view leaves out that no facet names; `count` is how many, shown or not, and 0 draws nothing
    *  (a screen whose empty state says them passes it). While they are left out, the line says `count` and `words`
    *  after "N of M" and draws `press`, which shows them. Once `shown`, `undo` stands in that place and leaves them out
-   *  again, as Clear does. */
+   *  again, as Clear does. The line keeps the room of the first sentence, so a second press at the same point works. */
   readonly aside?: {
     readonly count: number
     readonly words: string
@@ -243,7 +243,11 @@ export function FilterBar<K extends string = string>({
   const offer =
     aside === undefined || aside.count === 0
       ? undefined
-      : { label: aside.shown ? aside.undo : aside.press, onPress: () => aside.onChange(!aside.shown) }
+      : {
+          label: aside.shown ? aside.undo : aside.press,
+          onPress: () => aside.onChange(!aside.shown),
+          held: { shown: count.shown - (aside.shown ? aside.count : 0), also: `${countText(aside.count)} ${aside.words}` },
+        }
   const omitNarrow = count.wideOnly === true && leftOut === null && aside?.shown !== true
   const clearable = active > 0 || typed !== '' || hideMoved
   const clearAll = () => {

@@ -555,8 +555,8 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-walkall,
 .orders-walk-tools .bn-btn { min-height: var(--bn-control-h-lg); }
 
-/* The buyer count beside the walk button: a caption. It holds the room of every ticked row (`data-room`),
-   so a sale that closes a buyer moves neither it nor the button. */
+/* The buyer count beside the walk button: a caption. It holds the room of every row that can be walked (`data-room`),
+   so a tick, or a sale that closes a buyer, moves neither it nor the button. */
 .orders-walkall-caption { display: inline-grid; justify-items: end; margin-inline-end: var(--bn-2); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .orders-walkall-caption > span,
 .orders-walkall-caption::after { grid-area: 1 / 1; }

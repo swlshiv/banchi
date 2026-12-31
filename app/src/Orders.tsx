@@ -1148,9 +1148,9 @@ function joinPhrases(parts: string[]): string {
  *  several lines are offered the same copies (`copiesBySku`). */
 const pickOf = (line: ResolvedLine): number => Math.max(0, line.owed - line.outstanding)
 
-/** An open order of this buyer has a line with a copy on hand to pull. */
-const hasPick = (group: BuyerGroup, answers: ReadonlyMap<string, ResolvedOrder>): boolean =>
-  group.open.some((order) => (answers.get(order.key)?.lines ?? []).some((line) => pickOf(line) > 0))
+/** One of these orders has a line with a copy on hand to pull. */
+const hasPick = (orders: readonly OrderRow[], answers: ReadonlyMap<string, ResolvedOrder>): boolean =>
+  orders.some((order) => (answers.get(order.key)?.lines ?? []).some((line) => pickOf(line) > 0))
 
 /** The buyers seen, within one view, as one who can be pulled (`pickable`) or with an order still to send
  *  (`waiting`). `sig` names the view. */
@@ -4286,7 +4286,7 @@ function PullStage({
   /* A BUYER FINISHED ON THIS SCREEN STAYS ON IT, marked done, until the next visit (the owner's
      "nothing jumps" ruling, FLT-22, read for this list; UX-197): the last Mark sold never pulls
      the row, or the walk, out from under the hand. A STAND-DOWN IS NOT A FINISH: it is the press
-     that takes a buyer out of Open, so the list counts the buyers the headline counts. */
+     that takes a buyer out of Open. */
   /* Keyed by buyer. A finished buyer owes nothing, so it sorts with the ready buyers (D296): it
      has no open order left to say so itself. */
   /* TAKEN IN THE RENDER THAT SEES THE BUYER FINISH (React's "adjust state during render"), never in
@@ -4346,7 +4346,7 @@ function PullStage({
     matchQuery(query, { text: [group.name, buyerLabel(group), ...group.orders.map((order) => order.number), ...group.orders.map(shipToOf)] })
   /* A buyer still owed a copy that is on hand. A finished or done buyer has nothing to pull and
      stays: "Hide unpullable" hides open buyers only. */
-  const groupPullable = (group: BuyerGroup) => group.open.length === 0 || hasPick(group, answers)
+  const groupPullable = (group: BuyerGroup) => group.open.length === 0 || hasPick(group.open, answers)
   /* MEMBERSHIP IS FROZEN WHEN TAKEN (D181, D313): a sale that takes a buyer's last on-hand card, or closes the last
      order still to send, must not drop the buyer from the list under the hand. `pins` is who was pullable, and who had
      an order to send, when the view was last set by an explicit input (the same moment `take` below is retaken), and
@@ -4636,9 +4636,11 @@ function PullStage({
     () => new Set(shownSig.split('\n').filter((key) => key !== '' && (walkTicked.has(key) || (walkableByGroup.get(key)?.length ?? 0) > 0))),
     [shownSig, walkableByGroup, walkTicked],
   )
-  /* START WALK TICKS ONLY A BUYER WITH SOMETHING TO PICK, and keeps the ticks a person made. The demo ticks every
-     walkable buyer (`IS_DEMO`). */
-  const pickSig = shownGroups.filter((group) => IS_DEMO || kept(group)).map((group) => group.key).join('\n')
+  /* START WALK TICKS ONLY A BUYER WITH SOMETHING TO PICK NOW, not one the view still holds from before a sale
+     (`pins`), and keeps the ticks a person made. A buyer with no open order is asked about the orders the walk would
+     take. The demo ticks every walkable buyer (`IS_DEMO`). */
+  const canPick = (group: BuyerGroup) => hasPick(group.open.length > 0 ? group.open : (walkableByGroup.get(group.key) ?? []), answers)
+  const pickSig = shownGroups.filter((group) => IS_DEMO || canPick(group)).map((group) => group.key).join('\n')
   const startKeys = useMemo(() => {
     const pickable = new Set(pickSig.split('\n'))
     return new Set([...tickableKeys].filter((key) => walkTicked.has(key) || pickable.has(key)))
@@ -4913,11 +4915,23 @@ function PullStage({
      IT SITS IN THE FILTER BAR, JUST BEFORE THE COUNT OF THE ROWS IT WALKS (the owner's ruling).
      The count is last, so a count that changes width never moves it. */
   const allTicked = startKeys.size > 0 && [...startKeys].every((key) => walkTicked.has(key))
+  /* THE BUTTON KEEPS ITS ROOM (D313), unseen while fewer than two buyers make a walk, so a tick, a sale or the count
+     line's press moves nothing. The room counts every row this view can walk, the held-back ones too, and a buyer a
+     sale has since closed (`pins`). */
+  const roomFor = base.filter(
+    (group) =>
+      passesFeed(group) &&
+      passesSearch(group) &&
+      passesHide(group) &&
+      passesShow(group) &&
+      (walkTicked.has(group.key) || pins.pickable.has(group.key) || (walkableByGroup.get(group.key)?.length ?? 0) > 0),
+  ).length
+  const walkOffered = startKeys.size >= 2
   const walkAll =
-    startKeys.size < 2 ? null : (
+    roomFor < 2 ? null : (
       <Button
         size="sm"
-        className="orders-walkall"
+        className={walkOffered ? 'orders-walkall' : 'orders-walkall bn-unseen'}
         aria-pressed={allTicked}
         onClick={() => {
           setWalkNote(null)
@@ -4925,22 +4939,29 @@ function PullStage({
           if (!allTicked) walk.startOnFirstStop()
         }}
       >
-        {allTicked ? 'Stop' : 'Start Walk'}
+        {/* Both words stand in the room of the longer one. */}
+        <span className="bn-room" data-room="Start Walk">
+          <span>{allTicked ? 'Stop' : 'Start Walk'}</span>
+        </span>
       </Button>
     )
   /* A ticked buyer whose last order closed keeps the tick and leaves every "N buyers" count. */
   const openTickable = [...startKeys].filter((key) => (walkableByGroup.get(key)?.length ?? 0) > 0).length
   const walkAllCaption =
     walkAll === null ? null : (
-      <span className="orders-walkall-caption" data-room={countOf(startKeys.size, 'buyer')}>
-        <span>{openTickable === 0 ? null : countOf(openTickable, 'buyer')}</span>
+      <span className="orders-walkall-caption" data-room={countOf(roomFor, 'buyer')}>
+        <span>{!walkOffered || openTickable === 0 ? null : countOf(openTickable, 'buyer')}</span>
       </span>
     )
 
   const searched = query.trim() !== ''
   const nothingOwed = shows.every((value) => value === 'open') && statuses.length === 0 && !hideUnknown && !allGroups.some(inOpenBase)
+  /* A buyer the search finds and the list leaves off: the empty state says so, never "no match". */
+  const hiddenMatches = searched ? allGroups.filter(passesSearch).length : 0
+  /* Every buyer the search finds is one the hold keeps off: no filter hides them. */
+  const heldMatches = hiddenMatches > 0 && shippedCount === hiddenMatches
   /* The empty state below the bar is the one place that says the held buyers and draws their press. */
-  const heldEmpty = shownGroups.length === 0 && !searched && !nothingOwed && shippedCount > 0
+  const heldEmpty = shownGroups.length === 0 && shippedCount > 0 && (searched ? heldMatches : !nothingOwed)
 
   const filterBar = (
     <FilterBar<OrderSortKey>
@@ -5063,8 +5084,13 @@ function PullStage({
 
   /* ONE EMPTY STATE, AND NOTHING UNDER IT (UX-234): no buyer panel, no walk, until a row shows. */
   if (shownGroups.length === 0) {
-    /* A buyer the search finds and a filter or a hide toggle keeps off the list: say so, never "no match". */
-    const hiddenMatches = searched ? allGroups.filter(passesSearch).length : 0
+    /* The hold's words and its press: no filter was set, so no filter is named. */
+    const heldWhy = 'TCGplayer calls their open orders shipped or completed, so the list holds them back.'
+    const showHeld = (
+      <Button icon="list" onClick={() => setShowShipped(true)}>
+        Show Shipped
+      </Button>
+    )
     return (
       <div className="orders-stage">
         {/* Same child position as the full stage, so the search box never remounts (focus survives a key). */}
@@ -5077,19 +5103,27 @@ function PullStage({
             <EmptyState
               icon="search"
               title={hiddenMatches === 1 ? 'That buyer is hidden' : 'Those buyers are hidden'}
-              body={`${countOf(hiddenMatches, 'buyer matches', 'buyers match')} “${query.trim()}” and your filters hide ${hiddenMatches === 1 ? 'them' : 'all of them'}.`}
+              body={
+                heldMatches
+                  ? `${countOf(hiddenMatches, 'buyer matches', 'buyers match')} “${query.trim()}”. ${heldWhy}`
+                  : `${countOf(hiddenMatches, 'buyer matches', 'buyers match')} “${query.trim()}” and your filters hide ${hiddenMatches === 1 ? 'them' : 'all of them'}.`
+              }
               actions={
-                <Button
-                  variant="primary"
-                  icon="list"
-                  onClick={() => {
-                    setPicked({})
-                    setHideUnpullable(false)
-                    setHideUnknown(false)
-                  }}
-                >
-                  {hiddenMatches === 1 ? 'Show buyer' : 'Show buyers'}
-                </Button>
+                heldMatches ? (
+                  showHeld
+                ) : (
+                  <Button
+                    variant="primary"
+                    icon="list"
+                    onClick={() => {
+                      setPicked({})
+                      setHideUnpullable(false)
+                      setHideUnknown(false)
+                    }}
+                  >
+                    {hiddenMatches === 1 ? 'Show buyer' : 'Show buyers'}
+                  </Button>
+                )
               }
             />
           ) : searched ? (
@@ -5116,16 +5150,12 @@ function PullStage({
               }
             />
           ) : shippedCount > 0 ? (
-            /* Buyers the hold keeps off an empty list: no filter was set, so the words name the hold and its press. */
+            /* Buyers the hold keeps off an empty list. */
             <EmptyState
               icon="list"
               title={`Orders for ${countOf(shippedCount, 'buyer')} have shipped or completed`}
-              body="TCGplayer calls their open orders shipped or completed, so the list holds them back."
-              actions={
-                <Button icon="list" onClick={() => setShowShipped(true)}>
-                  Show Shipped
-                </Button>
-              }
+              body={heldWhy}
+              actions={showHeld}
             />
           ) : (
             <EmptyState
@@ -5949,7 +5979,7 @@ function BuyerRow({
   /* NOTHING ON HAND IS SAID ON THE ROW, in the facet's own word. A buyer walked for shipped orders alone is short of
      nothing (D63). */
   const nothingOnHand =
-    figures.owed > 0 && !walksOnlyGoneOut(group) && group.open.every((order) => answers.has(order.key)) && !hasPick(group, answers)
+    figures.owed > 0 && !walksOnlyGoneOut(group) && group.open.every((order) => answers.has(order.key)) && !hasPick(group.open, answers)
   const ref = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (selected) ref.current?.scrollIntoView({ block: 'nearest' })

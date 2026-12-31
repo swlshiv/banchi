@@ -62,6 +62,13 @@
 .bn-filtercount[data-ask='true'] { flex-wrap: wrap; }
 .bn-filtercount[data-ask='true'] .bn-filtercount-text { flex: 1 1 100%; }
 .bn-filtercount-figure { color: var(--bn-ink-2); font-weight: 600; font-variant-numeric: tabular-nums; }
+/* A line with an `offer.held`: the sentence and the unseen one said with the rows left out stand in one cell, each in
+   its own weights, so the press after them stands in one place. */
+.bn-filtercount-text.bn-filtercount-held { display: grid; grid-template-columns: minmax(0, 1fr); }
+.bn-filtercount-held > * { grid-area: 1 / 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bn-filtercount-room { visibility: hidden; }
+.bn-filtercount-room::before { content: attr(data-figure); font-weight: 600; font-variant-numeric: tabular-nums; }
+.bn-filtercount-room::after { content: attr(data-more); }
 .bn-filtercount-clear {
   padding: 0 var(--bn-1);
   border-radius: var(--bn-r-xs);
