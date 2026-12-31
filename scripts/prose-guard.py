@@ -187,9 +187,8 @@ def check_structure(path: Path) -> List[Finding]:
                 Finding(
                     f"{name}:{entry.line}",
                     f"`{entry.ident}`'s heading does not match "
-                    f"`# <id> — <title>`. scripts/docs-audit.py accepts it and "
-                    f"scripts/decision-context.py drops the entry, so this fails "
-                    f"nowhere else.",
+                    f"`# <id> — <title>`. An entry title is an H1: one `#`, the id, "
+                    f"a dash and the title.",
                 )
             )
             continue

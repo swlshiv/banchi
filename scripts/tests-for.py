@@ -58,8 +58,8 @@ relative imports, at any depth; an `import('./x')` in it is not followed. A self
 
 THE HOMES IT REUSES, never copies: `scripts/guard-scope.py` for the Python scan (`_PathCollector`,
 `_tree_package_imports` read at any depth or at import time, `derive_subjects` for a script a suite runs) and
-`scripts/browser-scope.py` for the TypeScript scan (`import_closure`; strings and comments of a
-test are read in one pass here) and the spec map. Both read the module global `ROOT`, which this sets to `--root`.
+`scripts/browser-scope.py` for the TypeScript scan (`import_closure`, and `scan_source`, which
+reads strings and comments in one pass) and the spec map. Both read the module global `ROOT`, which this sets to `--root`.
 
 KNOWN GAPS, each a miss that narrows the answer: a file a suite reaches only through a name built at run time
 (an f-string, a variable, an environment lookup); a directory a Python suite reads with `glob`; a file deleted
@@ -160,122 +160,12 @@ def defines_top_level(path: Path, name: str) -> Optional[bool]:
 
 # --------------------------------------------------------------------------- TypeScript strings, in one pass
 
-# One pass over the source reads comments, strings, templates (a `${...}` is read through, nested) and regex
-# literals, so a quote inside a regex or a comment opens no string and a `//` inside a string is no comment.
-# A `/` opens a regex when the token before it cannot end a value; a regex that does not close on its line is a
-# division. This is the one scanner of TypeScript text in this repo: browser-scope's `strip_comments` is
-# regex-only and string-blind, so it cannot serve the read of a literal.
+# Strings are read by the one scanner of TypeScript text, `scripts/browser-scope.py`'s `scan_source`.
+_SCAN = _load("browser-scope.py", "_browser_scope_scanner")
 _IMPORT_LEAD = re.compile(r"(?:\bfrom|\bimport)\s*$")
 _DYNAMIC_LEAD = re.compile(r"\bimport\s*\(\s*$")
 _RUN_GAP = re.compile(r"\s*,\s*")
-_WORD = re.compile(r"[A-Za-z_$][\w$]*|\d[\w.]*")
-_BEFORE_REGEX = frozenset(["return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "else", "do", "instanceof", "yield", "await"])
-_VALUE = ("v", "")  # the token before a `/` ended a value, so the `/` divides
 _Token = Tuple[int, int, str, str]
-
-
-def _regex_allowed(prev: Optional[Tuple[str, str]]) -> bool:
-    if prev is None:
-        return True
-    kind, word = prev
-    if kind == "v":
-        return False
-    if kind == "w":
-        return word in _BEFORE_REGEX
-    return word not in (")", "]")
-
-
-def _template_end(text: str, i: int) -> int:
-    """Index after the backtick that closes the template opened at `i`, or -1 when it never closes."""
-    j, n = i + 1, len(text)
-    while j < n:
-        ch = text[j]
-        if ch == "\\":
-            j += 2
-        elif ch == "`":
-            return j + 1
-        elif text.startswith("${", j):
-            j = _walk(text, j + 2, True, None)
-        else:
-            j += 1
-    return -1
-
-
-def _walk(text: str, i: int, in_expr: bool, out: Optional[List[_Token]]) -> int:
-    """Scan code from `i`. In a template expression, stop after its closing `}` and return that index; else read to
-    the end. Strings found go to `out` (None while reading a template's expression)."""
-    n = len(text)
-    depth = 0
-    prev: Optional[Tuple[str, str]] = None
-    while i < n:
-        c = text[i]
-        if c in " \t\r\n":
-            i += 1
-            continue
-        pair = text[i:i + 2]
-        if pair == "//":
-            j = text.find("\n", i)
-            i = n if j < 0 else j
-            continue
-        if pair == "/*":
-            j = text.find("*/", i + 2)
-            i = n if j < 0 else j + 2
-            continue
-        if c in "'\"":
-            j = i + 1
-            while j < n and text[j] != c and text[j] != "\n":
-                j += 2 if text[j] == "\\" else 1
-            if j < n and text[j] == c:  # a quote that never closes on its line is text, not a string
-                if out is not None:
-                    out.append((i, j + 1, text[i + 1:j], c))
-                i, prev = j + 1, _VALUE
-            else:
-                i += 1
-            continue
-        if c == "`":
-            end = _template_end(text, i)
-            if end < 0:
-                i += 1
-                continue
-            if out is not None:
-                out.append((i, end, text[i + 1:end - 1], "`"))
-            i, prev = end, _VALUE
-            continue
-        if c == "/":
-            if _regex_allowed(prev):
-                j, in_class = i + 1, False
-                while j < n and text[j] != "\n":
-                    ch = text[j]
-                    if ch == "\\":
-                        j += 2
-                        continue
-                    if ch == "[":
-                        in_class = True
-                    elif ch == "]":
-                        in_class = False
-                    elif ch == "/" and not in_class:
-                        break
-                    j += 1
-                if j < n and text[j] == "/":
-                    j += 1
-                    while j < n and text[j].isalpha():
-                        j += 1
-                    i, prev = j, _VALUE
-                    continue
-            i, prev = i + 1, ("p", "/")
-            continue
-        word = _WORD.match(text, i)
-        if word:
-            i, prev = word.end(), ("w", word.group(0))
-            continue
-        if in_expr and c == "{":
-            depth += 1
-        elif in_expr and c == "}":
-            if depth == 0:
-                return i + 1
-            depth -= 1
-        i, prev = i + 1, (_VALUE if c in ")]" else ("p", c))
-    return n
 
 
 def ts_scan(text: str) -> Tuple[List[_Token], List[str]]:
@@ -283,7 +173,7 @@ def ts_scan(text: str) -> Tuple[List[_Token], List[str]]:
     specifier is left out of it: `from 'x'` and `import 'x'` are modules, not text reads. The specifier of an
     `import('x')` call is returned in the second list, in order."""
     found: List[_Token] = []
-    _walk(text, 0, False, found)
+    _SCAN.scan_source(text, 0, False, found)
     strings: List[_Token] = []
     dynamic: List[str] = []
     for item in found:

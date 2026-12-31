@@ -169,6 +169,7 @@ whole repo:
   changes inside `WalkView` are in scope." **NOT MECHANIZED:** a machine cannot tell a fence around
   behavior from one around files.
 - **Show the screen before you say it looks right** (shared rule `verification-screens-verdict`). Banchi's sizes: 1440 and 820, all four themes.
+  `make shoot` runs the shared `shoot` on this checkout's own port.
 
 ## Map
 

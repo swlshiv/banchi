@@ -66,8 +66,8 @@ it.
 **Read by two screens; the view is not built.** The owner's ruling is to record first, and
 build the view once there is something to look at. That view is DEBT68 (the posted-price
 history has no screen). It is named here so a future session builds the view, rather than
-re-discovering that the table exists. Two readers exist, both through
-`store/db.postings_for_sku`. The product-history route (`server/pipeline_routes._asking_postings`)
+re-discovering that the table exists. Two readers exist, through
+`store/db.postings_for_sku` and `store/db.last_posted`. The product-history route (`server/pipeline_routes._asking_postings`)
 returns as `asking_postings` the postings that stood at TCGplayer (`server/send_routes.stood_postings`): one that a
 send or a mark-down wrote and never took there is left out. A live export that asks a price, read before the next
 price that stood, proves that it stood: a downloaded mark-down is uploaded by hand. A live check that read TCGplayer

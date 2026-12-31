@@ -136,7 +136,7 @@ test('setViewport leaves the shell columns final across the rail breakpoint', as
    way `capture-freeze.spec.ts` builds its photographs, so no code-card image is involved. Nothing is tuned
    to a pixel. */
 async function keepsItsHeight(page: Page, width: number): Promise<void> {
-  /* 820 by 900 is the audit's own rail-width viewport; 768 and 1279 bracket the rail breakpoint. */
+  /* 820 by 900 is the audit's own rail-width viewport; 768 is a second rail width and 1279 is past the rail (640 to 1023). */
   await setViewport(page, { width, height: 900 })
   let captured = false
   await page.route(/\/capture\/sitting$/, (route) =>

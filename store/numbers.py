@@ -2,9 +2,8 @@
 stripped of a glued set code, and decomposed. No imports beyond the stdlib, on purpose (D63).
 
 WHY THIS IS A LEAF MODULE UNDER `store/` AND NOT LEFT IN `pipeline/join.py`. `store/` may
-not import `pipeline/` — D63's own argument (`docs/decisions/D063-…md`:
-"store/ imports nothing from pipeline/, so
-there is no cycle") — because the arrow runs the other way: `pipeline/orders.py`,
+not import `pipeline/` — D63's own argument, "store/ imports nothing from pipeline/, so
+there is no cycle" — because the arrow runs the other way: `pipeline/orders.py`,
 `pipeline/readings.py` and `pipeline/selection.py` all import `store`, and a cycle through
 `store -> pipeline -> store` would be exactly the shape that rule exists to forbid.
 `store/master.py:_card_columns` and `store/db.py:_add_search_index`
