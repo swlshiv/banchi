@@ -12202,7 +12202,7 @@ for (const c of [
       } else if (by === 'Reread') {
         failing = false
         await openCardOps(page)
-        await page.getByRole('menuitem', { name: 'Read Card Again' }).click()
+        await page.getByRole('menuitem', { name: 'Reload Card' }).click()
       } else {
         failing = false
         const retired = page.waitForResponse(/\/retire$/)
@@ -12394,7 +12394,7 @@ test('Reload re-reads the price, because a join is what a reload is pressed afte
      gesture clears the cache AND re-fetches, so the row cannot be left on a stale reading. */
   at = Math.floor((Date.now() - 9 * 86400000) / 1000)
   await openCardOps(page)
-  await page.getByRole('menuitem', { name: 'Read Card Again' }).click()
+  await page.getByRole('menuitem', { name: 'Reload Card' }).click()
   /* The page draws the date in the BROWSER's zone (pinned in playwright.config), so the
      expectation is formatted there too, never in Node's zone. */
   const readOn = await page.evaluate(
@@ -15829,7 +15829,7 @@ test('a card with no usable address is not told it has left inventory', async ({
   await page.route(/\/photo\/2\/undefined/, (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO_SVG }))
   await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) })
   await page.getByRole('button', { name: 'Actions' }).click()
-  await expect(page.getByRole('menuitem', { name: 'Read Card Again' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Reload Card' })).toBeVisible()
   await expect(page.getByText('has left inventory'), 'a card that never left is told it left').toHaveCount(0)
 })
 
@@ -15881,7 +15881,7 @@ test('a menu item that a refusal has disabled is muted and takes no hover fill',
   }
   /* The press left the pointer on the item, so the resting fill is read with the pointer elsewhere. */
   await page.mouse.move(0, 0)
-  const reread = page.getByRole('menuitem', { name: 'Read Card Again' })
+  const reread = page.getByRole('menuitem', { name: 'Reload Card' })
   const rereadAtRest = await fillOf(reread)
   await reread.hover()
   expect(await fillOf(reread), 'control: an enabled item takes a fill under the pointer').not.toBe(rereadAtRest)
@@ -16255,23 +16255,35 @@ for (const size of [
 
     /* Tab brings a row into the body's view and no further, and the stack stands in that view. The section rows are one
        Tab stop, the picked row, so a row that stands under a toast is picked first. */
-    for (const scroller of [dialog, body]) await scroller.evaluate((el) => (el.scrollTop = 0))
-    const rows = await dialog.locator('.bn-section-pick-item').all()
-    let under = -1
-    for (const [i, at] of rows.entries()) {
-      if (under === -1 && (await covered(page, [[`section row ${i + 1}`, at]])).length > 0) under = i
-    }
-    const row = rows[under]
-    expect(row, 'no section row stands under a toast, so Tab has nothing to scroll clear').toBeDefined()
-    if (row === undefined) return
+    /* The card block stands over the rows, so the body scrolls until the picked row is whole in its view and under a
+       toast. The pick comes first: it moves the stack. */
+    await dialog.evaluate((el) => (el.scrollTop = 0))
+    const under = 6
+    const row = dialog.locator('.bn-section-pick-item').nth(under - 1)
     /* A click in the page: the toast is in the way of a pointer's. */
     await row.evaluate((el) => (el as HTMLElement).click())
     await expect(row).toHaveAttribute('aria-checked', 'true')
-    await dialog.locator('.bn-pick').focus()
+    await settleAnimations(page)
+    const standsUnder = async () =>
+      (await row.evaluate((el) => {
+        const view = el.closest('.inv-dialog-body')!.getBoundingClientRect()
+        const box = el.getBoundingClientRect()
+        return box.top >= view.top && box.bottom <= view.bottom
+      })) && (await covered(page, [[`section row ${under}`, row]])).length > 0
+    const end = await body.evaluate((el) => el.scrollHeight - el.clientHeight)
+    let found = false
+    for (let top = 0; !found && top <= end + 9; top += 10) {
+      await body.evaluate((el, to) => (el.scrollTop = to), top)
+      found = await standsUnder()
+    }
+    expect(found, 'no scroll of the body stands the picked row under a toast, so Tab has nothing to scroll clear').toBe(true)
+    /* With no scroll of its own, so the row is still under the toast when Tab reaches it, and the browser moves nothing. */
+    await dialog.locator('.bn-pick').evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+    expect(await standsUnder(), 'the focus on the pick moved the row clear before Tab reached it').toBe(true)
     const focused = () => row.evaluate((el) => el === document.activeElement)
     for (let press = 0; press < 6 && !(await focused()); press += 1) await page.keyboard.press('Tab')
     expect(await focused(), 'Tab did not reach the picked section row').toBe(true)
-    expect.soft(await covered(page, [[`section row ${under + 1}`, row]]), 'the row took keyboard focus under a toast').toEqual([])
+    expect.soft(await covered(page, [[`section row ${under}`, row]]), 'the row took keyboard focus under a toast').toEqual([])
   })
 }
 
@@ -17306,15 +17318,15 @@ for (const width of [1440, 820]) {
     }
   })
 
-  test(`the menu names Delete and Read Card Again, at ${width}`, async ({ page }) => {
+  test(`the menu names Delete and Reload Card, at ${width}`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
     await open(page)
     await page.getByRole('button', { name: 'Actions' }).click()
     const menu = page.getByRole('menu', { name: 'Card actions' })
     await expect(menu.getByRole('menuitem').first()).toBeVisible()
-    await expect.soft(menu.getByRole('menuitem', { name: 'Read Card Again' }), 'no press says what a reread reads').toBeVisible()
+    await expect.soft(menu.getByRole('menuitem', { name: 'Reload Card' }), 'the press that only reloads the card does not say so').toBeVisible()
     await expect.soft(menu.getByRole('menuitem', { name: 'Delete' }), 'the permanent act is not called Delete').toBeVisible()
-    await expect(menu, 'the menu still says Reread or Remove').not.toContainText(/reread|remove/i)
+    await expect(menu, 'the menu still says Reread or Remove, or claims to read the card').not.toContainText(/reread|remove|read card/i)
   })
 
   test(`the search for the right card takes the keys at once, and Esc closes it, at ${width}`, async ({ page }) => {

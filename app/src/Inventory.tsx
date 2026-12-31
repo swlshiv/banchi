@@ -2011,7 +2011,7 @@ function Action({
          what `primary` now means. */
       /* `data-toasts-left`: at a tablet's width this row runs to the window's right edge, so while it offers Undo a
          message stands at the left (`kit.css`). With no sale to take back, the message keeps its corner, off the list. */
-      <span className={primary ? 'bn-receipt inventory-receipt' : 'inventory-copy-actions inventory-receipt'} data-toasts-left="">
+      <span className={primary ? 'bn-receipt inventory-receipt' : 'inventory-copy-actions inventory-receipt'}>
         {primary ? <span className="inventory-receipt-said">Marked sold.</span> : null}
         {/* ICON, U IN THE TOOLTIP (ICONOGRAPHY): Undo is reversed by pressing it again, so it
             keeps no words in either sector — the row and the phone bar both read it from the
