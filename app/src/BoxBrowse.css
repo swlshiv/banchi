@@ -449,7 +449,7 @@
     content: '';
     position: absolute;
     width: 1px;
-    height: calc(var(--bn-10) + var(--bn-8));
+    height: 0;
     visibility: hidden;
   }
 }
