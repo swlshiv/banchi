@@ -1,0 +1,10 @@
+{
+  "title": "No privacy work that the owner did not ask for",
+  "status": "doing",
+  "phase": "Audit: to do",
+  "why": "Owner, 17:43 CST, 2026-12-30: a session of its own takes out privacy concerns he never asked for, in banchi and claude-settings.",
+  "note": "The owner settles it with that session in its chat. The Banchi lead stays out of it and keeps only the page record.",
+  "ask": null,
+  "order": 35,
+  "updatedAt": "2026-12-30T18:13:16-06:00"
+}
