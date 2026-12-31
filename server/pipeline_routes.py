@@ -8771,9 +8771,11 @@ def _cap_flag(payload: dict) -> list:
     return ["--cap", str(asked)]
 
 
-#: The most SKUs one send may name a quantity for. The worklist is hundreds of rows at most and
-#: every named pair is two argv entries; a request naming thousands is not a press.
-MAX_QUANTITIES = 2000
+#: The most SKUs one send may name a quantity for. The screen names a 0 for every row it holds out, one that waits
+#: for a tick or a price, so one press can name the whole list and the cap stands past any list it draws. It is
+#: under `MAX_CLEAR_SKUS` because every pair is two argv entries of the child, and the Mac's argument list holds
+#: fewer than 30,000 pairs.
+MAX_QUANTITIES = 20_000
 
 
 def _quantity_flags(payload: dict) -> list:
