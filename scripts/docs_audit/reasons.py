@@ -565,8 +565,7 @@ def _order_reasons() -> Row:
 def _terminal_statuses() -> Row:
     """The terminal-status vocabulary, reconciled between the code and its own published claim.
 
-    D63 amended 2026-09-13 on the owner's two rulings — a Canceled order is never open, and
-    an order the feed reports Shipped or Delivered closes on that word — and
+    D63: a canceled order is never open, and a completed one closes on the feed's word — and
     `store/orders.py:is_terminal_status` is where the vocabulary that answers both lives,
     exactly once, in `TERMINAL_STATUSES`. That set is hand-authored in D22's sense: it is not
     derivable from anything else in the tree, so a typo or a dropped entry is invisible to

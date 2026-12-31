@@ -32,7 +32,7 @@ CSV, variant ladder, pricing, join, routing, run decisions, per-game taxonomy.
   - Tested by: `harness/tests/t7/cli_identify.py`
 - `pipeline/merge.py` — One import file over several runs: the copies union, deduped on (box, index), and any cap the send asked for spent ONCE over that union.
   - Decisions: `D7`, `D277`, `D180`, `D86`, `D54`, `D59`, `D87`, `D99`, `D147`
-  - Tested by: `harness/tests/t7/emit_pricing.py`, `harness/tests/t7/send_markdown.py`
+  - Tested by: `harness/tests/t7/emit_pricing.py`, `harness/tests/t7/send_press.py`
 - `pipeline/movers.py` — Which listed SKUs moved more than ten percent in the market since they were listed.
   - Decisions: `D189`, `D219`
 - `pipeline/namefold.py` — The one name fold: apostrophe and dash look-alikes to ASCII, then accents off.

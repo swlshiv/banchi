@@ -1,5 +1,5 @@
 // Protects: The published static demo build draws real data, photographs and controls on every screen a reviewer grades it on.
-// Governs: D183, D227, D271, D277, D298, D295, D301
+// Governs: D183, D227, D271, D277, D298, D301
 /**
  * The published demo, as built: every screen a reviewer grades on it must draw its data.
  *
@@ -309,7 +309,7 @@ test.describe('the published demo draws what reviewers grade', () => {
         })
         page = await visitFulfiller(page)
       } else await visit(page, screen)
-      // REAL, NOT STALE (2026-09-27, D295 full mirror): the owner's real review queue has
+      // REAL, NOT STALE: the owner's real review queue has
       // zero cards still owed an answer right now (every open entry's card has since
       // sold or retired) — measured against a fresh `.backup` of the store, not guessed.
       // A mirror is a snapshot, and this is what the snapshot genuinely holds; nothing here
@@ -443,7 +443,7 @@ test.describe('the published demo draws what reviewers grade', () => {
   })
 
   test('Capture draws its recent strip once a box is picked, and every photograph answers 200', async ({ page }) => {
-    // STALE, REWRITTEN 2026-09-27 (D295, full mirror): "Pick a box" / "RB Origins" pinned
+    // Never pin "Pick a box" or "RB Origins": they are
     // the 60-card sample's own box picker shape and box name. The box Row (`.capture-box-slot
     // button`, `CaptureScreen.tsx`) opens a search-and-pick field over `.capture-opts`
     // buttons — behavior unchanged, just read the first offered box instead of a name.
@@ -456,8 +456,7 @@ test.describe('the published demo draws what reviewers grade', () => {
   })
 
   test('Inventory: Mark sold, then Undo, puts the card and the box counts back', async ({ page }) => {
-    // STALE, REWRITTEN 2026-09-27 (D295, full mirror): this pinned "RB Origins" and
-    // "34 on hand", a fact of the 60-card SAMPLE. The full mirror's own boxes carry
+    // Never pin "RB Origins" or "34 on hand": both are facts of the 60-card SAMPLE. The full mirror's own boxes carry
     // different names and counts (measured: WB1 R4, WB1 R2, WB1 R1, ME01 C/UC, WB1 R3),
     // so the box and its starting count are read off the screen instead of hardcoded —
     // same behavior asserted (Mark sold decrements by one, Undo restores it), against
@@ -568,7 +567,7 @@ test.describe('the published demo draws what reviewers grade', () => {
 
   test('Review: an answer, then Undo, puts the question back', async ({ page }) => {
     await visit(page, 'Review')
-    // REAL, NOT STALE (2026-09-27, D295 full mirror). Whether the owner's store owes an
+    // REAL, NOT STALE. Whether the owner's store owes an
     // answer right now is a fact about today, so this reads the queue's own progress line
     // ("Nothing is waiting." when empty, "Progress <N> of <M>" otherwise, UX-256 — never
     // `/Card \d+ of \d+/`, which no version of ReviewQueue.tsx has drawn) rather than
