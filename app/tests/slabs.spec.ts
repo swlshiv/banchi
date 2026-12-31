@@ -574,6 +574,64 @@ test('a press on the Card cell opens the slab in a sheet with its sections in or
   expect(links).toEqual(['sale-1', 'sale-3', 'sale-4', 'sale-5'].map((id) => `https://sales.example.test/lot/${id}`))
 })
 
+test('the slab sheet says a figure and a grade once', async ({ page }) => {
+  const same = slabRow({
+    label: '1999 Base Set Charizard #4 Holo PSA 10',
+    snapshot: slabSnapshot({ cl_value: '8450.00', estimated_value: '8450.00' }),
+  })
+  const plain = slabRow({ cert: SLAB_CERT.mew, label: 'Umbreon VMAX Alternate Art Secret' })
+  await open(page, makeWire({ rows: [same, plain] }))
+  await expect(dataRows(page)).toHaveCount(2)
+  const section = (sheet: Locator, title: string) => sheet.locator('section').filter({ has: sheet.page().getByRole('heading', { name: title }) })
+
+  await cardButton(rowFor(page, same.label!)).click()
+  const sheet = page.getByRole('dialog', { name: same.label!, exact: true })
+  await expect(section(sheet, 'Worth')).toContainText('8,450.00')
+  const said = (await section(sheet, 'Worth').innerText()).match(/8,450\.00/g)?.length ?? 0
+  expect.soft(said, 'one value is said more than once under Worth').toBe(1)
+  await expect.soft(sheet.locator('.slabs-facts'), 'the grade in the title is said again under it').not.toContainText('PSA 10')
+
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
+
+  await cardButton(rowFor(page, plain.label!)).click()
+  const other = page.getByRole('dialog', { name: plain.label!, exact: true })
+  await expect(other.locator('.slabs-facts'), 'a grade the title does not say stays').toContainText('PSA 10')
+  await expect(section(other, 'Worth'), 'two values that differ are both said').toContainText('412.00')
+  await expect(section(other, 'Worth')).toContainText('405.00')
+})
+
+test('the sales speed in the slab sheet has a unit', async ({ page }) => {
+  /* Card Ladder's `velocity` is a rate with no known unit, so the column holds whole counts of the stored sales,
+   * back from the newest read. The dates stand on both sides of each window's first day, and the
+   * newest sale is older than the newest read. More sales are counted than the five the sheet lists. */
+  const dates = [
+    '2026-10-10', '2026-10-01', // two weeks
+    '2026-09-30', '2026-09-20', '2026-09-15', // one month
+    '2026-09-14', '2026-07-16', // three months
+    '2026-07-15', '2026-04-16', // six months
+    '2026-04-15', '2025-10-15', // one year
+    '2025-10-14', // older than every window
+  ]
+  const sales = dates.map((date, n) => ({ id: `counted-${n}`, date, price: '90.00' }))
+  await open(page, makeWire({ detailReply: (row) => ok(slabDetailOf(row, row.note === null ? { sales } : {})) }))
+  const speed = (sheet: Locator) => sheet.locator('section').filter({ has: page.getByRole('heading', { name: 'Sales Speed' }) })
+  const column = (sheet: Locator, nth: number) => speed(sheet).locator(`li.slabs-speed:not(.slabs-head) > :nth-child(${nth})`)
+  const windows = ['Two weeks', 'One month', 'Three months', 'Six months', 'One year']
+
+  await cardButton(rowFor(page, LABEL.charizard)).click()
+  const sheet = page.getByRole('dialog', { name: LABEL.charizard, exact: true })
+  await expect(column(sheet, 1)).toHaveText(windows)
+  await expect(column(sheet, 2), 'each window counts the sales inside it').toHaveText(['2', '5', '7', '9', '11'])
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
+
+  await cardButton(rowFor(page, LABEL.mew)).click()
+  const unsold = page.getByRole('dialog', { name: LABEL.mew, exact: true })
+  await expect(column(unsold, 1)).toHaveText(windows)
+  await expect(column(unsold, 2), 'a slab with no sale has nothing to count').toHaveText(['—', '—', '—', '—', '—'])
+})
+
 test('Esc closes the sheet and focus goes back to the Card button', async ({ page }) => {
   await open(page)
   await expect(dataRows(page)).toHaveCount(5)
@@ -609,9 +667,10 @@ test('no cert is on screen: not on the ledger, not in the sheet of a slab with a
 
 /* The sheet while its detail is on the way (spec 4.9, D313). `open()`'s sheet draws every section at once from the
    row it already has, then the detail arrives. WHAT IS MEASURED IS THE TOP OF EACH SECTION, from the section's own
-   heading, before and after: a section that is drawn on both sides of the arrival has to hold its place. The slab with
-   two sales and the one with none are the shapes where the sales list is shorter than the five rows it held a place
-   for. The ladder's first step is the thing that exists only once the detail has arrived. */
+   heading, before and after. The sales list holds five rows while it loads, none for a slab that never sold, and no
+   empty row once loaded. So the sections under it rise by the rows it held and did not fill, and nothing else moves:
+   a slab with five sales or more, or with none, moves no section. The ladder's first step is the thing that exists
+   only once the detail has arrived. */
 const frames = (page: Page, n = 2) =>
   page.evaluate(
     (k) =>
@@ -635,13 +694,14 @@ async function sectionTops(sheet: Locator): Promise<Record<string, number>> {
 }
 
 const ARRIVALS = [
-  { name: 'two sales', label: LABEL.terapagos, firstStep: 'PSA 8', reply: (row: SlabRow): Reply => ok(slabDetailOf(row, { sales: slabDetailOf(row).sales.slice(0, 2) })) },
-  { name: 'no sales', label: LABEL.mew, firstStep: 'SGC 8', reply: null },
+  { name: 'five sales or more', label: LABEL.terapagos, firstStep: 'PSA 8', reply: null, empty: 0 },
+  { name: 'two sales', label: LABEL.terapagos, firstStep: 'PSA 8', reply: (row: SlabRow): Reply => ok(slabDetailOf(row, { sales: slabDetailOf(row).sales.slice(0, 2) })), empty: 3 },
+  { name: 'no sales', label: LABEL.mew, firstStep: 'SGC 8', reply: null, empty: 0 },
 ] as const
 
 for (const width of [1440, 820]) {
   for (const arrival of ARRIVALS) {
-    test(`no section of the sheet moves when the detail of a slab with ${arrival.name} arrives, at ${width} (D313)`, async ({ page }) => {
+    test(`the detail of a slab with ${arrival.name} arrives and moves only what its empty sales rows held, at ${width} (D313)`, async ({ page }) => {
       const wire = makeWire()
       const gate = new Gate()
       wire.hold.detail = gate
@@ -652,18 +712,69 @@ for (const width of [1440, 820]) {
       const sheet = page.getByRole('dialog', { name: arrival.label, exact: true })
       await expect(sheet).toBeVisible()
       await expect.poll(() => wire.details.length, { message: 'the sheet never asked for its detail' }).toBe(1)
+      const sales = sheet.getByRole('region', { name: 'Sales at the Grade' })
+      const heightOfSales = async () => (await sales.boundingBox())!.height
       const before = await sectionTops(sheet)
       expect(Object.keys(before), 'the sheet draws Sales Speed while the detail is on its way').toContain('Sales Speed')
+      const held = await heightOfSales()
 
       gate.open()
       await expect(sheet.getByText(arrival.firstStep, { exact: true }), 'the detail never arrived').toBeVisible()
       await frames(page)
       const after = await sectionTops(sheet)
       expect(Object.keys(after), 'Sales Speed is still drawn once the detail has arrived').toContain('Sales Speed')
-      const moved = Object.keys(before).filter((name) => name in after && Math.abs((after[name] ?? 0) - (before[name] ?? 0)) > 1)
-      expect(moved.map((name) => `${name} ${before[name]} to ${after[name]}`), 'a section moved when the detail arrived').toEqual([])
+      /* Three rows of a sale's own height go for two sales, and none for five or none. */
+      const given = held - (await heightOfSales())
+      const row = arrival.empty === 0 ? 0 : (await sales.getByRole('listitem').first().boundingBox())!.height
+      expect.soft(Math.abs(given - arrival.empty * row), `Sales at the Grade gave up ${Math.round(given)}px when the detail arrived`).toBeLessThanOrEqual(1)
+      const names = Object.keys(before)
+      const under = names.slice(names.indexOf('Sales at the Grade') + 1)
+      expect(under, 'Sales Speed stands under the sales').toContain('Sales Speed')
+      const moved = names.filter((name) => name in after && Math.abs((after[name] ?? 0) - (before[name] ?? 0) + (under.includes(name) ? given : 0)) > 1)
+      expect(moved.map((name) => `${name} ${before[name]} to ${after[name]}`), 'a section moved by more than the sales list gave up').toEqual([])
     })
   }
+}
+
+/* The gap the eye sees is measured from the last row that holds something, so an empty row counts as gap. */
+for (const width of [1440, 820]) {
+  test(`the gap above Sales Speed equals the other gaps of the sheet, with four sales and with one, at ${width}`, async ({ page }) => {
+    const sold = new Map<string, number>([[LABEL.terapagos, 4], [LABEL.umbreon, 1]])
+    const reply = (row: SlabRow): Reply => ok(slabDetailOf(row, { sales: slabDetailOf(row).sales.slice(0, sold.get(row.label ?? '')) }))
+    await open(page, makeWire({ detailReply: reply }), width)
+    await expect(dataRows(page)).toHaveCount(5)
+
+    for (const [label, count] of sold) {
+      await cardButton(rowFor(page, label)).click()
+      const sheet = page.getByRole('dialog', { name: label, exact: true })
+      await expect(sheet.getByText('PSA 8', { exact: true }), 'the detail never arrived').toBeVisible()
+      await expect(sheet.getByRole('region', { name: 'Sales at the Grade' }).getByRole('listitem').filter({ hasText: /\$/ })).toHaveCount(count)
+      await settleMotion(page)
+      const gaps = await sheet.locator('.slabs-body').evaluate((body) => {
+        const blocks = [...body.children]
+        const drawnBottom = (block: Element) => {
+          const rows = [...block.querySelectorAll('li')].filter((li) => li.textContent?.trim())
+          return rows.length === 0 ? block.getBoundingClientRect().bottom : Math.max(...rows.map((li) => li.getBoundingClientRect().bottom))
+        }
+        return blocks.slice(1).map((block, at) => ({
+          above: block.querySelector('h3')?.textContent?.trim() ?? '',
+          gap: Math.round(block.getBoundingClientRect().top - drawnBottom(blocks[at]!)),
+        }))
+      })
+      const speed = gaps.find((one) => one.above === 'Sales Speed')
+      expect(speed, 'Sales Speed is a block of the sheet').toBeDefined()
+      const others = gaps.filter((one) => one !== speed)
+      expect(others.length, 'the sheet has other gaps to compare with').toBeGreaterThanOrEqual(3)
+      expect
+        .soft(
+          others.filter((one) => Math.abs(one.gap - speed!.gap) > 1),
+          `with ${count} sales the gap above Sales Speed is ${speed!.gap}px, and these gaps differ`,
+        )
+        .toEqual([])
+      await page.keyboard.press('Escape')
+      await expect(sheet).toBeHidden()
+    }
+  })
 }
 
 test('a slab whose label is the empty string still has a Card button with a visible name, and it opens the sheet', async ({ page }) => {
@@ -742,13 +853,13 @@ const addButton = (sheet: Locator) => sheet.getByRole('button', { name: /^Add\b|
 /** Choose a grader by the string `store/slabs.GRADERS` holds, from the kit Select's list of options. */
 async function pickGrader(sheet: Locator, grader: string): Promise<void> {
   await graderField(sheet).click()
-  await sheet.page().getByRole('option', { name: new RegExp(`^${grader}$`, 'i') }).click()
+  await sheet.page().getByRole('option', { name: new RegExp(`^${grader}\\b`, 'i') }).click()
 }
 
 async function graderChoices(sheet: Locator): Promise<string[]> {
   await graderField(sheet).click()
-  const names = (await sheet.page().getByRole('option').allInnerTexts()).map((t) => t.trim().toLowerCase())
-  await sheet.page().getByRole('option', { name: /^psa$/i }).click()
+  const names = (await sheet.page().getByRole('option').allInnerTexts()).map((t) => t.trim().toLowerCase().split(/[^a-z]/)[0] ?? '')
+  await sheet.page().getByRole('option', { name: /^psa\b/i }).click()
   return names
 }
 
@@ -778,6 +889,19 @@ test('the Add sheet has a Cert, a Grader and an Add that stays off while the cer
   await expect(certField(sheet)).toBeVisible()
   await expect(graderField(sheet)).toBeVisible()
   await expect(addButton(sheet)).toBeDisabled()
+  await expect.soft(certField(sheet), 'the sheet opens with no cursor in Cert').toBeFocused()
+  const why = /type (the|a) cert number/i
+  await expect.soft(sheet, 'Add is off and nothing says why').toContainText(why, { useInnerText: true })
+  for (const width of [1440, 820]) {
+    await setViewport(page, { width, height: 1000 })
+    await settleMotion(page)
+    const cert = (await certField(sheet).boundingBox())!
+    const grader = (await graderField(sheet).boundingBox())!
+    expect.soft(Math.abs(cert.width - grader.width), `Cert and Grader are not one width at ${width}`).toBeLessThanOrEqual(2)
+  }
+  await certField(sheet).fill('1')
+  await expect(sheet, 'the reason stays after Add is on').not.toContainText(why, { useInnerText: true })
+  await certField(sheet).fill('')
   expect(await unloadPrevented(page), 'no cert is typed, so nothing asks').toBe(false)
   await certField(sheet).fill('12345678')
   await expect(addButton(sheet)).toBeEnabled()
@@ -793,13 +917,14 @@ test('the Add sheet has a Cert, a Grader and an Add that stays off while the cer
   await expect.poll(() => unloadPrevented(page), 'a closed sheet still holds the page').toBe(false)
 })
 
-test('the grader list on screen is the one in store/slabs.GRADERS, in its order', async ({ page }) => {
+test('the grader list on screen is store/slabs.GRADERS without a bare Beckett, in its order', async ({ page }) => {
   /* A dynamic import, so only this case fails while `slabGraders.ts` is missing. */
   const { SLAB_GRADERS } = await import('../src/slabGraders')
   await open(page)
   await expect(dataRows(page)).toHaveCount(5)
   const sheet = await openAdd(page)
-  expect(await graderChoices(sheet)).toEqual([...SLAB_GRADERS])
+  /* The server reads BGS and BVG as `beckett`, so a bare Beckett choice would ask what BGS asks. */
+  expect(await graderChoices(sheet)).toEqual(SLAB_GRADERS.filter((one) => one !== 'beckett'))
 })
 
 test('adding a slab sends its cert and grader once, closes the sheet and says what the route sent', async ({ page }) => {
