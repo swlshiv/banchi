@@ -233,7 +233,7 @@ export function isShipped(status: string | null): boolean {
 export function isGoneAtFeed(status: string | null): boolean {
   /* Fixed wire-status words, not a typed query. */
   const word = (status ?? '').trim().toLowerCase()
-  if (word.includes('refund') || word.includes('cancel')) return false
+  if (word.includes('refund')) return false
   return isShipped(status) || word.startsWith('completed')
 }
 
