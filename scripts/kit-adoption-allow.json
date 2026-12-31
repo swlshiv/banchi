@@ -3912,7 +3912,7 @@
         "UnreadLine"
       ],
       "R3-svg": [
-        "ProductChart svg {`${rangeLabel(range)} market prices, with your sales marked"
+        "ProductChart svg {`${span ?? rangeLabel(range)} market prices, with your sale"
       ],
       "R3-table": [
         "HistoryBody table .bn-table",
