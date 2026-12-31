@@ -2,7 +2,7 @@
 
     POST   /capture                        take a photo into the next position in a box
     POST   /app-log                        the browser's own log lines, a batch written
-                                           whole or refused whole (D-one-log-list)
+                                           whole or refused whole
     GET    /status                         counts, next index per box, store health
     GET    /photo/<box>/<index>            the stored JPEG bytes, or `?width=480|960` scaled down
     GET    /inventory                      the whole card map, each row carrying its label
@@ -3118,8 +3118,8 @@ def _phase_line() -> str:
     )
 
 
-# THE BROWSER'S LINES (`app/src/pressLog.ts`): presses, loads, slow inputs, freezes and errors, into the one log
-# (D-one-log-list). A batch is refused whole, so a line is never half taken.
+# THE BROWSER'S LINES (`app/src/pressLog.ts`): presses, loads, slow inputs, freezes and errors, into the one log.
+# A batch is refused whole, so a line is never half taken.
 APP_LOG_PATH = "/app-log"
 APP_LOG_MAX_BYTES = 64 * 1024
 APP_LOG_MAX_LINES = 200

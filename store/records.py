@@ -137,7 +137,7 @@ LEDGERS = (("store/files.py", "append_jsonl"),)
 #: The kinds the browser's lines open with, each with the fields it may hold, in the order the line says them.
 #: Any of them may also hold `cannot`, what that browser cannot report. `app/src/pressLog.ts` sends them.
 BROWSER_FIELDS = {
-    "press": ("screen", "control", "position", "value", "paint", "done"),
+    "press": ("screen", "control", "position", "value", "paint", "done", "waiting"),
     "load": ("screen", "rows", "net", "draw"),
     "slow-input": ("screen", "field", "ms"),
     "freeze": ("screen", "ms", "rows"),
@@ -146,7 +146,7 @@ BROWSER_FIELDS = {
 }
 BROWSER_KINDS = tuple(BROWSER_FIELDS)
 #: Those of the fields that are numbers. The rest are text.
-BROWSER_NUMBERS = frozenset(("paint", "done", "rows", "net", "draw", "ms", "dropped"))
+BROWSER_NUMBERS = frozenset(("paint", "done", "waiting", "rows", "net", "draw", "ms", "dropped"))
 
 # ------------------------------------------------------------------------------------------- a line
 

@@ -158,8 +158,11 @@ def line_entry(record: records.Record, at: datetime, rest: str) -> Entry:
         kind, screen = word, fields.get("screen", "").strip('"')
         if kind == "load":
             weight = number(fields.get("net", "0")) + number(fields.get("draw", "0"))
+        elif kind == "press":
+            # A press sent while it still waited says `waiting` in place of `done`.
+            weight = number(fields.get("done", fields.get("waiting", "0")))
         else:
-            weight = number(fields.get({"press": "done", "dropped": "dropped"}.get(kind, "ms"), "0"))
+            weight = number(fields.get("dropped" if kind == "dropped" else "ms", "0"))
     elif _ERROR.search(rest) or (" HTTP/1." not in rest and says_failed(rest)):
         kind = "error"
     return Entry(at, record.name, rest, kind, screen, weight)

@@ -1,4 +1,4 @@
-/* The browser's own lines for the Mac's log (D-one-log-list): presses, loads, slow inputs, freezes and errors.
+/* The browser's own lines for the Mac's log: presses, loads, slow inputs, freezes and errors.
  *
  * Lines wait in memory and go to `POST /app-log` every 10 s, or by beacon when the page hides. At most 500 wait, the
  * newest ones. Nothing of a password field is read. The demo sends nothing, and a browser under automation sends
@@ -36,12 +36,20 @@ const SLOW_INPUT_MS = 104
 const OWN_MS = 1000
 /** A queued or debounced write asked this soon after a press is that press's. */
 const WRITE_MS = 5000
-/** A press still waiting after this long is sent without its end. */
+/** A press still waiting after this long is sent as still waiting. Its end follows as a second line. */
 const WAIT_MAX_MS = 60_000
 
 type Kind = 'press' | 'load' | 'slow-input' | 'freeze' | 'error' | 'dropped'
 type Fields = Record<string, string | number>
-type Press = { waiting: number; idleAt: number; paint: number | null; done: number | null }
+/** `framed`: its first frame is over, painted or not. `sentOpen`: its line went while it still waited. */
+type Press = {
+  waiting: number
+  idleAt: number
+  framed: boolean
+  paint: number | null
+  done: number | null
+  sentOpen: boolean
+}
 type Line = { readonly kind: Kind; readonly at: number; readonly fields: Fields; readonly press?: Press }
 type Part = { readonly lines: readonly Line[]; readonly body: string }
 
@@ -62,13 +70,35 @@ let cannot: string | null = null
 
 const now = (): number => performance.now()
 
-function afterPaint(run: () => void): void {
-  requestAnimationFrame(() => window.setTimeout(run, 0))
+/** What waits for a frame. */
+const framing = new Set<(painted: boolean) => void>()
+
+/** Calls `run` after the next paint. A hidden page paints nothing and holds its frames until it is shown, so there
+ *  `run` is called at once with `painted` false, and no line counts the time away. */
+function afterPaint(run: (painted: boolean) => void): void {
+  if (document.visibilityState === 'hidden') return run(false)
+  // Its own function, so that each wait is one entry of the set.
+  const end = (painted: boolean) => run(painted)
+  framing.add(end)
+  requestAnimationFrame(() => {
+    if (framing.delete(end)) window.setTimeout(() => run(true), 0)
+  })
 }
 
+/** The page is going out of sight: nothing that waits for a frame will get one. */
+function endFrames(): void {
+  for (const end of framing) {
+    framing.delete(end)
+    end(false)
+  }
+}
+
+/** `text` in `length` characters at most, never ending inside a word. The server cuts secrets out of what it gets,
+ *  and half of a code-card code matches no pattern there, so a word that the cut would split goes whole. */
 function clip(text: string, length: number): string {
-  // Never half of a surrogate pair at the cut.
-  return text.length <= length ? text : text.slice(0, length).replace(/[\uD800-\uDBFF]$/, '')
+  if (text.length <= length) return text
+  // One past the cut, so a word that ends on the cut stays.
+  return text.slice(0, length + 1).replace(/(^|[\s,;/?&])[^\s,;/?&]*$/, '')
 }
 
 /* ---- the queue -------------------------------------------------------------------------------- */
@@ -84,7 +114,7 @@ function schedule(): void {
   if (timer !== null) return
   timer = window.setTimeout(() => {
     timer = null
-    void send(false)
+    void send('shown')
   }, SEND_MS)
 }
 
@@ -103,7 +133,9 @@ const bytes = (text: string): number => bytesOf.encode(text).length
 function written(line: Line, sentAt: number): string {
   const body: Fields = { kind: line.kind, age: Math.max(0, Math.round(sentAt - line.at)), ...line.fields }
   if (line.press?.paint != null) body.paint = Math.round(line.press.paint)
-  if (line.press?.done != null && line.press.waiting === 0) body.done = Math.round(line.press.done)
+  // A press sent while it still waits says how long it has waited, in place of `done`.
+  if (line.press !== undefined && line.press.waiting > 0) body.waiting = Math.max(0, Math.round(sentAt - line.at))
+  else if (line.press?.done != null) body.done = Math.round(line.press.done)
   let text = JSON.stringify(body)
   while (bytes(text) > LINE_BYTES) {
     let longest = ''
@@ -145,7 +177,9 @@ function partsOf(lines: readonly Line[], sentAt: number): Part[] {
 
 /** Lines that did not reach the server wait for the next send, ahead of the newer ones. */
 function putBack(parts: readonly Part[]): void {
-  held = [...parts.flatMap((part) => part.lines), ...held]
+  const back = parts.flatMap((part) => part.lines)
+  // A press that ended while its batch was out is back in the queue already.
+  held = [...back, ...held.filter((line) => !back.includes(line))]
   cap()
   schedule()
 }
@@ -167,16 +201,19 @@ async function posted(body: string): Promise<boolean> {
   }
 }
 
-/** Send what waits. A press still unpainted or unanswered waits for the next send, except when the page is `leaving`. */
-async function send(leaving: boolean): Promise<void> {
+/** Send what waits. A press still unframed or unanswered waits for a later send. A `hidden` page sends by beacon
+ *  and keeps those presses, since it may be shown again. A page that is `left` sends them all. */
+async function send(page: 'shown' | 'hidden' | 'left'): Promise<void> {
   const t = now()
   const ready: Line[] = []
   const waits: Line[] = []
   for (const line of held) {
-    const open = line.press !== undefined && (line.press.paint === null || line.press.waiting > 0)
-    if (!leaving && open && t - line.at < WAIT_MAX_MS) waits.push(line)
+    const press = line.press
+    const open = press !== undefined && (!press.framed || press.waiting > 0)
+    if (page !== 'left' && open && t - line.at < WAIT_MAX_MS) waits.push(line)
     else ready.push(line)
   }
+  for (const { press } of ready) if (press !== undefined && press.waiting > 0) press.sentOpen = true
   held = waits
   errors = 0
   if (dropped > 0) ready.push({ kind: 'dropped', at: t, fields: { screen, dropped } })
@@ -191,7 +228,7 @@ async function send(leaving: boolean): Promise<void> {
   const parts = partsOf(ready, t)
   for (const [at, part] of parts.entries()) {
     // One at a time: the server takes one batch at a time.
-    const sent = leaving ? beacon(part.body) : await posted(part.body)
+    const sent = page === 'shown' ? await posted(part.body) : beacon(part.body)
     if (!sent) {
       putBack(parts.slice(at))
       return
@@ -201,10 +238,12 @@ async function send(leaving: boolean): Promise<void> {
 
 /* ---- presses ---------------------------------------------------------------------------------- */
 
-function painted(): void {
+function painted(shown: boolean): void {
   const t = now()
   for (const line of unpainted.splice(0)) {
     const press = line.press as Press
+    press.framed = true
+    if (!shown) continue
     press.paint = t - line.at
     if (press.waiting === 0 && press.done === null) press.done = press.paint
   }
@@ -212,7 +251,7 @@ function painted(): void {
 
 function pressed(fields: Fields): void {
   const at = now()
-  latest = add('press', fields, { waiting: 0, idleAt: at, paint: null, done: null }, at)
+  latest = add('press', fields, { waiting: 0, idleAt: at, framed: false, paint: null, done: null, sentOpen: false }, at)
   if (unpainted.push(latest) === 1) afterPaint(painted)
 }
 
@@ -229,6 +268,12 @@ function waitFor(write: boolean): (() => void) | null {
       press.waiting -= 1
       press.idleAt = now()
       press.done = press.idleAt - line.at
+      if (press.waiting > 0 || !press.sentOpen) return
+      // Its line has gone as still waiting. It goes again with its end.
+      press.sentOpen = false
+      if (!held.includes(line)) held.push(line)
+      cap()
+      schedule()
     })
 }
 
@@ -259,7 +304,8 @@ function controlName(el: Element): string {
     el.getAttribute('aria-label')?.trim() ||
     (isField(el) ? [...(el.labels ?? [])].map(wordsIn).join(' ') : wordsIn(el)) ||
     el.getAttribute('title')?.trim() ||
-    [el.tagName.toLowerCase(), ...el.classList].join('.')
+    // Apart, so that a long list loses whole classes at the cut.
+    [el.tagName.toLowerCase(), ...el.classList].join(' .')
   return clip(name, NAME_MAX)
 }
 
@@ -345,7 +391,11 @@ export function useLoadLog(of: string, rows: number | null): void {
     if (said.done) return
     said.done = true
     const answered = Math.max(lastAnswer, began)
-    afterPaint(() => add('load', { screen: of, rows, net: Math.round(answered - began), draw: Math.round(now() - answered) }))
+    afterPaint((painted) => {
+      // A hidden page drew nothing, so its load has no draw time.
+      const draw = painted ? { draw: Math.round(now() - answered) } : {}
+      add('load', { screen: of, rows, net: Math.round(answered - began), ...draw })
+    })
   }, [of, rows, began, said])
 }
 
@@ -429,9 +479,14 @@ export function startPressLog(): void {
   window.addEventListener('focusout', blurred, true)
   window.addEventListener('error', uncaught)
   window.addEventListener('unhandledrejection', rejected)
-  window.addEventListener('pagehide', () => void send(true))
+  window.addEventListener('pagehide', () => {
+    endFrames()
+    void send('left')
+  })
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') void send(true)
+    if (document.visibilityState !== 'hidden') return
+    endFrames()
+    void send('hidden')
   })
   watchRequests({
     asked: (path, write) => {
