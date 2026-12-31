@@ -54,7 +54,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
 - `app/tests/deleted-boxes.spec.ts` — Inventory's Deleted boxes shelf and `CardHero.tsx:movedFromFact`, in a browser (D134 point `5`).
   - Decisions: `D134`, `D196`, `D313`, `D259`
 - `app/tests/demo-coverage.spec.ts` — The BUILT public demo (`dist-demo/`), served on this checkout's own origin under its base path as a static host serves it, or read from a running preview when `DEMO_PREVIEW_URL` is set.
-  - Decisions: `D183`, `D227`, `D271`, `D277`, `D298`, `D295`, `D301`, `D213`
+  - Decisions: `D183`, `D227`, `D271`, `D277`, `D298`, `D301`, `D213`
 - `app/tests/did-you-mean-coverage.spec.ts` — Reads the screen sources: every file that runs the one matcher or the store's search must draw the Did you mean hint, unless it is named a non-list search.
   - Decisions: `D271`
 - `app/tests/dispenser.spec.ts` — The dispenser control on the real capture screen with the same fake: the reason shows in Manual, "Needs Chrome" with no Bluetooth, and a fire with no box stops dealing with STOP the last write.
@@ -212,7 +212,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
 - `app/tests/unit/demo-aim.unit.ts` — The demo server's copy of the card aim against the server's: the same refusal codes and statuses, and every demo route that names a card by position calls the aim before it writes.
   - Decisions: `D172`
 - `app/tests/unit/demo-dev-data.unit.ts` — Starts the demo dev server on a free port and fails when it serves no recorded data or no photograph.
-  - Decisions: `D295`
+  - Decisions: none
 - `app/tests/unit/dispenser.unit.ts` — `dealer.ts`'s link and paced loop against a fake `navigator.bluetooth` that replays tcg-dealer's recorded sequences (paced loop, empty hopper) plus labeled synthetic ones (fault, silence, lost link, Stop mid-write), and the one-card-one-photo cases: `mayPhotograph` replayed against an owner trace.
   - Decisions: `D316`, `D19`
 - `app/tests/unit/double-fire.fixture.json` — Per deal of an owner motion trace, the ms after START at which the trigger fired; `dispenser.unit.ts` replays it through the dealer.

@@ -32,7 +32,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
 - `scripts/catalog-refresh.py` — Build-order step `9`, piece `1` (D15): shallow-clone PokemonTCG/pokemon-tcg-data, diff it against the committed vendor/pokemon-tcg-data/ snapshot, and — unless `--dry-run` — replace it and record the upstream commit SHA in SNAPSHOT.json.
   - Decisions: `D15`, `D18`
 - `scripts/checks.py` — `make explain` — what `make check` runs, as a CHECKS literal plus its own renderer, one entry per target in the recipe: what it asserts, what toolchain it needs, whether it writes, whether it is on the commit path and why not, whether a finding gates.
-  - Decisions: `D18`, `D7`, `D16`, `D17`, `D23`, `D25`, `D26`, `D36`, `D42`, `D43`, `D47`, `D54`, `D58`, `D60`, `D63`, `D65`, `D67`, `D68`, `D74`, `D76`, `D80`, `D82`, `D83`, `D86`, `D87`, `D88`, `D89`, `D92`, `D104`, `D122`, `D123`, `D127`, `D133`, `D135`, `D137`, `D138`, `D140`, `D141`, `D149`, `D158`, `D160`, `D162`, `D166`, `D167`, `D171`, `D172`, `D173`, `D176`, `D178`, `D180`, `D183`, `D189`, `D193`, `D196`, `D212`, `D213`, `D215`, `D219`, `D222`, `D224`, `D225`, `D227`, `D231`, `D234`, `D236`, `D239`, `D240`, `D242`, `D243`, `D247`, `D252`, `D253`, `D254`, `D256`, `D261`, `D269`, `D271`, `D275`, `D277`, `D278`, `D280`, `D295`, `D301`, `D320`, `D324`
+  - Decisions: `D18`, `D7`, `D16`, `D17`, `D23`, `D25`, `D26`, `D36`, `D42`, `D43`, `D47`, `D54`, `D58`, `D60`, `D63`, `D65`, `D67`, `D68`, `D74`, `D76`, `D80`, `D82`, `D83`, `D86`, `D87`, `D88`, `D89`, `D92`, `D104`, `D122`, `D123`, `D127`, `D133`, `D135`, `D137`, `D138`, `D140`, `D141`, `D149`, `D158`, `D160`, `D162`, `D166`, `D167`, `D171`, `D172`, `D173`, `D176`, `D178`, `D180`, `D183`, `D189`, `D193`, `D196`, `D212`, `D213`, `D215`, `D219`, `D222`, `D224`, `D225`, `D227`, `D231`, `D234`, `D236`, `D239`, `D240`, `D242`, `D243`, `D247`, `D252`, `D253`, `D254`, `D256`, `D261`, `D269`, `D271`, `D275`, `D277`, `D278`, `D280`, `D301`, `D320`, `D324`
 - `scripts/ci-skip-count.sh` — The one reader of a CI shard's skip count: `checks.yml`'s matrix step and its `ci-static` job call it over the shard's log.
   - Decisions: `D136`
 - `scripts/cid-selftest.py` — Proves D172's card name and the photograph store filed under it by violating both, against a throwaway store with photographs this script draws — the operator's corpus cannot be re-taken, so pointing a destructive suite at it is the incident rather than the test.
@@ -54,27 +54,25 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
 - `scripts/demo-histories.py` — `make demo-histories`: records every demo card's price history, all four ranges, from infinite-api into a NEW dated directory under `fixtures/demo-price-history/`, on the owner's Mac only, with the browser User-Agent the owner allows there (D216) and never from CI.
   - Decisions: `D278`, `D216`, `D219`
 - `scripts/demo-hold.py` — The demo workflow's hold.
-  - Decisions: `D295`
+  - Decisions: none
 - `scripts/demo-mirror-daily-photos-selftest.py` — `make demo-mirror-daily-photos-selftest`: the weekly mirror ships every photograph its bundle names.
-  - Decisions: `D172`, `D295`, `D193`
+  - Decisions: `D172`, `D193`
 - `scripts/demo-mirror-daily.py` — The weekly demo refresh on the owner's Mac (the owner can also run `make demo-mirror` by hand).
-  - Decisions: `D42`, `D70`, `D295`
-- `scripts/demo-mirror.py` — Builds the published demo as a scrubbed mirror of the owner's real store (`D295`, the public demo is the scrubbed real store).
-  - Decisions: `D301`, `D295`, `D326`, `D61`, `D70`, `D193`, `D216`
+  - Decisions: `D42`, `D70`
+- `scripts/demo-mirror.py` — Builds the published demo as a scrubbed mirror of the owner's real store .
+  - Decisions: `D301`, `D326`, `D61`, `D70`, `D193`, `D216`
 - `scripts/demo-photos.py` — Curates the owner's own card photographs, and the identification each one actually got, into the tracked `demo-assets/` the demo is built from.
   - Decisions: `D67`, `D24`, `D25`, `D70`
 - `scripts/demo-record-resume-selftest.py` — `WorkArea`/`snapshot_key`, the resume cache PR `4B` lane M added to `demo-record.py`, proved with a `FakeServer` rather than a real server or store: a route already on disk is never asked for again, a killed-then-resumed sweep's finished bundle is byte-identical to a clean one.
-  - Decisions: `D18`, `D86`, `D88`, `D193`, `D295`
+  - Decisions: `D18`, `D86`, `D88`, `D193`
 - `scripts/demo-record-selftest.py` — Server's stdout-drain, proved on a bare subprocess rather than by spending a full sweep: a child that floods stdout past the OS pipe buffer with nobody reading it does not exit in time; the same child DOES exit once Server's own drain thread is reading it.
   - Decisions: `D18`
 - `scripts/demo-record-walkplan-selftest.py` — `record_walk_plans`, proved on the failure a real `71`-open-order rebuild hit: the OLD rule recorded every SUBSET of the ticked open orders (`2^n` sets), refusing outright past `7` — shown here to reach an astronomical count at `71` and to have been refused by the real recorder's own message.
-  - Decisions: `D18`, `D97`, `D220`, `D269`, `D295`
+  - Decisions: `D18`, `D97`, `D220`, `D269`
 - `scripts/demo-record.py` — Spawns its own capture server over the demo store on its own port, sweeps every GET the client can build against the parameter space the store actually holds, and writes app/demo/bundle.json plus the photographs Vite will bundle. <!-- ste-disable-line STALE003 -->
-  - Decisions: `D301`, `D295`, `D216`, `D76`, `D61`, `D278`, `D213`, `D277`, `D298`, `D227`, `D183`, `D13`, `D43`, `D70`, `D86`, `D88`, `D97`, `D172`, `D193`, `D220`, `D269`
+  - Decisions: `D301`, `D216`, `D76`, `D61`, `D278`, `D213`, `D277`, `D298`, `D227`, `D183`, `D13`, `D43`, `D70`, `D86`, `D88`, `D97`, `D172`, `D193`, `D220`, `D269`
 - `scripts/demo-seed.py` — Writes a demo store — real catalog rows out of fixtures/, invented positions, drawn card photographs, a corpus with three deliberate holds, and two run directories in the shape `identify` leaves behind.
   - Decisions: `D67`, `D10`, `D21`, `D277`, `D26`, `D83`, `D172`, `D7`, `D87`, `D4`, `D77`, `D216`, `D39`, `D3`, `D13`, `D20`, `D25`, `D43`, `D86`, `D70`, `D213`, `D219`, `D227`, `D236`
-- `scripts/demo_scrub.py` — Strips machine-local absolute paths out of the bundle before it is published, and audits its own output for anything that still looks like a home directory.
-  - Decisions: `D295`, `D183`, `D18`
 - `scripts/derived-numbers-pin.py` — `python3 scripts/derived-numbers-pin.py --write` rewrote every `<!-- derived:<name> -->`-marked number in the tracked markdown to match `derived_numbers.py:REGISTRY[<name>].compute(ROOT)`.
   - Decisions: `D18`
 - `scripts/derived_numbers.py` — A named registry of tree-descriptive numbers: one pure `compute(root) -> int` function per figure, and `MARKER_RE`/`find_markers()`, the `<!-- derived:<name> -->` marker syntax a number in prose once used to name its own derivation.
@@ -104,7 +102,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D18`
 - `scripts/githooks/pre-commit` — The commit gate: fixtures read-only, every staged image decoded for a QR, no printed code-card layout, no symlink that leaves the repository, then the docs audit, whose exit code it maps.
   - Debts: `002-the-maps-reach`, `008-recorded-and-correctly-unfixed`
-  - Decisions: `D11`, `D14`, `D16`, `D18`, `D24`, `D47`, `D58`, `D70`, `D92`, `D295`, `D303`, `D312`, `D141`, `D171`, `D178`, `D182`, `D304`
+  - Decisions: `D11`, `D14`, `D16`, `D18`, `D24`, `D47`, `D58`, `D70`, `D92`, `D303`, `D312`, `D141`, `D171`, `D178`, `D182`, `D304`
 - `scripts/githooks/pre-push` — Refuses any push whose remote ref is main, and runs `scripts/revert-audit.py branch` on a branch push so a stale copy of a file main has moved on is refused.
   - Decisions: `D42`, `D133`, `D176`
 - `scripts/githooks/reference-transaction` — Refuses any move of `refs/heads/main` from any worktree of this clone, except a move to a commit origin/main already carries.
@@ -152,7 +150,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
 - `scripts/launch-config.py` — Writes `.claude/launch.json` for THIS checkout's dev port, which is what the Browser pane opens. <!-- ste-disable-line STALE003 -->
   - Decisions: `D261`, `D18`, `D43`
 - `scripts/launchagent.py` — The shared launchd install and remove for a daily or weekly job on the owner's Mac, main tree only.
-  - Decisions: `D295`
+  - Decisions: none
 - `scripts/layout-transition-allow.json` — The layout properties allowed to transition, by file, selector and property, each with its reason.
 - `scripts/machine-words-allow.json` — The shrinking offender list for the no-mechanism-on-screen row, file to word to lane.
   - Decisions: `D196`, `D284`
@@ -203,7 +201,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
 - `scripts/price-postings-selftest.py` — Proves store/postings.py's `price_postings` table against a throwaway store, no network (D243).
   - Decisions: `D88`, `D189`, `D212`, `D219`, `D243`, `D247`
 - `scripts/price-refresh-daily.py` — The daily market read on the owner's Mac: one call to `do_prices_refresh` (the live listings, the catalog per game, a re-join of every open run, then the Trends preload), each step leaving a note `#/pricing` shows.
-  - Decisions: `D104`, `D158`, `D176`, `D189`, `D222`, `D224`, `D278`, `D295`, `D325`
+  - Decisions: `D104`, `D158`, `D176`, `D189`, `D222`, `D224`, `D278`, `D325`
 - `scripts/pricearchive-selftest.py` — Proves store/pricearchive.py and pipeline/pricearchive.py against a throwaway store, no network (D219).
   - Decisions: `D234`, `D231`, `D35`, `D254`, `D224`, `D222`, `D219`, `D18`, `D21`, `D278`, `D247`
 - `scripts/pricehistory-cache-selftest.py` — Proves pipeline/pricehistory.py's two cache lifetimes against a fake clock and a counting fetcher, no network.

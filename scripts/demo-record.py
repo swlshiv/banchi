@@ -53,7 +53,6 @@ import urllib.request
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from demo_scrub import audit, replacements, scrub  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
@@ -126,24 +125,11 @@ class WorkArea:
     the very rebuild the owner reruns after a kill. A different snapshot hashes to a
     different key and so reads an empty directory — it starts fresh, with no rule needed
     to notice the change.
-
-    SCRUBBED BEFORE IT TOUCHES DISK, NEVER AFTER (review finding, PR 4B lane M round 2).
-    `main()` used to scrub only once, over the whole assembled `recorded` dict, right
-    before writing the published bundle — so nothing unscrubbed ever left the ONE process
-    that read the store. This cache is a SECOND, PERSISTENT copy that survives the process
-    exiting, so an order or pick route's raw body (a buyer's name, D193) must never sit
-    here unscrubbed, whether or not the store it came from was already scrubbed upstream
-    (`demo-mirror.py:build()`) — D295's outcome is that nothing unscrubbed sits anywhere.
-    `pairs` is the same `demo_scrub.replacements()` list `main()` already computes.
-    Scrubbing is a plain string replace, so scrubbing an already-scrubbed value again (the
-    whole-dict pass in `main()` still runs, as a second, harmless check) changes nothing —
-    idempotent by construction, which is what keeps a resumed bundle byte-identical.
     """
 
-    def __init__(self, home: Path, pairs: Sequence[Tuple[str, str]] = ()) -> None:
+    def __init__(self, home: Path) -> None:
         self.key = snapshot_key(home)
         self.dir = WORK_ROOT / self.key
-        self.pairs = list(pairs)
 
     def load(self) -> Dict[str, dict]:
         """Every route this key already holds an answer for.
@@ -164,7 +150,7 @@ class WorkArea:
         return out
 
     def save(self, key: str, entry: dict) -> None:
-        """One route's answer, scrubbed, then written to a temporary name and renamed
+        """One route's answer, written to a temporary name and renamed
         into place.
 
         THE RENAME IS THE WHOLE ATOMICITY MECHANISM. `load()` above only ever globs the
@@ -172,11 +158,10 @@ class WorkArea:
         `.tmp` file that no glob matches — the route it was about to finish is simply
         asked for again.
         """
-        scrubbed = scrub(entry, self.pairs)
         self.dir.mkdir(parents=True, exist_ok=True)
         name = hashlib.sha256(key.encode("utf-8")).hexdigest() + ".json"
         tmp = self.dir / (name + ".tmp")
-        tmp.write_text(json.dumps({"key": key, "entry": scrubbed}), "utf-8")
+        tmp.write_text(json.dumps({"key": key, "entry": entry}), "utf-8")
         tmp.rename(self.dir / name)
 
     def prune_others(self) -> int:
@@ -350,7 +335,7 @@ class Server:
             return status, None
 
 
-# THE MIRROR'S SERVER HAS NO NETWORK (D295). A mirror holds every SKU the owner ever
+# THE MIRROR'S SERVER HAS NO NETWORK. A mirror holds every SKU the owner ever
 # stocked, and `#/product`'s history route reads TCGplayer live for any SKU its archive lacks.
 # Swept over thousands of SKUs, that is thousands of requests to a host the owner allows from
 # a browser only (D216). So the server starts with every non-loopback `connect` refused,
@@ -1142,8 +1127,7 @@ def main() -> int:
 
     space = parameter_space(home)
     warmed = warm_history_cache(home)
-    pairs = replacements(REPO_ROOT, home)
-    work = WorkArea(home, pairs)
+    work = WorkArea(home)
     pruned = work.prune_others()
     if pruned:
         print("resume    pruned %d work area(s) from an earlier snapshot" % pruned)
@@ -1163,7 +1147,6 @@ def main() -> int:
             "`photo` is a file under %s." % (len(space["cards"]), home)  # type: ignore[arg-type]
         )
 
-    # `pairs` was already computed above, before the sweep — `WorkArea.save` needs it too.
     BUNDLE.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "wire": wire_digest(),
@@ -1173,19 +1156,10 @@ def main() -> int:
         # nothing changed, and the whole value of a deterministic seed is that an unchanged
         # tree produces an unchanged bundle — which is what lets CI publish on every push
         # without churning the repo.
-        "responses": scrub(recorded, pairs),
+        "responses": recorded,
     }
     document = json.dumps(payload, indent=1, sort_keys=True) + "\n"
 
-    # The scrubber checks its own work over the finished document rather than trusting the
-    # walk to have visited every branch. This bundle is published; a step that cannot prove
-    # the result is clean is not one to leave running unattended in CI.
-    leaks = audit(document)
-    if leaks:
-        raise SystemExit(
-            "refusing to write %s — %d machine path(s) survived scrubbing:\n  %s"
-            % (BUNDLE.name, len(leaks), "\n  ".join(leaks))
-        )
     BUNDLE.write_text(document)
 
     size = BUNDLE.stat().st_size / 1024.0

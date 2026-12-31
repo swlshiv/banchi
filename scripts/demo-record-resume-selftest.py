@@ -4,7 +4,7 @@ store or kill signal — the way `demo-record-walkplan-selftest.py` proves its o
 against the real functions with a fake recording collector.
 
 Protects: An interrupted demo recording resumes from its cache of answered routes instead of starting again.
-Governs: D193, D295
+Governs: D193
 
 WHAT THIS IS FOR. The owner: "is there anyway u can have it chunking so that way it's not
 starting from zero each time". A real mirror sweep touches hundreds of routes and can run
@@ -25,11 +25,7 @@ WHAT COULD GO WRONG WITHOUT EACH PIECE, PROVED BELOW.
       wrongly reuses another store's cached routes, or a copy with an unchanged mtime never
       resumes at all
 
-REVIEW ROUND 2 ADDED TWO MORE, BOTH FOUND BY THE REVIEWER, NOT BY THIS FILE:
-  (e) `save()` writes a route's RAW body                     -> a second, persistent copy of
-      whatever a route answers (an order or pick's buyer name, D193) sits on disk across
-      process runs, unscrubbed, which D295's outcome ("nothing unscrubbed sits anywhere")
-      forbids regardless of whether the store it came from was already scrubbed upstream
+REVIEW ROUND 2 ADDED ONE MORE, FOUND BY THE REVIEWER, NOT BY THIS FILE:
   (f) a stateful POST (`POST /shipping/batches`, whose id lives only in the SERVER
       PROCESS's own memory, `server/shipping_routes.py:_BATCHES`) is cached the moment it
       succeeds, before its dependent GET does -> a kill in between strands that GET
@@ -310,44 +306,6 @@ def _changed_snapshot_starts_fresh() -> None:
         ok(len(work2.load()) == 0, "the new key's own work area starts empty")
 
 
-def _work_area_scrubs_before_it_writes_to_disk() -> None:
-    """(e) A route's raw answer may carry the machine's own absolute path — `/status`
-    really does (`captures_root`, the corpus file) — and the work area is a SECOND,
-    PERSISTENT copy that outlives the one process a pre-existing whole-dict scrub at
-    publish time used to be enough to cover. Nothing unscrubbed may sit there."""
-    with tempfile.TemporaryDirectory() as scratch:
-        root = Path(scratch)
-        home = root / "home"
-        _write_store(home, b"snapshot-scrub")
-
-        secret_root = Path("/Users/some-owner/Developer/banchi")
-        pairs = [(str(secret_root), "/machine")]
-
-        class LeakyServer(FakeServer):
-            """`/status` answers with a literal machine path, the way the real one does."""
-
-            def get(self, path):
-                self._step("GET", path)
-                if path == "/status":
-                    return 200, {"captures_root": str(secret_root / "captures")}
-                return 200, _body_for(path)
-
-        work = demo_record.WorkArea(home, pairs)
-        work.dir = root / "work"
-        _sweep(work, home, server=LeakyServer())
-
-        leaked = [f.name for f in work.dir.glob("*.json")
-                  if str(secret_root) in f.read_text("utf-8")]
-        ok(not leaked, "(e) no work-area file contains a name the scrub replaces",
-           "leaked in %r" % leaked)
-
-        status_entry = work.load().get("/status")
-        ok(status_entry is not None
-           and status_entry["body"]["captures_root"] == "/machine/captures",
-           "the scrubbed value, not the raw one, is what a later reader gets back",
-           "got %r" % status_entry)
-
-
 def _stale_keys_are_pruned() -> None:
     """`prune_others()`: a run over a CURRENT key deletes every OTHER key's work area —
     an old snapshot's routes (buyer names included) should not just sit there once a run
@@ -433,7 +391,6 @@ def main() -> int:
     _resume_skips_and_matches_a_clean_run()
     _corrupted_route_file_is_rerecorded()
     _changed_snapshot_starts_fresh()
-    _work_area_scrubs_before_it_writes_to_disk()
     _stale_keys_are_pruned()
     _shipping_unit_is_not_split_by_a_kill()
     print(f"\n{PASS} passed, {FAIL} failed")

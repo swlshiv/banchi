@@ -152,11 +152,11 @@ None.
 
 | File | Protects | Governs |
 | --- | --- | --- |
-| `app/tests/demo-coverage.spec.ts` | The published static demo build draws real data, photographs and controls on every screen a reviewer grades it on. | D183, D227, D271, D277, D298, D295, D301 |
+| `app/tests/demo-coverage.spec.ts` | The published static demo build draws real data, photographs and controls on every screen a reviewer grades it on. | D183, D227, D271, D277, D298, D301 |
 | `app/tests/unit/demo-aim.unit.ts` | the demo's copy of the aim refuses with the same codes and statuses as the server's `_aim_refusal`, so a demo screen handles a stale card the way the app does on the Mac. | D172 |
-| `app/tests/unit/demo-dev-data.unit.ts` | `VITE_DEMO=1 npm --prefix app run dev` serves the recorded demo and its photographs, with no install step first. | D295 |
+| `app/tests/unit/demo-dev-data.unit.ts` | `VITE_DEMO=1 npm --prefix app run dev` serves the recorded demo and its photographs, with no install step first. | — |
 | `scripts/demo-mirror-daily-photos-selftest.py` | The weekly demo mirror never publishes a bundle that names a card whose photograph it did not commit, and removes its throwaway worktree on every exit path. The public demo shows a buyer's full name and still refuses any address-shaped value; a deploy holds the last good demo when the recording's wire digest differs from the tree's; the mirror refreshes weekly. | none |
-| `scripts/demo-record-resume-selftest.py` | An interrupted demo recording resumes from its cache of answered routes instead of starting again. | D193, D295 |
+| `scripts/demo-record-resume-selftest.py` | An interrupted demo recording resumes from its cache of answered routes instead of starting again. | D193 |
 | `scripts/demo-record-selftest.py` | The demo recorder's child server never hangs on a full output pipe during a long sweep. | none |
 | `scripts/demo-record-walkplan-selftest.py` | The demo recorder picks a small walk-plan subject list and never grows it with the number of open orders. | D269 |
 
