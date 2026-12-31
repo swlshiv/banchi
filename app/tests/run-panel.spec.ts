@@ -5596,8 +5596,7 @@ for (const press of [
 ]) {
   test(`with the server down, a ${press.name} ${press.what} is said ${press.said === 'once' ? 'once, beside the press' : 'beside the list banner'}`, async ({ page }) => {
     await page.clock.install()
-    /* Short, so the press can be reached only with the top of the list off the screen. */
-    await setViewport(page, { width: 1440, height: 400 })
+    await setViewport(page, { width: 1440, height: 900 })
     await open(page)
     await openRun(page)
     const server = await restartable(page)
@@ -5611,6 +5610,9 @@ for (const press of [
     await page.clock.fastForward(21_000)
     await expect(listBanner, 'the list says the outage').toBeVisible()
 
+    /* Room under the steps, as a long run has, so the press can stand at the top with the head of the list off the screen.
+       The window stays tall, so no toast reaches the press and scrolls it. */
+    await page.addStyleTag({ content: '.review-runs-sheet .bn-overlay-body > * { margin-bottom: 900px; }' })
     const button = page.getByRole('button', { name: press.name })
     await button.evaluate((el) => el.scrollIntoView({ block: 'start' }))
     await expect(listBanner, 'control: the list banner is scrolled out of view').not.toBeInViewport()
@@ -5618,8 +5620,45 @@ for (const press of [
       page.locator('.runs-master').evaluate((list) => list.querySelector('.run-row')!.getBoundingClientRect().top - list.getBoundingClientRect().top)
     const rowAt = await rowInList()
 
-    await button.click()
+    const probe = () => button.evaluate((el) => {
+      const box = (n: Element | null) => (n === null ? null : [Math.round(n.getBoundingClientRect().top), Math.round(n.getBoundingClientRect().bottom)])
+      const s = el.closest('.bn-overlay-body')
+      const r = el.getBoundingClientRect()
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      return JSON.stringify({ hit: hit === el || el.contains(hit) ? 'self' : hit?.className, body: box(s), button: box(el), list: box(document.querySelector('.runs-master .runs-trouble')), answer: box(document.querySelector('.runs-step .runs-trouble, .runs-step .run-result-refused')), top: s?.scrollTop, max: s === null ? null : s.scrollHeight - s.clientHeight, toasts: [...document.querySelectorAll('.bn-toast')].map((t) => [t.textContent, box(t)]), active: document.activeElement?.textContent?.slice(0, 30) })
+    })
+    const before = await probe()
+    await page.evaluate(() => {
+      const w = window as unknown as { seen: string[] }
+      w.seen = []
+      const say = (what: string) => {
+        const s = document.querySelector('.review-runs-sheet .bn-overlay-body')
+        w.seen.push(`${what}@${Math.round(performance.now())} top=${s?.scrollTop} max=${s === null ? '' : s.scrollHeight - s.clientHeight} steps=${document.querySelectorAll('.runs-step').length} open=${document.querySelectorAll('.runs-step-body').length} panel=${document.querySelector('.runs-detail-panel')?.getBoundingClientRect().height} loading=${document.querySelector('.runs-detail-panel')?.getAttribute('data-loading')} body=${document.querySelector('.runs-step-body')?.getBoundingClientRect().height}`)
+      }
+      document.addEventListener('scroll', () => say('scroll'), true)
+      const into = Element.prototype.scrollIntoView
+      Element.prototype.scrollIntoView = function (this: Element, arg?: boolean | ScrollIntoViewOptions) {
+        say(`into:${this.className}:${new Error().stack?.split('\n').slice(2, 4).join('|')}`)
+        into.call(this, arg)
+      }
+      const to = Element.prototype.scrollTo
+      Element.prototype.scrollTo = function (this: Element, ...args: unknown[]) {
+        say(`to:${this.className}`)
+        ;(to as (...a: unknown[]) => void).apply(this, args)
+      } as typeof to
+      const focus = HTMLElement.prototype.focus
+      HTMLElement.prototype.focus = function (this: HTMLElement, o?: FocusOptions) {
+        say(`focus:${this.className}:${o?.preventScroll}`)
+        focus.call(this, o)
+      }
+      new MutationObserver(() => say('dom')).observe(document.querySelector('.runs-detail')!, { childList: true, subtree: true })
+      say('armed')
+    })
+    await button.evaluate((el) => (el as HTMLButtonElement).click())
     const inStep = page.locator(press.drawn)
+    await expect(inStep).toHaveCount(1)
+    await page.waitForTimeout(2500)
+    expect(before + ' AFTER ' + (await probe()) + ' SEEN ' + (await page.evaluate(() => (window as unknown as { seen: string[] }).seen.join(' ; ')))).toBe('')
     await expect(inStep, 'the step holds its refusal').toHaveCount(1)
     await expect(inStep, 'the press shows no answer beside it').toBeVisible()
     await expect(inStep, 'the answer is out of view').toBeInViewport()
