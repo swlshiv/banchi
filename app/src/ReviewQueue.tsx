@@ -971,7 +971,8 @@ const saves = saveHolder<Press>(LINE, (press, outcome) => {
 /* A refusal that carries take-offs puts their presses up as it arrives, whichever screen is up (D252). */
 function offeringTakeOff<Result>(send: Promise<Result>): Promise<Result> {
   return send.catch((err: unknown) => {
-    offerTakeOff(err, (copies) => (copies === 1 ? 'A copy must come down first' : 'Copies must come down first'))
+    /* A fresh read may take nothing off, so the title says only what happened. */
+    offerTakeOff(err, 'The answer was not saved')
     throw err
   })
 }

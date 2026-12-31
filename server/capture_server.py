@@ -9705,12 +9705,13 @@ def _sent_copy_listing(
 
     ONE PHYSICAL COPY IS NEVER LISTED UNDER TWO SKUS. So the act waits only where the copies left
     for sale under the old SKU are fewer than may be live: the copies on hand that can back it, less
-    those `leaving`, less those open orders hold. What may be live (`server/send_routes.may_be_live`)
-    is the last reading, whatever its age, and each copy sent and not read since, less what orders
-    placed after that reading took off what stays. Where enough stay, a copy counts as sent only where its
-    SKU has fewer copies unsent than are `leaving` (D147): nothing says which copy went, so while
-    enough are unsent the act takes those. `leaving` is more than one only for an act that moves
-    several copies off one SKU. An unreadable count raises.
+    those `leaving`, less those orders hold. An open order holds what it owes, and a shipped order
+    holds each copy with no card pulled or marked sold. What may be live is the last reading,
+    whatever its age, and each copy sent and not read since, less what orders placed after that
+    reading took. `server/send_routes.correction_room` gives both figures. Where enough stay, a copy
+    counts as sent only where its SKU has fewer copies unsent than are `leaving` (D147): nothing
+    says which copy went, so while enough are unsent the act takes those. `leaving` is more than one
+    only for an act that moves several copies off one SKU. An unreadable count raises.
 
     A STOOD-DOWN CARD CAN BACK NO LISTING (D37). It is in no pool, so it keeps no other copy's
     listing alive, and moving it takes nothing out of the pool.
@@ -9727,23 +9728,25 @@ def _sent_copy_listing(
     unsent = len(pool.keys) - pool.out >= moving
     if unsent and moving <= 0:
         return None
-    stay = len(pool.keys) - moving - snapshot.ledger.open_quantity(card.sku)
-    live, receipts = send_routes.may_be_live(str(card.sku), entry, snapshot)
-    take_down = min(live, live - stay)
+    room = send_routes.correction_room(str(card.sku), entry, snapshot)
+    stay = len(pool.keys) - moving - room.held
+    take_down = min(room.may_be_live, room.may_be_live - stay)
     if take_down > 0:
-        raise _still_live(snapshot, key, card, take_down, leaving, receipts, then=then)
+        raise _still_live(snapshot, key, card, take_down, leaving, room, then=then)
     return None if unsent else entry
 
 
 def _still_live(
-    snapshot, key: str, card: master.Card, take_down: int, leaving: int, unchecked: List[dict], *, then: str
+    snapshot, key: str, card: master.Card, take_down: int, leaving: int, room: "send_routes.Room", *, then: str
 ) -> BadRequest:
     """The `old_sku_still_live` refusal: how many copies may have to come down, and the way to find
     out. The store cannot tell whether a sale since the last reading was made on TCGplayer, so a fresh
     read decides. With a seller sign-in that way is the app's own take-off, and `data.take_offs` carries what the
     screen needs to offer the press (`server/send_routes.do_master_take_off`). A take-off already
     outstanding says where it is instead (`server/send_routes.waiting_take_off_says`). Where
-    `unchecked` sends may hold live copies, no number is known yet, so it names the check instead."""
+    sends not yet checked may hold live copies, no number is known yet, so it names the check instead.
+    A shipped order with no card pulled holds a copy, so the refusal says to pull that card."""
+    unchecked = room.unchecked
     box, index = (int(part) for part in key.split("/"))
     copies = "1 copy" if take_down == 1 else f"{take_down} copies"
     said = (
@@ -9790,6 +9793,12 @@ def _still_live(
             f" An open order still holds a copy of this listing. If a card you already marked sold was for "
             f"that order, do this instead: on Inventory press Bring this card back on it, pull it for the "
             f"order, then {then}."
+        )
+    # A SHIPPED ORDER'S CARD IS NOT COUNTED AS STAYING. The pull records which card it was.
+    if not unchecked and room.unpulled:
+        said += (
+            " A shipped order of this listing has no card marked pulled here, so its card does not count "
+            "as staying. On Orders, pull each card that went out."
         )
     return BadRequest(HTTPStatus.CONFLICT, "old_sku_still_live", said, data=data)
 
@@ -10972,17 +10981,19 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
 
     IT WAITS WHILE A COPY THAT MAY BE LIVE NEEDS THIS CARD (`old_sku_still_live`, 409): one
     physical copy is never listed under two SKUs. It goes through where the copies that stay under
-    the old SKU, less those open orders hold, are at least what may be live
-    (`server/send_routes.may_be_live`). Where they are fewer, it waits, and the refusal says how a
-    fresh read of TCGplayer decides, with the most copies that may have to come down, or names the
+    the old SKU, less those orders hold, are at least what may be live
+    (`server/send_routes.correction_room`). Where they are fewer, it waits, and the refusal says how
+    a fresh read of TCGplayer decides, with the most copies that may have to come down, or names the
     check that will say. The refusal lives in `_sent_copy_listing`, so the review answers wait too.
 
     THREE LIMITS. A downloaded file uploaded after its second check puts copies live that nothing
     counts. A sale that no order shows yet, already off `live` by a newer read, holds no card here.
-    A shipped order whose card is neither pulled nor marked sold still counts that card as staying.
+    A copy filled by hand, or stood down as shipped elsewhere, with no card marked sold, on an order
+    placed before the latest reading, still counts its card as staying.
 
     A HAND MARK BY ITSELF LOWERS NOTHING that may be live (D100): the card may have sold somewhere
-    else. Where an order's copy takes the mark (`Ledger.order_sales`), that order's sale counts.
+    else. Where an order's copy takes the mark (`Ledger.order_sales`), that order's sale counts, and
+    an order placed before the latest reading takes it first.
 
     THE NEW SKU GETS NO LISTING WRITE. Choosing a catalog row is not pushing one — that stays
     `emit`'s job (D54) — so nothing here touches the new SKU's `pushed`/`staged`/`live`.
