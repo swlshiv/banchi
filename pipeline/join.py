@@ -3174,7 +3174,7 @@ def _check_print(
         if row[tcgcsv.SKU_COLUMN] not in have and row.get(tcgcsv.SET_COLUMN) == stored.get(tcgcsv.SET_COLUMN)
     ]
     offered += _pick_rows(catalog, card, offered)
-    found = Candidates(rows=tuple(offered), lookup=f"print:{card.printed.code} {card.printed.number}")
+    found = Candidates(rows=tuple(sorted(offered, key=lambda r: r[tcgcsv.CONDITION_COLUMN] != "Near Mint Foil")), lookup=f"print:{card.printed.code} {card.printed.number}")
     resolution = variant.Resolution(stage=variant.REVIEW, reason=routing.PRINT_DISAGREES)
     return None, QueuedCard(
         card=card, destination=router(card, found, resolution), lookup=found.lookup,
