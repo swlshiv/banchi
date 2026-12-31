@@ -5618,8 +5618,18 @@ for (const press of [
       page.locator('.runs-master').evaluate((list) => list.querySelector('.run-row')!.getBoundingClientRect().top - list.getBoundingClientRect().top)
     const rowAt = await rowInList()
 
+    const probe = () => button.evaluate((el) => {
+      const box = (n: Element | null) => (n === null ? null : [Math.round(n.getBoundingClientRect().top), Math.round(n.getBoundingClientRect().bottom)])
+      let s: Element | null = el.parentElement
+      while (s !== null && !(s.scrollHeight > s.clientHeight && /auto|scroll/.test(getComputedStyle(s).overflowY))) s = s.parentElement
+      return JSON.stringify({ button: box(el), answer: box(document.querySelector('.runs-step .runs-trouble, .runs-step .run-result-refused')), vh: innerHeight, scroller: s?.className, top: s?.scrollTop, max: s === null ? null : s.scrollHeight - s.clientHeight })
+    })
+    const before = await probe()
     await button.click()
     const inStep = page.locator(press.drawn)
+    await expect(inStep).toHaveCount(1)
+    await page.waitForTimeout(1500)
+    expect(before + ' AFTER ' + (await probe())).toBe('')
     await expect(inStep, 'the step holds its refusal').toHaveCount(1)
     await expect(inStep, 'the press shows no answer beside it').toBeVisible()
     await expect(inStep, 'the answer is out of view').toBeInViewport()
