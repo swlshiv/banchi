@@ -245,7 +245,7 @@ export function FilterBar<K extends string = string>({
       ? undefined
       : { label: aside.shown ? aside.undo : aside.press, onPress: () => aside.onChange(!aside.shown) }
   const omitNarrow = count.wideOnly === true && leftOut === null && aside?.shown !== true
-  const clearable = active > 0 || typed !== '' || hideMoved
+  const clearable = active > 0 || typed !== '' || hideMoved || aside?.shown === true
   const clearAll = () => {
     onChange(Object.fromEntries(facets.map((facet) => [facet.key, restPicks(facet)])))
     if (typed !== '') search?.onChange('')
