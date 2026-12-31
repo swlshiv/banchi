@@ -274,7 +274,9 @@ below hold for the walk in that screen.
 - **The bulk tick controls act on the rows in view**, because only those rows can hold a tick. One
   control toggles every shown buyer into the walk (`Walk N`, and `Stop` when all are ticked).
 - The walked set is the selected order plus every ticked one. The walk covers the orders that own a
-  walkable body (`ownsAWalkableBody`), not only the open ones. A shipped order can still owe copies.
+  walkable body (`ownsAWalkableBody`), not only the open ones. A completed order can still owe copies.
+  Where this spec sets shipped orders apart from open ones, it means completed orders with copies
+  unrecorded. A shipped order that has not completed is open, and counts as open (D063).
 - **Opening a buyer is not ticking one.** `#/orders` opens the first buyer in the list on its own,
   as `#/inventory` opens its first box. The tick set stays empty. On a phone no sheet opens by
   itself.
@@ -412,8 +414,8 @@ write refuses a full line.
   sheet, the strip and the missing cards takes the larger of this figure and the orders read's own, and
   "to pick" loses those copies (`withShorts`). Where the orders read's figure for a card has not
   moved since the plan first said its shortage, or since the last return to the window, the plan's is the newer
-  one, and they take it even where it is lower: a copy that came back is missing nowhere. A buyer with a missing copy reads no "Ready"
-  (section 14).
+  one, and they take it even where it is lower: a copy that came back is missing nowhere. A buyer with a missing copy on an order
+  still to send reads no "Ready" (section 14).
 - **What a line still asks for has one function** (`stillAsked`): wanted, less what this walk sold for
   it, less what was waived. A sold copy counts for one line and no more (`askedNow`): the line it was
   pressed at, whichever stop's copy it was. A sale past what that line has room for counts for the
@@ -425,10 +427,11 @@ write refuses a full line.
   for nothing more shows a check in the strip, with no number. A
   return does not read the orders, so for a card with a copy sold or gone, `M` follows the held plan
   (`walkOwedOf`) and the walk head counts no more than the walk asks.
-- A row whose pick holds copies for shipped orders also says "N on shipped orders", last in the row. The open
-  orders take the copies first, in walk order, so a card's last rows carry the share. It is worked out when a plan
-  is read, and again when an order in that plan ships while the walk is up: a row then takes the line at once and
-  grows by it. A picked row keeps its words. Every row of a card that a shipped order wants holds the line, unseen
+- A row whose pick holds copies for shipped or completed orders also says "N on shipped orders", last in the row,
+  so the person pulling is told. It says it of a shipped order that is still open too, and so do the head and the
+  buyer's panel, though "to pick" counts that copy as well. Orders whose cards have not gone out take the copies first,
+  in walk order, so a card's last rows carry the share. It is worked out when a plan is read, and again when an order in that plan ships while the walk is
+  up: a row then takes the line at once and grows by it. A picked row keeps its words. Every row of a card that a shipped order wants holds the line, unseen
   where the share is none, until the person changes who is walked (D313). A card in two conditions says the
   condition on its rows.
 - **Undo is per copy and has no clock** (`docs/specs/undo.md` §2-3, D164). A copy's `Undo` stays until
@@ -446,9 +449,10 @@ write refuses a full line.
   keeps no tally of its own. `_walk_plan_order_ref` puts `owed` on every ref: the ledger's own
   `outstanding`, zeroed for a stood-down line. Each sale and undo answers with its order's `owed`
   (`do_order_pull`), and the walk sets its held figure from that answer (`applyOwed`). A sale still
-  queued or sending is taken off first (`unansweredOf`). A press is recorded on an open order before a
-  shipped one: `pickOrderFor` takes a shipped order that still owes only when no open order of the pick
-  still owes the card. Among the open orders, or else the shipped ones, it takes the ref whose remaining
+  queued or sending is taken off first (`unansweredOf`). A press is recorded on an order whose cards
+  have not gone out before one that shipped or completed (`app/src/orderBuyers.ts` `pickRank`): an open
+  order not shipped, then an open shipped one, then a completed one that still owes. Within one of those
+  ranks it takes the ref whose remaining
   (`owed` less those sales) is smallest and still positive. It returns `null`,
   never `for[0]`, once no ref owes. Ties go to the order placed longest ago. The order closest to done
   is the one a single short copy most likely finishes. `pickOrderFor` must never fall back to
@@ -623,24 +627,39 @@ The headline, a buyer's figures, and the walk's head, chip, strip and missing li
 short: `no_copies_on_hand` or `short` (nothing left on hand), or `sku_unseen`, `sku_unknown` or `not_a_single`
 (never carried, or sealed product). `statusOf` ranks a buyer by the reasons.
 
-A shipped order's share of the same SKU is `min(its owed, on_hand - the open orders' owed)`, never below zero (D63).
-It is said as "on shipped orders", in the head and on the walk row, and never added to `pick`. The open orders take
-the copies first.
+The share of the same SKU for the orders whose cards have gone out, a shipped one still open included, is
+`min(their owed, on_hand - the other orders' owed)`, never below zero (D63). It is said as "on shipped orders", in the
+head, the buyer's panel and the walk row, and never added to `pick`. The orders still to send take the copies first.
 
 The header and the walk's count answer two different questions. One counts the whole store. The other counts only
 the walked subset. Neither said which question it answered, so together they read as one contradicted claim. The
 header states its own breakdown once (`verdictOf`). It is a stat row like Inventory's box panel: copies owed,
-buyers, to pick, and not in boxes, all over the open orders (D063): a shipped order that still owes copies stays walkable and is counted in none of them. Each label names its unit, so a copy count never reads as
+buyers, to pick, and not in boxes, all over the open orders, a shipped one that is still open included (D063). A completed order that still owes copies stays walkable and is counted in none of them. Each label names its unit, so a copy count never reads as
 buyers. A reader can see the identity holds without the walk's number matching. A buyer row draws its owed copies as
 a bare number, and the header says the unit once. The opened buyer's pane splits that number into to pick and not in
-boxes, then sold. A buyer with both open and shipped orders also reads the cards on shipped orders, so the walk rows add up.
+boxes, then sold. A buyer with both open and shipped orders also reads the cards on shipped orders, the sum of what the
+walk rows say. An open shipped order's copy is in "to pick" too, so "to pick" and "on shipped orders" do not add up to
+the walk's copies.
 
-The pill of a buyer walked for shipped orders alone reads "Shipped". Where a copy of theirs is recorded on an order
-that the feed has not shipped (`hasCopiesToShip`), it reads "Done" instead. While shipped orders keep such a walk
-going, "Go to Shipping" stands under its rows. It stays at the foot of the walk column while the rows of a held
-column scroll behind it.
+The pill of a buyer walked for shipped or completed orders alone reads "Shipped". Where none of them is open and a
+copy of theirs is recorded on an order that the feed has not shipped (`hasCopiesToShip`), it reads "Done" instead.
+Such a buyer has no state in the "Show" facet and no ready lead. "Partly picked" lists one only for a copy the store
+cannot give, and with nothing sold its row says "short", not "still owed". While shipped or completed orders keep a walk
+going after every other order is filled, "Go to Shipping" stands under its rows. A walk that can end so holds the foot's
+room from the first paint, unseen, so the press covers no row when it comes. It stays at the foot of the walk column
+while the rows of a held column scroll behind it.
 
-A buyer chip must not disagree with that buyer's own figures. A stood-down line makes no buyer short and is in no
+While a buyer has an open order whose cards have not gone out, only those orders decide the pill, the "Ready" facet with
+its count and the ready lead (`statusOrdersOf`). The figures still count every open order, and "Partly picked" still
+lists the buyer for a copy a shipped order is short of, because Home counts it.
+
+A buyer row says "Shipped" in plain text, or "N shipped" for a buyer of several orders, for each order that shipped
+and is open or filled. Cards to Pull says the same word over a card an open shipped order wants, and on that order's
+line of an open card. A copy's Wanted mark names the order that a sale would be recorded on first (`pickRank`), then
+the oldest.
+
+A buyer chip must not disagree with that buyer's own figures, save that it leaves out a shipped order beside one still
+to send. A stood-down line makes no buyer short and is in no
 chip's count (`statusOf`, `lookWords`). `lookWords` sums every reason's `outstanding`, never
 `owed` and never only the loudest reason. One reason explains the whole total, and the chip names it ("7 short"). Two
 or more reasons together read "N review". A shortage the buyer's own orders share is no line's `outstanding`. It

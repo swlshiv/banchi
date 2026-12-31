@@ -191,7 +191,8 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
                     continue
                 card = snapshot.inventory.cards.get(key)
                 if card is not None and join.read_holds_back(
-                    card, card.sku == sku, partial(snapshot.review.closed, key), match.row
+                    card, card.sku == sku, partial(snapshot.review.closed, key), match.row,
+                    print_settled=key in match.print_keys,
                 ):
                     disputed_positions.append(
                         {
@@ -257,7 +258,10 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
                     if (card := snapshot.inventory.cards.get(key)) is not None
                     and (
                         leaves(card)
-                        or join.read_holds_back(card, card.sku == sku, partial(snapshot.review.closed, key), match.row)
+                        or join.read_holds_back(
+                            card, card.sku == sku, partial(snapshot.review.closed, key), match.row,
+                            print_settled=key in match.print_keys,
+                        )
                     )
                 }
             if keep:
@@ -1103,9 +1107,13 @@ def _price_changes(args, guarded, candidates, going, floor, say, no_run=False, l
     # once it is live, so the candidate price is the named one. A SKU TCGplayer does not list stays out of
     # `candidates` and is refused `not_in_send`.
     live_rows = {tcgcsv.sku_cell(row): row for row in export.rows}
-    # A PRESS WITH NO RUN HAS NO PLAN ROW FOR ANY NAMED PRICE: a typed one is judged on the live
-    # row as a suggestion is, and still posts as a typed price.
-    suggested = {sku: live_rows[sku] for sku in (named if no_run else kept) if sku in live_rows and sku not in going}
+    # SO IS A TYPED PRICE ON A LISTING THIS PRESS HAS NO PLAN ROW FOR (no run, or a card outside the runs named): it is
+    # judged on the live row, and still posts as a typed price.
+    suggested = {
+        sku: live_rows[sku]
+        for sku in named
+        if sku in live_rows and sku not in going and (no_run or sku in kept or sku not in candidates)
+    }
     candidates = dict(candidates)
     for sku, row in suggested.items():
         candidates[sku] = (row.get(tcgcsv.NAME_COLUMN), named[sku][0])
@@ -2640,7 +2648,7 @@ def _stamp_single(
                 writable.inventory.bind_sku(
                     key,
                     match.sku,
-                    bound_by="join",
+                    bound_by=match.bind_act(key),
                     skus=writable.skus,
                     number_strategy=entry["join_key"],
                     expected_product_line=entry.get("product_line") or None,
@@ -3397,7 +3405,7 @@ def _stamp_merged(writable, merged_plan, shipped, resolved_by_run, skipped=None,
                 writable.inventory.bind_sku(
                     key,
                     row.sku,
-                    bound_by="join",
+                    bound_by=row.match.bind_act(key),
                     skus=writable.skus,
                     number_strategy=entry["join_key"],
                     expected_product_line=entry.get("product_line") or None,

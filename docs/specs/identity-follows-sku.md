@@ -68,8 +68,10 @@ never keeps it twice.
 shows that the card has no SKU, or is held (7.3), or its SKU is absent from the table. Then the identity
 fields equal the evidence. A card with a SKU and `identity_source = read` is RESIDUE.
 
-**`bound_by` names the act.** It is one of `BOUND_BY_ACTS` in `store/master.py`: `join`, `answer`,
-`group_answer`, `correction`, `confirm`, `migration`. It lives on the card record, bound to its `cid` (D172,
+**`bound_by` names the act.** It is one of `BOUND_BY_ACTS` in `store/master.py`: `join`, `print`, `answer`,
+`group_answer`, `correction`, `confirm`, `migration`. `print` is a join that the card's printed set and number
+decided (D2). A join or a send writes it where it would write `join`, and no send holds such a card for its read's
+name. It lives on the card record, bound to its `cid` (D172,
 the first photograph is the name). It never lives in the position-keyed `events` table alone. A position key
 is reused. A card answered at one key can move, and a new card can take the key. A replay that scopes acts
 by position alone credits the new card with the old card's answer. Scope acts by the card's own capture time.

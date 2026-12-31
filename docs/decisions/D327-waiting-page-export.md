@@ -26,8 +26,6 @@ coordinator).
 **The writer reads the diff before it commits.** This repo is public. No pattern catches text the
 owner ruled out of the repo, such as a closed item that restates a concern the owner asked to omit.
 The writer edits or deletes that item on the page first.
-**NOT MECHANIZED:** a buyer's name with no address beside it. A pattern cannot tell a buyer's name
-from a card's name.
 
 **The shared scan.** It refuses tokens and keys, cookies, auth headers, passwords, email
 addresses, phone numbers, PO boxes, city, state and ZIP lines, street addresses, and a value of

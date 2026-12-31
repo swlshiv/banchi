@@ -5327,8 +5327,7 @@
         "TakenBackWarning button .send-fold"
       ],
       "R3-card-fact": [
-        "OwedTakeOffsLine entry.set_name",
-        "PricesList cards.get(sku).set"
+        "OwedTakeOffsLine entry.set_name"
       ],
       "R3-input": [
         "SendCard input"

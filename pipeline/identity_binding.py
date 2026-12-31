@@ -169,6 +169,25 @@ def claims_disagree(card: Card, row: SkuRow, changed, set_names: Sequence[str] =
     return False
 
 
+def claim_corrected(
+    events: Sequence[Mapping[str, object]],
+    key: str,
+    captured_at: Optional[str],
+    events_at: Optional[Callable[[str], Sequence[Mapping[str, object]]]] = None,
+) -> bool:
+    """True when a claim on the card at `key` was corrected since its capture, whether or not a
+    listing was taken off. A note is prose and no claim. The card is followed as `newest_human_sku`
+    follows it."""
+    for event in _card_lines(events, key, events_at):
+        at = event.get("at")
+        if captured_at and isinstance(at, str) and at < captured_at:
+            continue
+        changed = event.get("changed") if event.get("event") == CORRECTED else None
+        if isinstance(changed, Mapping) and set(changed) - {"note"}:
+            return True
+    return False
+
+
 # --------------------------------------------------------------------- number agreement (§6)
 
 
