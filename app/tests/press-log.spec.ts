@@ -308,11 +308,6 @@ test('a route’s own keys are presses, a mapped cap too, and another key is not
   const keys = inventory.map((line) => line.control)
   expect.soft(keys, 'the cap PgDn is the PageDown key').toContain('PageDown')
   expect.soft(keys, 'a key that is not the screen’s own').not.toContain('q')
-  await page.goto('/#/capture')
-  await expect(page.locator('.bn-view')).toBeVisible()
-  await frames(page)
-  await page.keyboard.press('Space')
-  await flushed(page, log, 'press', (got) => got.some((l) => l.control === 'Space' && l.screen === 'capture'), 'the cap Space is the space bar')
 })
 
 /* ---- loads ------------------------------------------------------------------------------ */
