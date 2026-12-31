@@ -935,7 +935,7 @@ def build_app(root: Path = REPO_ROOT) -> bool:
         else:
             os.replace(nxt, root / DIST)
     except OSError as exc:
-        log(f"{BUILD_PREFIX} could not swap the build in: {exc}")
+        shutil.rmtree(root / DIST); log(f"{BUILD_PREFIX} could not swap the build in: {exc}")
         write_build_verdict("fail", f"swap failed: {exc}", root)
         return app_built(root)
     finally:
