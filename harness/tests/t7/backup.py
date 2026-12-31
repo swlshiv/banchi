@@ -1325,7 +1325,9 @@ def check_backup_a_store_that_shrank_replaces_neither_snapshot(checks: Checks) -
         if fails:
             for night in (2, 3):
                 night_label = f"{label}, night {night}, the weekly 8 days old"
-                expect_failed(checks, f"{night_label}: exit non-zero and a failed line", run_job(case), case)
+                ran = run_job(case)
+                expect_failed(checks, f"{night_label}: exit non-zero and a failed line", ran, case)
+                checks.ok(str(sidecar_name()) in ran.err, f"{night_label}: it names the file to delete when the shrink is real", said(ran))
                 checks.ok((stat_key(nightly), stat_key(weekly)) == kept, f"{night_label}: neither snapshot is replaced")
                 checks.ok(good is not None and sidecar_state(case) == good, f"{night_label}: the sidecar is as the last good night left it")
                 checks.equal(strays(case), [], f"{night_label}: no temp file is left")
