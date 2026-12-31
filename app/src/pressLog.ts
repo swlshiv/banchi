@@ -35,7 +35,7 @@ const SLOW_INPUT_MS = 104
 /** A request asked this soon after a press last waited for nothing is still that press's. */
 const OWN_MS = 1000
 /** A queued or debounced write asked this soon after a press is that press's. */
-const WRITE_MS = 5000
+const WRITE_MS = 0
 /** A press still waiting after this long is sent as still waiting. Its end follows as a second line. */
 const WAIT_MAX_MS = 60_000
 
