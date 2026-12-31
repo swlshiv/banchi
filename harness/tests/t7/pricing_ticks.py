@@ -200,15 +200,18 @@ def check_ticks_are_kept_and_read_back(checks: Checks) -> None:
         with _case(checks, "ticks: round trip"):
             checks.equal(_wire_price(port, DUNSPARCE_SKU), "2.20",
                          "control: the suggestion the press is made against is 2.20")
-            status, _ = _press(port, {DUNSPARCE_SKU: {"price": "2.20", "asking": "2.50", "on": True, "group": SUGGESTED}})
+            status, answer = _press(port, {DUNSPARCE_SKU: {"price": "2.20", "asking": "2.50", "on": True, "group": SUGGESTED}})
             checks.equal(status, 200, "POST /pricing/ticks keeps a tick: it answers 200")
+            checks.equal(answer.get("ticked"), {DUNSPARCE_SKU: True},
+                         "the answer holds the tick of the card sent, and of no other, so no worklist read is owed")
             checks.equal(_kept_on_disk(), {DUNSPARCE_SKU: {"price": "2.20", "asking": "2.50", "on": True, "group": SUGGESTED}},
                          "the kept tick is written to inventory/pricing-ticks.json as its price, asking price and on")
             checks.equal(_ticked(port, DUNSPARCE_SKU), True,
                          "a reload reads the kept tick back: the Suggested row is ticked")
         with _case(checks, "ticks: untick kept"):
-            status, _ = _press(port, {DUNSPARCE_SKU: {"price": "2.20", "on": False, "group": SUGGESTED}})
+            status, answer = _press(port, {DUNSPARCE_SKU: {"price": "2.20", "on": False, "group": SUGGESTED}})
             checks.equal(status, 200, "POST /pricing/ticks keeps an untick: it answers 200")
+            checks.equal(answer.get("ticked"), {DUNSPARCE_SKU: False}, "the answer holds the untick")
             checks.equal(_kept_on_disk(), {DUNSPARCE_SKU: {"price": "2.20", "on": False, "group": SUGGESTED}},
                          "the untick is kept as on false, not dropped as no tick")
             checks.equal(_ticked(port, DUNSPARCE_SKU), False,
@@ -228,8 +231,10 @@ def check_ticks_drop_removes_and_empty_file_goes(checks: Checks) -> None:
             })
             checks.equal(status, 200, "precondition: two ticks are kept, so the press answers 200")
             checks.ok(_ticks_file().is_file(), "precondition: the kept ticks are a file on disk before any drop")
-            status, _ = _press(port, drop=[DUNSPARCE_REVERSE_SKU])
+            status, answer = _press(port, drop=[DUNSPARCE_REVERSE_SKU])
             checks.equal(status, 200, "a drop answers 200")
+            checks.equal(answer.get("ticked"), {DUNSPARCE_REVERSE_SKU: None},
+                         "the answer says the dropped card holds no tick, and says nothing of the card not sent")
             checks.equal(_kept_on_disk(), {DUNSPARCE_SKU: {"price": "2.20", "asking": "2.50", "on": True, "group": SUGGESTED}},
                          "the drop forgets its SKU and keeps the other tick on disk")
             checks.equal(_ticked(port, DUNSPARCE_REVERSE_SKU), None,
