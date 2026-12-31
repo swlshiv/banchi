@@ -11,6 +11,7 @@ import re
 import threading
 import time
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from functools import partial
 from http import HTTPStatus
 from unittest import mock
@@ -508,6 +509,38 @@ def check_correction_take_off(checks: Checks) -> None:
             ((answer.get("take_off") or {}).get("state"), _portal_rows(portal)),
             ("matches", {}),
             "TCGplayer already lists few enough: the answer says so and nothing is sent",
+        )
+
+    # The store's `live` still asks for a take-off and the live read cannot count the listing:
+    # `matches` here would send the person back to the same refusal and the same button.
+    with listed("no row in the live read") as portal:
+        portal["live"] = _live_export_bytes({DUNSPARCE_SKU: 0})
+        code, said = _refusal_text_route(aim) or ("", "")
+        checks.equal(
+            (code, _portal_rows(portal)),
+            ("take_off_uncounted", {}),
+            "a listing the live read has no row for is not said to list few enough, and nothing is sent",
+        )
+        checks.ok(
+            "no current count for this listing" in said,
+            "and the refusal says TCGplayer's live list cannot count it",
+            f"said: {said!r}",
+        )
+
+    with listed("sent inside the publish lag", live=2) as portal:
+        stamp, record = next((s, r) for s, r in send_routes._receipts() if r.get("published_at"))
+        record["published_at"] = datetime.now(timezone.utc).isoformat()
+        send_routes._write(send_routes.sends_dir() / stamp, record)
+        code, said = _refusal_text_route(aim) or ("", "")
+        checks.equal(
+            (code, _portal_rows(portal)),
+            ("take_off_uncounted", {}),
+            "a listing sent from here inside the publish lag is not said to list few enough",
+        )
+        checks.ok(
+            "last 15 minutes" in said and re.search(r"Try again after \d{1,2}:\d\d [AP]M", said) is not None,
+            "and the refusal says when to try again",
+            f"said: {said!r}",
         )
 
     with listed("a bad leaving or copies") as portal:
