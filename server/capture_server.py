@@ -3,7 +3,7 @@
     POST   /capture                        take a photo into the next position in a box
     POST   /app-log                        the browser's own log lines, a batch written
                                            whole or refused whole (D-one-log-list)
-    GET    /status                        counts, next index per box, store health
+    GET    /status                         counts, next index per box, store health
     GET    /photo/<box>/<index>            the stored JPEG bytes, or `?width=480|960` scaled down
     GET    /inventory                      the whole card map, each row carrying its label
     PUT    /inventory/<box>/<index>        correct one card's capture claims (PUT_FIELDS)
