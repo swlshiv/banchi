@@ -28,6 +28,9 @@
   .runs-body:not([data-open='true']) .runs-detail { display: none; }
   /* The list's banner beside it already says this sentence. */
   .runs-body .runs-trouble-said { display: none; }
+  /* A press's answer says the banner's sentence at the press, so the banner goes. It keeps its room, so no row
+     of the list moves. */
+  .runs-body:has(.runs-press-said) .runs-master .runs-trouble { visibility: hidden; }
 }
 /* Under the two-column width the list is the screen; a run opens as a pushed page. With no
    run open the "pick a run" panel is not drawn — it would only repeat, under the list, the
@@ -404,7 +407,7 @@
   gap: var(--bn-2) var(--bn-4);
   font-size: var(--bn-fs-sm);
 }
-.runs-batch { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); overflow-wrap: anywhere; }
+.runs-batch { margin: 0; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); overflow-wrap: anywhere; }
 /* ONE HELD PLACE: every state shares the cell, and the ones not shown keep their size. */
 .runs-became-block { display: flex; flex-direction: column; align-items: flex-start; gap: var(--bn-2); }
 .runs-became { display: grid; align-self: stretch; }
@@ -543,19 +546,20 @@
 .run-receipt-file { margin: 0; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); overflow-wrap: anywhere; }
 
 .run-retired { display: flex; flex-wrap: wrap; gap: var(--bn-1) var(--bn-3); margin-top: var(--bn-1); font-family: var(--bn-font-mono); }
+/* Each link is a target of its own, taller under a finger. */
+.run-retired a { display: inline-flex; align-items: center; min-height: 24px; }
+@media (pointer: coarse) {
+  .run-retired a { min-height: 44px; }
+}
 .run-note { display: flex; flex-direction: column; gap: var(--bn-2); }
 .run-result {
   display: flex;
   flex-direction: column;
   gap: var(--bn-2);
   padding: var(--bn-3);
-  border-radius: var(--bn-r-lg);
-  background: linear-gradient(var(--bn-ok-tint), var(--bn-ok-tint)), var(--bn-surface);
   --bn-ink-3: var(--bn-ink-2); /* a notice's quiet words */
   animation: bn-page-in var(--bn-t) var(--bn-ease-out) backwards;
 }
-/* The step's own refused result alone: a fetch refusal below it draws its notice's own tone, never a tint behind a tint. */
-.run-result.run-result-refused { background: linear-gradient(var(--bn-danger-tint), var(--bn-danger-tint)), var(--bn-surface); }
 .run-fine-link { color: var(--bn-link); text-decoration: underline; text-underline-offset: 3px; }
 .run-fine-link:hover { color: var(--bn-accent-hover); }
 .runs-detail-files { padding: var(--bn-4) var(--bn-5) var(--bn-5); border-top: 1px solid var(--bn-line); }

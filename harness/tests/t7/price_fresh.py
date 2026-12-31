@@ -369,6 +369,26 @@ def check_refresh_rewrites_the_waiting_row(checks: Checks) -> None:
         checks.equal(wrote, set(), "8. the refresh asked the portal for nothing it could write with")
         checks.equal(asked["built"] >= 0, True, "(the history stub was reached or not: either is fine for this arm)")
 
+        from cli import cmd_join
+
+        real = pipeline_routes._run_sync
+
+        def unrecorded(argv, timeout):
+            code, text = real(argv, timeout)
+            return code, f"{text}{cmd_join.ADDED_MID_JOIN}\n" if "join" in argv else text
+
+        asked, undo = refuse_history()
+        try:
+            with mock.patch.object(pipeline_routes, "_run_sync", unrecorded):
+                again = pipeline_routes.do_prices_refresh(history=None)
+        finally:
+            undo()
+        joined = (again.get("steps") or {}).get("join") or {}
+        checks.equal(
+            (joined.get("joined"), joined.get("message")), (0, cmd_join.NOT_RECORDED_LINE),
+            "9. a re-join that recorded nothing is not counted as joined, and the step says why",
+        )
+
 
 def check_disjoint_scopes_share_one_request(checks: Checks) -> None:
     """Two open runs of one game on different sets both get current prices from one request.
