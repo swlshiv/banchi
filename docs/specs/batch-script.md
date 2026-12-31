@@ -210,6 +210,12 @@ listing off is matched unseen (`cli/resolve.py` `claim_waiting`). A card that no
 sent as any card is, save one whose saved read is for another game, or whose declined newer read still waits in
 Review (`cli/resolve.py` `send_leaves`).
 
+A join writes on each place of its run's table the `cid` of the card the place was made from. The worklist puts that
+place where that card stands now, so a card that Remove Card or a move puts at the old place is no copy of the row
+(D156, `server/pipeline_routes.py` `_follow_table_cards`). In a table written before places carried a `cid`, the
+removals made since the file was written move each place, until a join writes it again. No Join Again is needed for
+that. A copy or a restore of the file hides the removals made before it.
+
 A SKU a person chose stays. The SKU of a copy that may be out at TCGplayer stays too: Correct Answer moves it.
 A run collected after the game was corrected records the game each card was sent as, so the card goes to Review.
 A run with no card record takes an answer only onto a photograph whose digest it saved.
@@ -391,7 +397,8 @@ A key is unique only within a set. Multi-set runs are required, so:
    deterministic and known before any card joins.
 2. Keys that do not collide join as usual.
 3. A colliding key uses the sidecar set hint to pick among the candidate sets.
-4. With no hint, a Riftbound card's printed set code or accepted free read may settle the set (D333).
+4. With no hint, a Riftbound card's printed set code or accepted free read may settle the set (D333). The print
+   that this Mac reads may settle it too (D2).
 5. Otherwise the card goes to the main review queue as `set_ambiguous`. It is never guessed.
 
 The collision count is reported at catalog build. The set hint is not authoritative everywhere (D2 and
@@ -716,7 +723,7 @@ fills the gap with a one-member claim. Every record from before the set claim re
 | Photo has no sidecar and no recoverable position | Identified, main queue, `no_position`. |
 | Card boundary not detectable | No crop retry, main queue, named in the report. |
 | Card located, box is not the card | Crop refused with its reason. The whole frame is sent. No crop retry. Named in the report as `unfit crop` (D75). |
-| Two sets collide on one join key | The set hint disambiguates, else the printed set code or the accepted free read (D333). Otherwise main queue, `set_ambiguous`. |
+| Two sets collide on one join key | The set hint disambiguates, else the printed set code or the accepted free read (D333), or the print read on this Mac (D2). Otherwise main queue, `set_ambiguous`. |
 | Matched row has no market price | `no_market_data`. Never auto-priced. |
 | Sub-threshold decision missing | `emit` refuses to write anything. |
 | Concurrent write by the capture server | Exclusive lock, one transaction. |

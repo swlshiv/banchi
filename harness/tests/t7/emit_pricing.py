@@ -2676,6 +2676,44 @@ def _as_read(run_dir) -> None:
             snapshot.inventory.cards[key].run = run_dir.directory.name
 
 
+def _read_card(key: str, name: str, run: str, number: str = "120") -> None:
+    """The store's record of one card as a read leaves it, with the name and number it read."""
+    with Store().write() as snapshot:
+        snapshot.inventory.record_identification(
+            key, name=name, number=number, printed_total="159", confidence="high", run=run,
+        )
+
+
+def _as_older_table(checks: Checks, run_dir) -> None:
+    """The run's table as it was written before a place carried the id of its card.
+
+    Its modification time is an hour old, as a join dates it to its export. The call returns in a later second
+    than the file's change time, because a history line carries whole seconds."""
+    path = run_dir.path(runs.PRICING)
+    table = json.loads(path.read_text("utf-8"))
+    places = [at for row in table["skus"] for at in row["positions"]]
+    had = [at.pop("cid", None) for at in places]
+    checks.ok(
+        bool(had) and all(had), "(precondition) every place of the join's table named its card, and now none does",
+    )
+    path.write_text(json.dumps(table), "utf-8")
+    export_time = time.time() - 3600
+    os.utime(path, (export_time, export_time))
+    written = int(path.stat().st_ctime)
+    while time.time() < written + 1:
+        time.sleep(0.01)
+
+
+def _row_of(work: dict, sku: str) -> dict:
+    """One worklist row, and empty where no row is drawn."""
+    return next((r for r in work["skus"] if r["sku"] == sku), {})
+
+
+def _run_figures(work: dict) -> dict:
+    """`{run: unsent}` of the worklist's run list."""
+    return {row["run"]: row["unsent"] for row in work["roster"]}
+
+
 def _drawn_row(work: dict, sku: str) -> tuple:
     """The places, the copies and the sendable figure of one worklist row, and empty where no row is drawn."""
     row = next((r for r in work["skus"] if r["sku"] == sku), None)
@@ -2806,29 +2844,222 @@ def check_worklist_counts_a_moved_copy_once(checks: Checks) -> None:
             "after Remove Card, the one card left is drawn and counted once",
         )
 
-    # THE SLIDE CAN PUT A CARD THE JOIN NEVER SAW INTO A TABLE PLACE. It has no SKU, so it is no copy of
-    # the listing the table names there.
-    for shape, other_run in (("a card never read", None), ("a card another run read", "t7-unjoined")):
+    # THE SLIDE CAN PUT A CARD THE TABLE WAS NOT MADE FROM INTO A TABLE PLACE. It has no SKU, so it is no
+    # copy of the listing the table names there, whichever run read it and whatever name it read.
+    # `(shape, the run that read it, the name read, whether the table's own run read it and sent it to Review,
+    # whether the table was written before a place carried a card id)`.
+    for shape, its_run, read_name, in_review, older in (
+        ("a card never read", None, None, False, False),
+        ("a card another run read", "t7-unjoined", None, False, False),
+        ("a card another run read under another name", "t7-unjoined", "Pikachu", False, False),
+        ("a card of the same run that waits in Review", None, "Dunsparce", True, False),
+        ("a card of the same run, read under another name, that waits in Review", None, "Pikachu", True, False),
+        ("a card never read, under a table with no card id", None, None, False, True),
+        ("a card another run read, under a table with no card id", "t7-unjoined", None, False, True),
+        ("a card of the same run in Review, under a table with no card id", None, "Pikachu", True, True),
+    ):
         with isolated_home():
-            run_dir, _ = seam_run(checks, pair)
+            third = [(3, 3, read_name, "999", None)] if in_review else []
+            run_dir, _ = seam_run(checks, [*pair, *third], named=True)
             _as_read(run_dir)
-            capture_server.do_capture(capture_payload(3))
-            if other_run:
-                with Store().write() as snapshot:
-                    snapshot.inventory.set_state("3/3", master.IDENTIFIED, run=other_run)
-                    snapshot.inventory.cards["3/3"].run = other_run
+            name = run_dir.directory.name
+            if older:
+                _as_older_table(checks, run_dir)
+            if in_review:
+                its_run = name
+                _read_card("3/3", read_name, name, number="999")
+                checks.ok(
+                    "3/3" in Store().read().review.entries,
+                    f"(precondition, {shape}) the join sent the third card to Review",
+                )
+            else:
+                capture_server.do_capture(capture_payload(3))
+                if read_name:
+                    _read_card("3/3", read_name, its_run)
+                elif its_run:
+                    with Store().write() as snapshot:
+                        snapshot.inventory.set_state("3/3", master.IDENTIFIED, run=its_run)
+                        snapshot.inventory.cards["3/3"].run = its_run
             capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})
             cards = Store().read().inventory.cards
             checks.equal(
-                (cards["3/2"].sku, cards["3/2"].run, "3/3" in cards), (None, other_run, False),
+                (cards["3/2"].sku, cards["3/2"].run, "3/3" in cards), (None, its_run, False),
                 f"(precondition, {shape}) it slid from 3/3 into 3/2, a place the join's table names",
             )
             work = pipeline_routes.do_pipeline_worklist([])
-            row = next((r for r in work["skus"] if r["sku"] == DUNSPARCE_SKU), {})
+            row = _row_of(work, DUNSPARCE_SKU)
             checks.equal(
                 (_drawn_row(work, DUNSPARCE_SKU), row.get("on_hand")), ((["3/1"], 1, 1), 1),
                 f"{shape}, slid into a table place, is not drawn or counted in the row",
             )
+            checks.equal(row.get("held_for_read"), None, f"{shape}: the row says nothing about it")
+            table = pipeline_routes.do_pipeline_pricing(name)["pricing"]
+            checks.equal(
+                sorted(f"{at['box']}/{at['index']}" for at in _row_of(table, DUNSPARCE_SKU).get("positions", [])),
+                ["3/1"],
+                f"{shape}: the run's own pricing table draws the one copy",
+            )
+            checks.equal(_run_figures(work).get(name), 1, f"{shape}: the run has one copy to send")
+            command(checks, "emit", str(run_dir.directory))
+            checks.equal(
+                _sent_by_sku(run_dir), {DUNSPARCE_SKU: 1}, f"control, {shape}: the send adds the one copy",
+            )
+
+    # A TABLE WITH NO CARD ID FOLLOWS ONLY THE REMOVALS MADE SINCE IT WAS WRITTEN. A join after a Remove Card wrote
+    # the places the cards stood at then, so that removal moves none of them. The run's saved answers are keyed by
+    # the places they were read at, so they name another card at a table place, and must not move it.
+    waits_in_review = [pair[0], (3, 2, "Dunsparce", "999", None), (3, 3, "Dunsparce", "120", "normal")]
+    three = [*pair, (3, 3, "Dunsparce", "120", "normal")]
+
+    def joined_again(cards, *, newer_read=None):
+        """Join, Remove Card 3/1, join again, then strip the card ids. `newer_read` is `(place, name, number)`,
+        a read of one card made before the first join, after the run's own."""
+        run_dir, _ = seam_run(checks, cards, join=False, named=True)
+        export = str(run_dir.path("export.csv"))
+        if newer_read:
+            key, read_name, number = newer_read
+            _read_card(key, read_name, run_dir.directory.name, number=number)
+        command(checks, "join", str(run_dir.directory), "--export", export)
+        _as_read(run_dir)
+        capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})
+        command(checks, "join", str(run_dir.directory), "--export", export)
+        _as_older_table(checks, run_dir)
+        return run_dir
+
+    with isolated_home():
+        run_dir = joined_again(waits_in_review, newer_read=("3/2", "Dunsparce", "999"))
+        cards = Store().read().inventory.cards
+        checks.equal(
+            (cards["3/1"].sku, cards["3/2"].sku, "3/1" in Store().read().review.entries), (None, DUNSPARCE_SKU, True),
+            "(precondition) the card that waits in Review slid to 3/1, and the one copy stands at 3/2",
+        )
+        work = pipeline_routes.do_pipeline_worklist([])
+        row = _row_of(work, DUNSPARCE_SKU)
+        checks.equal(
+            (_drawn_row(work, DUNSPARCE_SKU), row.get("on_hand"), row.get("held_for_read")),
+            ((["3/2"], 1, 1), 1, None),
+            "a table with no card id, joined again: the card in Review is not drawn or counted in the row",
+        )
+        command(checks, "emit", str(run_dir.directory))
+        checks.equal(_sent_by_sku(run_dir), {DUNSPARCE_SKU: 1}, "control: the send adds the one copy")
+
+    with isolated_home():
+        run_dir = joined_again(three, newer_read=("3/3", "Pikachu", "025"))
+        cards = Store().read().inventory.cards
+        checks.equal(
+            (cards["3/1"].sku, cards["3/2"].sku, cards["3/2"].read_name), (DUNSPARCE_SKU, None, "Pikachu"),
+            "(precondition) one copy stands at 3/1, and the disputed card with no SKU at 3/2",
+        )
+        work = pipeline_routes.do_pipeline_worklist([])
+        row = _row_of(work, DUNSPARCE_SKU)
+        checks.equal(
+            (row.get("on_hand"), row.get("add_to_quantity"), row.get("held_for_read")),
+            (2, 1, "1 copy held back: the name read from the photo does not match this card. Answer it in Review."),
+            "a table with no card id, joined again: the disputed copy is on hand and the row says why it stays",
+        )
+        command(checks, "emit", str(run_dir.directory))
+        checks.equal(_sent_by_sku(run_dir), {DUNSPARCE_SKU: 1}, "control: the send adds the undisputed copy")
+
+    with isolated_home():
+        run_dir = joined_again(three)
+        table = pipeline_routes.do_pipeline_pricing(run_dir.directory.name)
+        checks.equal(
+            sorted(f"{at['box']}/{at['index']}" for at in _row_of(table["pricing"], DUNSPARCE_SKU).get("positions", [])),
+            ["3/1", "3/2"],
+            "a table with no card id, joined again: the run's own table draws both copies",
+        )
+
+    # THE PRODUCT SHEET COUNTS AS THE ROW DOES: it puts each table place where its card stands.
+    def sheet() -> tuple:
+        shelf = pipeline_routes.do_price_facts(DUNSPARCE_SKU)["shelf"] or {}
+        return (shelf.get("on_hand"), shelf.get("can_be_sent"))
+
+    for older, label in ((False, "a table that names its cards"), (True, "a table with no card id")):
+        with isolated_home():
+            run_dir, _ = seam_run(checks, waits_in_review, named=True)
+            _as_read(run_dir)
+            _read_card("3/2", "Dunsparce", run_dir.directory.name, number="999")
+            if older:
+                _as_older_table(checks, run_dir)
+            checks.equal(sheet(), (2, 2), f"control, {label}: before Remove Card, the sheet counts two copies")
+            capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})
+            checks.equal(
+                sheet(), (1, 1),
+                f"{label}: after Remove Card, the sheet does not count the card in Review that slid into a table place",
+            )
+
+    # A REMOVED TOP CARD SHIFTS NO OTHER CARD, so only its `removed` line says that its table place is gone. A card
+    # moved into the box then takes its index, and a later removal lower down must not carry the gone place along.
+    with isolated_home():
+        run_dir, _ = seam_run(checks, [*three, (4, 1, "Dunsparce", "999", None)], named=True)
+        _as_read(run_dir)
+        _read_card("4/1", "Dunsparce", run_dir.directory.name, number="999")
+        _as_older_table(checks, run_dir)
+        capture_server.do_remove_card(3, 3, {"cid": cid_at(3, 3)})
+        capture_server.do_move_card(4, 1, {"cid": cid_at(4, 1), "to_box": 3, **back_of(3)})
+        capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})
+        cards = Store().read().inventory.cards
+        checks.equal(
+            (cards["3/1"].sku, cards["3/2"].sku, cards["3/2"].run, "3/3" in cards),
+            (DUNSPARCE_SKU, None, run_dir.directory.name, False),
+            "(precondition) one copy stands at 3/1, and the moved card in Review at 3/2",
+        )
+        work = pipeline_routes.do_pipeline_worklist([])
+        checks.equal(
+            (_drawn_row(work, DUNSPARCE_SKU), _row_of(work, DUNSPARCE_SKU).get("on_hand")), ((["3/1"], 1, 1), 1),
+            "a table with no card id: the place of a removed top card does not move onto the card moved in",
+        )
+
+    # A MOVE CAN FILL THE PLACE THE SLIDE LEFT EMPTY. Its Undo takes the card out again.
+    with isolated_home():
+        run_dir, _ = seam_run(checks, pair, named=True)
+        _as_read(run_dir)
+        capture_server.do_capture(capture_payload(4))
+        _read_card("4/1", "Pikachu", "t7-unjoined")
+        capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})
+        capture_server.do_move_card(4, 1, {"cid": cid_at(4, 1), "to_box": 3, **back_of(3)})
+        cards = Store().read().inventory.cards
+        checks.equal(
+            (cards["3/2"].read_name, cards["3/2"].sku), ("Pikachu", None),
+            "(precondition) the moved card stands at 3/2, a place the join's table names",
+        )
+        for label in ("moved into a table place", "after Undo of that move"):
+            if label.startswith("after"):
+                capture_server.do_move_card(4, 1, {"undo": True, "cid": cid_at(3, 2)})
+                checks.equal(
+                    "3/2" in Store().read().inventory.cards, False, "(precondition) Undo took the card out of 3/2",
+                )
+            work = pipeline_routes.do_pipeline_worklist([])
+            row = _row_of(work, DUNSPARCE_SKU)
+            checks.equal(
+                (_drawn_row(work, DUNSPARCE_SKU), row.get("on_hand")), ((["3/1"], 1, 1), 1),
+                f"{label}: the row draws and counts its one copy",
+            )
+            checks.equal(row.get("held_for_read"), None, f"{label}: the row says nothing about the other card")
+
+    # A CARD WITH A SKU IS A COPY OF IT WHEREVER IT STANDS, AND COUNTS FOR ITS OWN RUN ONLY.
+    with isolated_home():
+        first, _ = seam_run(checks, pair[:1], named=True)
+        second, _ = seam_run(checks, pair[1:], named=True)
+        for one in (first, second):
+            _as_read(one)
+        names = (first.directory.name, second.directory.name)
+        checks.equal(
+            _run_figures(pipeline_routes.do_pipeline_worklist([])), {names[0]: 1, names[1]: 1},
+            "control: before Remove Card, each run has its one copy to send",
+        )
+        capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})
+        cards = Store().read().inventory.cards
+        checks.equal(
+            (cards["3/1"].sku, "3/2" in cards), (DUNSPARCE_SKU, False),
+            "(precondition) the second run's card slid into the first run's table place, with its SKU",
+        )
+        work = pipeline_routes.do_pipeline_worklist([])
+        checks.equal(_drawn_row(work, DUNSPARCE_SKU), (["3/1"], 1, 1), "the card left is drawn and counted once")
+        checks.equal(
+            _run_figures(work), {names[0]: 0, names[1]: 1},
+            "the run whose card was removed has no copy to send, and the other run keeps its one",
+        )
 
     with isolated_home():
         run_dir, _ = seam_run(checks, pair)
@@ -2975,6 +3206,33 @@ def check_worklist_leaves_out_a_card_waiting_for_join_again(checks: Checks) -> N
         checks.equal(
             held_row(), (True, 0, (True, True)),
             "under that heading, a row whose line also names a waiting card gives no count in place of the line",
+        )
+
+    # A WAITING CARD KEEPS ITS OWN ROW'S WORDS WHEN IT SLIDES INTO ANOTHER ROW'S TABLE PLACE.
+    with isolated_home():
+        run_dir, _ = seam_run(checks, [*cards, (3, 3, "Articuno", "161", None)], named=True)
+        _as_read(run_dir)
+        with Store().write() as snapshot:
+            snapshot.review.upsert(queue_entry(3, 3, reason="free_reader_disagrees"))
+        capture_server.do_put_card(3, 3, {"variant": "reverse_holo", "cid": cid_at(3, 3)})
+        capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})
+        moved = Store().read().inventory.cards
+        checks.equal(
+            (moved["3/2"].sku, "3/3" in moved), (None, False),
+            "(precondition) the waiting card slid from 3/3 into 3/2, the other row's table place",
+        )
+        work = pipeline_routes.do_pipeline_worklist([])
+        other = next((r for r in work["skus"] if r["sku"] == DUNSPARCE_SKU), {})
+        checks.equal(
+            (_drawn_row(work, DUNSPARCE_SKU), other.get("on_hand"), other.get("held_for_read")),
+            ((["3/1"], 1, 1), 1, None),
+            "the row whose table place it stands in neither counts it nor speaks of it",
+        )
+        row = next((r for r in work["skus"] if r["sku"] == ARTICUNO_SKU), {})
+        checks.equal(
+            row.get("held_for_read"),
+            "1 copy waits for an answer and will not be sent until then. Answer it in Review.",
+            "the row of the listing it had still says why the copy stays behind",
         )
 
     # A CARD THAT HAS LEFT ITS BOX WAITS FOR NOTHING.

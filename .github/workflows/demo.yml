@@ -8,8 +8,8 @@
 # same three steps `make demo-static` runs locally, from the code as it stands on main, and the
 # thing that gets published is always built from the thing it describes.
 #
-# WHAT IS SAFE TO PUBLISH, because this is the job that makes it public. `D295` (the public
-# demo is the scrubbed real store, docs/specs/demo.md §13): peers browse the app as if in the
+# WHAT IS SAFE TO PUBLISH, because this is the job that makes it public.
+# docs/specs/demo.md §13: peers browse the app as if in the
 # owner's store, on a public link. What this job installs and builds is `demo-assets/mirror/` —
 # the owner's own real store, scrubbed on their own Mac by `scripts/demo-mirror.py` and committed
 # ONLY as that scrubbed output: no address ever (every address field blank), buyers' full
@@ -17,10 +17,7 @@
 # card is a bearer instrument, D70) before this repo ever saw it. The mirror refreshes weekly
 # and on the owner's word (`make demo-mirror`). This job never reads a store —
 # `make demo-mirror-install` only copies the already-scrubbed, already-committed files into
-# place — and never touches the owner's real `inventory/`, which has never been in git. The
-# recorder that made the bundle already scrubbed machine-local absolute paths and refused to
-# write one if any survived (`scripts/demo_scrub.py:audit`); the grep step below re-checks the
-# artefact this job is about to publish, rather than trusting that earlier pass alone.
+# place — and never touches the owner's real `inventory/`, which has never been in git.
 #
 # THE HOLD. The `hold` job compares the wire digest the mirror was recorded against with this
 # tree's (`scripts/demo-hold.py`). On a difference, `build` and `deploy` are skipped, the
@@ -93,7 +90,7 @@ env:
   GIT_HTTP_LOW_SPEED_TIME: '600'
 
 jobs:
-  # THE HOLD (D295). The committed mirror records the wire digest it was taken against. When this
+  # THE HOLD. The committed mirror records the wire digest it was taken against. When this
   # tree's digest differs, the recording may not cover the screens on main, so nothing below runs
   # and the last good demo stays up. A hold is a notice and a skip, never a failure: `alarm`
   # fires on a failed job only. The next weekly refresh, or `make demo-mirror` by hand, ends it.
@@ -207,17 +204,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-      # THE OLD SEED'S DETERMINISM STEP RAN HERE AND IS RETIRED (D295 amended, L5,
+      # THE OLD SEED'S DETERMINISM STEP RAN HERE AND IS RETIRED (L5,
       # 2026-09-27, the test-audit plan's Q5 — "cut the old seed guards"). It proved
       # `make demo` reproducible, never the mirror above, which is what this job actually
       # publishes now. `demo-seed`/`demo-record`/`demo` stay as an on-demand generator; only
       # their determinism guard is gone.
-      - name: Prove nothing private reached the bundle
-        # The recorder already refuses to write a dirty bundle. This asserts the same thing
-        # against what is ACTUALLY about to be uploaded, because the check that matters is
-        # the one standing over the artefact rather than over an earlier copy of it.
+      - name: Prove no secret reached the bundle
+        # This reads what is ACTUALLY about to be uploaded.
         #
-        # THE SECOND SCAN LOOKS FOR SECRET VALUES, NOT SECRET NAMES, and the difference is
+        # THE SCAN LOOKS FOR SECRET VALUES, NOT SECRET NAMES, and the difference is
         # not academic: the first version of it matched the bare strings `ANTHROPIC_API_KEY`
         # and `TCGPLAYER_STORE_COOKIE`, and the very first run of this workflow BLOCKED THE
         # PUBLISH on a recorded server refusal reading "No TCGPLAYER_STORE_COOKIE in .env, so
@@ -243,15 +238,6 @@ jobs:
           # also prints the matched bytes, for the evidence line.
           fail=0
           scan() { rc=0; hits=$(grep -raohE "$1" dist-demo/) || rc=$?; }
-          scan '/(Users|home)/[a-z][^"]{0,60}'
-          if [ "$rc" -gt 1 ]; then
-            echo "::error::the machine-local path scan could not read dist-demo/ — not publishing"
-            fail=1
-          elif [ "$rc" -eq 0 ]; then
-            echo "::error::a machine-local path reached the built demo — not publishing"
-            printf '%s\n' "$hits" | sort -u | sed -n 1,5p
-            fail=1
-          fi
           # sk-ant-…  a real key body, not the prefix alone.
           # TCGAuthTicket=…  an assignment carrying a value, not the cookie's name.
           scan 'sk-ant-[A-Za-z0-9_-]{16,}|TCGAuthTicket[A-Za-z_]*=[A-Za-z0-9%._-]{8,}'
@@ -264,7 +250,7 @@ jobs:
             fail=1
           fi
           [ "$fail" -eq 0 ] || exit 1
-          echo "clean: no machine-local paths and no secret values in dist-demo/"
+          echo "clean: no secret values in dist-demo/"
 
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:

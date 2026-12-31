@@ -450,6 +450,7 @@ export function CardLine({
   finish,
   rarity,
   layout = 'stack',
+  nameClassName,
   className,
 }: {
   /** Null for a card nothing has identified yet. Left out where the name is said beside the line, which then draws
@@ -466,8 +467,11 @@ export function CardLine({
    *  condition does not already say it. */
   readonly finish?: string | null
   readonly rarity?: string | null
-  /** `stack`: the name, then the facts under it. `inline`: one line. */
-  readonly layout?: 'stack' | 'inline'
+  /** `stack`: the name, then the facts under it. `inline`: one line. `list`: stacked, in a list of names, where the
+   *  name keeps the list's own letters. */
+  readonly layout?: 'stack' | 'inline' | 'list'
+  /** A class a list lays the name out by. */
+  readonly nameClassName?: string
   readonly className?: string
 }) {
   const facts: { readonly key: string; readonly node: ReactNode }[] = []
@@ -489,7 +493,9 @@ export function CardLine({
         {name}
       </ProductLink>
     ) : (
-      <span className="bn-cardline-name">{name}</span>
+      <span className={['bn-cardline-name', nameClassName ?? ''].filter(Boolean).join(' ')} data-typed={layout === 'list' || undefined}>
+        {name}
+      </span>
     )
 
   return (

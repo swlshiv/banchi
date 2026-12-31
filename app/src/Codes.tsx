@@ -1,7 +1,7 @@
 import { count } from './kit/dataRules'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 
-import { boxTitle } from './kit/data'
+import { boxTitle, boxesMostRecentFirst } from './kit/data'
 import {
   applyBoxClaims,
   buildLot,
@@ -66,10 +66,12 @@ const STATES: readonly { value: StateFilter; label: string }[] = [
   { value: 'delivered', label: 'Delivered' },
   { value: 'dead', label: 'Dead' },
 ]
+/** The one name a screen gives a code that has no product set. */
+const NO_PRODUCT = 'No Product'
 const LANES: readonly { value: LaneFilter; label: string }[] = [
   { value: 'premium', label: 'Premium' },
   { value: 'bulk', label: 'Bulk' },
-  { value: 'unclaimed', label: 'Unclaimed' },
+  { value: 'unclaimed', label: NO_PRODUCT },
 ]
 const ROW_CAP = 200
 /** By-product rows drawn when the list folds. Measured at 1440: four rows plus the disclosure
@@ -110,15 +112,11 @@ function stateTone(state: string): Tone {
 }
 
 function laneTone(lane: string): Tone {
-  if (lane === 'premium') return 'accent'
-  if (lane === 'none' || lane === 'unclaimed') return 'warn'
-  return 'default'
+  return lane === 'premium' ? 'accent' : 'default'
 }
 
 function laneLabel(lane: string): string {
-  if (lane === 'premium') return 'Premium'
-  if (lane === 'bulk') return 'Bulk'
-  return 'No lane'
+  return lane === 'premium' ? 'Premium' : 'Bulk'
 }
 
 function laneOf(entry: CodeEntry): LaneFilter {
@@ -131,6 +129,25 @@ function laneOf(entry: CodeEntry): LaneFilter {
  *  read, never a placeholder drawn over a fault that is not there. */
 function boxName(box: number, boxes: BoxRecord[] | null): string {
   return boxTitle(boxes?.find((b) => b.box === box)?.name, box)
+}
+
+/** The box a field names, or null while it names none. */
+function boxNumber(value: string): number | null {
+  const n = Number(value)
+  return Number.isSafeInteger(n) && n > 0 ? n : null
+}
+
+/** What a plan and a build both ask for. The lot's one field holds a box number for a physical
+ *  lot and a code count for a digital one, so it is sent only as the one it is. */
+function lotAsk(delivery: Delivery, venue: Venue, field: string): Parameters<typeof buildLot>[0] {
+  const physical = delivery === 'physical'
+  return {
+    scope: physical ? 'box' : 'count',
+    delivery,
+    venue,
+    box: physical ? boxNumber(field) : null,
+    count: physical ? null : Number(field) || null,
+  }
 }
 
 /* D218: this renders inside a native `<option>`, which is plain text only — no element can
@@ -384,7 +401,7 @@ export function Codes() {
        whole ledger down with it. A failed re-read keeps the list it had rather than emptying
        one that was good a second ago. */
     const boxesRead = getBoxes()
-      .then((summary) => setBoxes([...summary.boxes].sort((a, b) => b.box - a.box)))
+      .then((summary) => setBoxes(boxesMostRecentFirst(summary.boxes)))
       .catch(() => setBoxes((held) => held ?? []))
     try {
       const [ledgerNext, lotsNext] = await Promise.all([getCodes(), getLots()])
@@ -426,11 +443,8 @@ export function Codes() {
 
   const runScan = useCallback(
     async (dryRun: boolean) => {
-      const n = Number(box)
-      if (!Number.isSafeInteger(n) || n < 1) {
-        setFailure({ code: 'box_required', message: 'Choose the box whose photographs should be scanned.' })
-        return
-      }
+      const n = boxNumber(box)
+      if (n === null) return
       setBusy(true)
       setPending(dryRun ? 'scan-preview' : 'scan')
       try {
@@ -544,27 +558,12 @@ export function Codes() {
   }, [lane, orderId, load])
 
   const planLot = useCallback(async () => {
-    const n = Number(lotBox)
-    if (lotDelivery === 'physical' && (!Number.isSafeInteger(n) || n < 1)) {
-      setFailure({
-        code: 'box_required',
-        message: 'A physical lot is scoped to a box — choose the box.',
-      })
-      return
-    }
+    if (lotDelivery === 'physical' && boxNumber(lotBox) === null) return
     setBusy(true)
     setPending('lot-plan')
     setLotBuilt(null)
     try {
-      setLotPlan(
-        await buildLot({
-          scope: lotDelivery === 'physical' ? 'box' : 'count',
-          delivery: lotDelivery,
-          venue: lotVenue,
-          box: Number.isSafeInteger(n) && n > 0 ? n : null,
-          count: lotDelivery === 'digital' ? Number(lotBox) || null : null,
-        }),
-      )
+      setLotPlan(await buildLot(lotAsk(lotDelivery, lotVenue, lotBox)))
       setFailure(null)
     } catch (err) {
       setLotPlan(null)
@@ -576,16 +575,11 @@ export function Codes() {
   }, [lotBox, lotVenue, lotDelivery])
 
   const commitLot = useCallback(async () => {
-    const n = Number(lotBox)
     setBusy(true)
     setPending('lot-commit')
     try {
       const done = await buildLot({
-        scope: lotDelivery === 'physical' ? 'box' : 'count',
-        delivery: lotDelivery,
-        venue: lotVenue,
-        box: Number.isSafeInteger(n) && n > 0 ? n : null,
-        count: lotDelivery === 'digital' ? Number(lotBox) || null : null,
+        ...lotAsk(lotDelivery, lotVenue, lotBox),
         confirm: true,
         lotId: lotId.trim() || undefined,
       })
@@ -800,7 +794,7 @@ export function Codes() {
       : [
           { key: 'premium', label: 'Premium', n: ledger.lanes.premium },
           { key: 'bulk', label: 'Bulk', n: ledger.lanes.bulk },
-          { key: 'unclaimed', label: 'Unclaimed', n: ledger.lanes.unclaimed },
+          { key: 'unclaimed', label: NO_PRODUCT, n: ledger.lanes.unclaimed },
         ]
   const maxProduct = ledger === null ? 0 : Math.max(0, ...ledger.by_product.map((r) => r.count))
   /* folding five kinds to four behind a one-row disclosure would hide one row to show one control */
@@ -833,6 +827,7 @@ export function Codes() {
         </>
       }
     >
+      <div className="codes-stack">
       {sheet === null ? failureNode : null}
       {loadFailure !== null && ledger !== null ? (
         <div className="codes-failure bn-anim-pop">
@@ -848,8 +843,8 @@ export function Codes() {
       {unread !== null && ledger !== null ? (
         <div className="codes-failure bn-anim-pop">
           <Notice tone={failureTone(unread.failure)} title={unread.failure.message} code={unread.failure.code || undefined}>
-            Not read: <span data-typed>{unread.boxes.map((number) => boxName(number, boxes)).join(', ')}</span>. Unclaimed codes there
-            cannot be claimed yet.
+            Not read: <span data-typed>{unread.boxes.map((number) => boxName(number, boxes)).join(', ')}</span>. A product cannot be
+            set on codes there yet.
           </Notice>
           <Button variant="ghost" size="sm" icon="refresh" busy={retrying} disabled={retrying} onClick={() => void retry()}>
             Try again
@@ -862,12 +857,12 @@ export function Codes() {
           // R2-class: the pile/products/tasks regions stay (the real content below shares
           // their layout), but every shimmer box now comes from the kit's own `Loading`
           // rather than a hand-typed `bn-skeleton` div.
-          <div className="codes-loading" aria-busy="true" aria-label="Reading codes">
-            <div className="bn-panel codes-pile">
-              <div className="codes-pile-main">
+          <div className="codes-stack" aria-busy="true" aria-label="Reading codes">
+            <div className="codes-pile">
+              <div className="bn-panel codes-pile-main">
                 <Loading shape="summary" label="Reading the pile" />
               </div>
-              <aside className="codes-products" aria-hidden="true">
+              <aside className="bn-panel codes-products" aria-hidden="true">
                 <Loading shape="cards" rows={4} label="Reading products" />
               </aside>
             </div>
@@ -1006,10 +1001,8 @@ export function Codes() {
                 <div className="codes-banner is-warn" role="status">
                   <Icon name="alert" size={18} />
                   <div className="codes-banner-text">
-                    <strong>{count(ledger.lanes.unclaimed, 'held code')}</strong>{' '}
-                    {ledger.lanes.unclaimed === 1 ? 'carries' : 'carry'} no product claim, so neither lane will take{' '}
-                    {ledger.lanes.unclaimed === 1 ? 'it' : 'them'}. Treating one as a booster would be right most of the time — and
-                    the time it is wrong, a premium code leaves in a penny lot.
+                    <strong>{count(ledger.lanes.unclaimed, 'code')}</strong> {ledger.lanes.unclaimed === 1 ? 'has' : 'have'} no
+                    product set.
                   </div>
                   <div className="codes-banner-acts">
                     {/* Solid on a tinted banner, as the duplicates banner beside it already is:
@@ -1033,10 +1026,7 @@ export function Codes() {
               )}
               {fixOpen && ledger.lanes.unclaimed > 0 ? (
                 <div className="codes-fix bn-anim-in">
-                  <p className="codes-fix-lede">
-                    A stack came out of one sealed product, so the box is the unit. Applying writes the claim onto those
-                    cards and reads the box again — nothing changes lane until it has.
-                  </p>
+                  <p className="codes-fix-lede">Applying sets the product on these cards and reads the box again.</p>
                   {unclaimedFix.boxes.length === 0 ? null : (
                     <ul className="codes-fix-list">
                       {unclaimedFix.boxes.map((row) => {
@@ -1047,7 +1037,7 @@ export function Codes() {
                           <li key={row.box} className="codes-fix-row">
                             <div className="codes-fix-where">
                               <span className="codes-fix-box" data-typed>{boxName(row.box, boxes)}</span>
-                              <span className="codes-fix-n">{count(row.cards.length, 'unclaimed code')}</span>
+                              <span className="codes-fix-n">{count(row.cards.length, 'code')} with no product</span>
                               {row.company === null ? null : (
                                 <span className="codes-fix-company">
                                   the other {count(row.company.count, 'code')} in this box say {row.company.display}
@@ -1095,9 +1085,8 @@ export function Codes() {
                   )}
                   {unclaimedFix.adrift === 0 ? null : (
                     <p className="codes-fix-adrift">
-                      {count(unclaimedFix.adrift, 'code')} {unclaimedFix.adrift === 1 ? 'carries' : 'carry'} no position, so there is
-                      no card record to write a claim onto. Read {unclaimedFix.adrift === 1 ? 'its' : 'their'}{' '}
-                      box again, or hand {unclaimedFix.adrift === 1 ? 'it' : 'them'} over by product below.
+                      {count(unclaimedFix.adrift, 'code')} {unclaimedFix.adrift === 1 ? 'has' : 'have'} no position, so a product cannot
+                      be set here. Read {unclaimedFix.adrift === 1 ? 'its' : 'their'} box again.
                     </p>
                   )}
                 </div>
@@ -1106,8 +1095,8 @@ export function Codes() {
           )}
 
           {/* ---------------------------------------------------------------- hero */}
-          <section className="bn-panel codes-pile" aria-label="The Pile">
-            <div className="codes-pile-main">
+          <section className="codes-pile" aria-label="The Pile">
+            <div className="bn-panel codes-pile-main">
               <div className="codes-pile-head">
                 <span className="bn-section-title">
                   <Icon name="layers" size={16} /> The Pile
@@ -1125,7 +1114,7 @@ export function Codes() {
                 <Stat
                   className={`codes-stat${ledger.lanes.unclaimed > 0 ? ' is-warn' : ''}`}
                   value={ledger.lanes.unclaimed.toLocaleString()}
-                  label={<><span>Unclaimed</span><span className="codes-stat-sub">no lane</span></>}
+                  label={<><span>{NO_PRODUCT}</span><span className="codes-stat-sub">cannot be sold</span></>}
                 />
                 <Stat className="codes-stat is-gone is-first-gone" value={(ledger.counts.reserved ?? 0).toLocaleString()} label={<><span>Reserved</span><span className="codes-stat-sub">to an order</span></>} />
                 <Stat className="codes-stat is-gone" value={(ledger.counts.delivered ?? 0).toLocaleString()} label={<><span>Delivered</span><span className="codes-stat-sub">handed over</span></>} />
@@ -1145,7 +1134,7 @@ export function Codes() {
                           style={{ flexGrow: s.n, '--i': i } as CSSProperties}
                           // D218: a `title=` attribute cannot hold elements, so this is a
                           // sentence — count then label — rather than a typed separator.
-                          title={`${s.n.toLocaleString()} ${s.label.toLowerCase()}`}
+                          title={`${s.n.toLocaleString()} ${s.key === 'unclaimed' ? 'with no product' : s.label.toLowerCase()}`}
                         />
                       ))
                   )}
@@ -1162,7 +1151,7 @@ export function Codes() {
               </div>
             </div>
 
-            <aside className="codes-products" aria-label="By Product">
+            <aside className="bn-panel codes-products" aria-label="By Product">
               <div className="codes-products-head">
                 <span className="bn-section-title">
                   <Icon name="tag" size={16} /> By Product
@@ -1170,13 +1159,13 @@ export function Codes() {
                 <span className="bn-muted">{count(ledger.by_product.length, 'kind')}</span>
               </div>
               {ledger.by_product.length === 0 ? (
-                <p className="codes-products-empty">No product claims yet.</p>
+                <p className="codes-products-empty">No codes on hand.</p>
               ) : (
                 <ul className="codes-product-list">
                   {(allProducts || !productsFold ? ledger.by_product : ledger.by_product.slice(0, PRODUCT_FOLD)).map((row, i) => (
                     <li key={row.product} className="codes-product bn-stagger-item" style={{ '--i': i } as CSSProperties}>
-                      <span className="codes-product-name">{row.display}</span>
-                      <Pill tone={laneTone(row.lane)}>{laneLabel(row.lane)}</Pill>
+                      <span className="codes-product-name">{row.lane === 'none' ? NO_PRODUCT : row.display}</span>
+                      {row.lane === 'none' ? null : <Pill tone={laneTone(row.lane)}>{laneLabel(row.lane)}</Pill>}
                       <span className="codes-product-n">{row.count.toLocaleString()}</span>
                       <span className={`codes-product-bar is-${row.lane}`}>
                         <span style={{ width: `${maxProduct === 0 ? 0 : Math.max(2, (row.count / maxProduct) * 100)}%` }} />
@@ -1274,14 +1263,16 @@ export function Codes() {
                   onChange={onFilterChange}
                   count={{ shown: rows.length, total: ledger.total, noun: { one: 'code', many: 'codes' } }}
                   search={{ query: filter, onChange: setFilter, placeholder: 'Find a code, product, set or order…', label: 'Find a Code' }}
-                  beside={
-                    <IconButton
-                      size="sm"
+                  /* `action`, not `beside`: the words would take their width from the search field. */
+                  action={
+                    <Button
+                      variant="ghost"
+                      className="codes-reveal"
                       icon={revealAll ? 'eyeOff' : 'eye'}
-                      label={revealAll ? 'Hide Codes' : 'Reveal Codes'}
-                      pressed={revealAll}
                       onClick={() => setRevealAll((r) => !r)}
-                    />
+                    >
+                      {revealAll ? 'Hide Codes' : 'Reveal Codes'}
+                    </Button>
                   }
                 />
 
@@ -1337,7 +1328,7 @@ export function Codes() {
                                 </td>
                                 <td data-th="Product">
                                   <span className="codes-product-cell">
-                                    {e.product_display ?? <span className="codes-unclaimed">No claim</span>}
+                                    {e.product_display ?? <span className="codes-unclaimed">{NO_PRODUCT}</span>}
                                     {lane === 'premium' ? <Pill tone="accent">{laneLabel('premium')}</Pill> : null}
                                   </span>
                                 </td>
@@ -1409,11 +1400,12 @@ export function Codes() {
           </section>
         </>
       )}
+      </div>
 
       {/* ================================================================ sheets */}
       <Sheet open={sheet === 'scan'} title="Read a Box" icon="qr" onClose={closeSheet} className="codes-sheet">
+          <div className="codes-stack">
           {failureNode}
-          <p className="codes-sheet-lede">Free.</p>
           <form
             className="codes-form"
             onSubmit={(e) => {
@@ -1423,10 +1415,16 @@ export function Codes() {
           >
             {boxField(box, setBox, true)}
             <div className="codes-form-actions">
-              <Button type="button" icon="eye" busy={pending === 'scan-preview'} disabled={busy} onClick={() => void runScan(true)}>
+              <Button
+                type="button"
+                icon="eye"
+                busy={pending === 'scan-preview'}
+                disabled={busy || boxNumber(box) === null}
+                onClick={() => void runScan(true)}
+              >
                 Preview
               </Button>
-              <Button type="submit" variant="primary" icon="qr" busy={pending === 'scan'} disabled={busy}>
+              <Button type="submit" variant="primary" icon="qr" busy={pending === 'scan'} disabled={busy || boxNumber(box) === null}>
                 Read the box
               </Button>
             </div>
@@ -1475,15 +1473,14 @@ export function Codes() {
               )}
             </div>
           )}
+          </div>
       </Sheet>
 
       {ledger !== null ? (
         <Sheet open={sheet === 'hand'} title="Hand Codes to a Buyer" icon="hand" onClose={closeSheet} className="codes-sheet">
+          <div className="codes-stack">
           {failureNode}
-          <p className="codes-sheet-lede">
-            Confirming reserves every code it returns, permanently. A reserved code is never offered again — that is what stands
-            between this pile and selling one code twice.
-          </p>
+          <p className="codes-sheet-lede">Confirming reserves these codes for good.</p>
           <div className="bn-field">
             <span className="bn-field-label">Lane</span>
             <Segmented<Lane>
@@ -1577,15 +1574,14 @@ export function Codes() {
               </p>
             </div>
           )}
+          </div>
         </Sheet>
       ) : null}
 
       <Sheet open={sheet === 'lot'} title="Build a Lot" icon="package" onClose={closeSheet} className="codes-sheet">
+          <div className="codes-stack">
           {failureNode}
-          <p className="codes-sheet-lede">
-            A physical lot is <strong>the whole box, or nothing</strong> — anything left in the box would go in the parcel anyway.
-            Move the strays out first; the refusal names where they sit.
-          </p>
+          <p className="codes-sheet-lede">A physical lot ships the whole box.</p>
           <form
             className="codes-form"
             onSubmit={(e) => {
@@ -1605,6 +1601,8 @@ export function Codes() {
                     { value: 'digital', label: 'Digital', icon: 'send' },
                   ]}
                   onChange={(next) => {
+                    /* The field below holds a box number or a count, and neither is read as the other. */
+                    if (next !== lotDelivery) setLotBox('')
                     setLotDelivery(next)
                     setLotPlan(null)
                     setLotBuilt(null)
@@ -1632,7 +1630,13 @@ export function Codes() {
               </label>
             )}
             <div className="codes-form-actions">
-              <Button type="submit" variant="primary" icon="ruler" busy={pending === 'lot-plan'} disabled={busy}>
+              <Button
+                type="submit"
+                variant="primary"
+                icon="ruler"
+                busy={pending === 'lot-plan'}
+                disabled={busy || (lotDelivery === 'physical' && boxNumber(lotBox) === null)}
+              >
                 Plan the lot
               </Button>
             </div>
@@ -1740,6 +1744,7 @@ export function Codes() {
               )}
             </div>
           )}
+          </div>
       </Sheet>
     </Page>
   )
