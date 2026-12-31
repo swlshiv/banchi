@@ -185,23 +185,14 @@ test('a press’s done time runs until its request is answered and painted', asy
 
 /* ---- loads ------------------------------------------------------------------------------ */
 
-const LIST_SCREENS: readonly (readonly [screen: string, hash: string])[] = [
-  ['pricing', '#/pricing'],
-  ['inventory', '#/inventory'],
-  ['review', '#/review'],
-  ['orders', '#/orders'],
-  ['fulfillment', '#/fulfillment'],
-  ['shipping', '#/shipping'],
-  ['revenue', '#/revenue'],
-  ['codes', '#/codes'],
-  ['slabs', '#/slabs'],
-  ['capture', '#/capture'],
-]
+/** The screens with a list on them, by `screenKey`, which is also each one's path. Not every route. */
+const LIST_SCREENS = ['pricing', 'inventory', 'review', 'orders', 'fulfillment', 'shipping', 'revenue', 'codes', 'slabs', 'capture'] as const
 
-for (const [screen, hash] of LIST_SCREENS) {
+for (const screen of LIST_SCREENS) {
   test(`the ${screen} list logs its load, with its rows and its two times`, async ({ page }) => {
     const log = await watch(page)
-    await (hash === '#/fulfillment' ? seedPopulatedOrders : POPULATED_ROUTE_SEEDS[hash])?.(page)
+    const hash = `#/${screen}`
+    await (screen === 'fulfillment' ? seedPopulatedOrders : POPULATED_ROUTE_SEEDS[hash])?.(page)
     await page.goto(`/${hash}`)
     const loads = await flushed(page, log, 'load', (got) => got.some((l) => l.screen === screen), `a load line for ${screen}`)
     const load = loads.find((line) => line.screen === screen)!

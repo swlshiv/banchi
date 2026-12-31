@@ -3175,7 +3175,7 @@ def check_the_browser_lines_reach_the_log(checks: Checks) -> None:
     card = "-".join(("T7A", "BC2D", "EF3", "GH4"))
     batch = {"lines": [
         _line("press", 5000, control="t7-onewrite Send Prices", paint=40, done=9000),
-        _line("error", 1000, message=f't7-onewrite two\nrows and a "quote"', path="/pricing",
+        _line("error", 1000, message='t7-onewrite two\nrows and a "quote"', path="/pricing",
               stack=f"Cookie: TCGAuthTicket_Production={cookie}", build="t7-build"),
         _line("load", 0, rows=55614, net=3100, draw=900),
         _line("press", 0, control="t7-onewrite Code", value=card, paint=1, done=2),
