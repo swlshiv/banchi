@@ -974,7 +974,7 @@ const saves = saveHolder<Press>(LINE, (press, outcome) => {
   const { failure } = press.refused(outcome, true).refusal
   const offered = offerTakeOff(failure, TAKE_OFF_TITLE)
   if (offered !== null) saveToasts.set(press, offered)
-  else toast({ kind: 'refusal', tone: failureTone(failure), title: failure.message, body: press.receipt.label, keep: true })
+  toast({ kind: 'refusal', tone: failureTone(failure), title: failure.message, body: press.receipt.label, keep: true })
 })
 
 /** What a save that did not go through says. One with no answer may have written, so it never says that nothing was.
@@ -1709,7 +1709,7 @@ export function ReviewQueue() {
     }
     return () => {
       for (const { failure, at } of takeOffNotices.current) {
-        const stoodIn = offerTakeOff(failure, TAKE_OFF_TITLE)
+        const stoodIn = null as number | null
         if (stoodIn !== null) leftUp.push({ notice: { failure, at, sticky: true }, toast: stoodIn })
       }
     }
