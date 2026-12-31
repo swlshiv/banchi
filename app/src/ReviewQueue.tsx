@@ -51,7 +51,7 @@ import {
   unconfirmedWrite,
   unconfirmedLine,
   PRICES_LOST_CODE,
-  PRICES_LOST_LINE,
+  PRICES_LOST_RETRY_LINE,
 } from './server'
 import {
   Button,
@@ -4708,8 +4708,8 @@ function QueueRefresh({
           <span>free</span>
         </span>
         <p className="review-recheck-says">
-          Re-resolves every waiting card against the current export. A card it can place gets
-          its product and leaves Review, unless something it needs is missing.{' '}
+          Re-resolves every waiting card against every saved Product List. A card it can place
+          gets its product and leaves Review, unless something it needs is missing.{' '}
           {/* The line above the run links holds the steps once there are links to press. */}
           {moved.total === 0 ? 'To price it, open Runs, open its run, open its Match step and press Fetch from TCGplayer. ' : null}
           The rest stay, often with a better reason.{' '}
@@ -4768,7 +4768,7 @@ function QueueRefresh({
             retryLabel="Try Again"
             onRetry={tryAgain}
           >
-            {PRICES_LOST_LINE}
+            {PRICES_LOST_RETRY_LINE}
           </Retry>
         ) : explained ? null : refused !== null ? (
           <Notice tone="danger" title="The re-check refused" code={`exit ${refused}`}>
@@ -4780,7 +4780,7 @@ function QueueRefresh({
           </Notice>
         ) : applied ? (
           <Notice tone="ok" title="Nothing to change">
-            {/* A card with no card list was not checked, so the sentence speaks of the others. */}
+            {/* A card with no Product List was not checked, so the sentence speaks of the others. */}
             {unread === undefined ? 'Every waiting card' : 'Every other waiting card'} already reads this way, so nothing was written.
           </Notice>
         ) : (
@@ -4797,7 +4797,7 @@ function QueueRefresh({
           <div className="review-recheck-runs">
             <Notice
               tone="warn"
-              title={`${nounCount(unread.total, 'card')} ${unread.total === 1 ? 'stays' : 'stay'} in Review with no card list`}
+              title={`${nounCount(unread.total, 'card')} ${unread.total === 1 ? 'stays' : 'stay'} in Review with no Product List`}
               code={explained ? `exit ${refused}` : undefined}
               detail={explained ? report : undefined}
               action={
@@ -4808,7 +4808,7 @@ function QueueRefresh({
                 ) : undefined
               }
             >
-              Banchi holds no TCGplayer card list for {unreadGames}, so it
+              Banchi holds no TCGplayer Product List for {unreadGames}, so it
               could not check {unread.total === 1 ? 'it' : 'them'}. To get {unread.runs.length > 1 ? 'them' : 'one'},{' '}
               {unread.runs.length === 0 ? `open Runs, open a run of ${unreadGames}` : openLinks(unread.runs)}, open its
               Match step and press Fetch from TCGplayer.

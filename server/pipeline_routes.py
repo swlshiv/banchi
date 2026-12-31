@@ -6827,8 +6827,8 @@ def do_queue_refresh(payload: dict) -> dict:
         return str(game_registry.get(card.game or game_registry.DEFAULT_GAME)["display"])
 
     def runs_to_fetch(keys) -> dict:
-        """`runs`, the fewest runs whose matches ask for every waiting card's set (`_asks_for`): none of them can
-        be left out, and the next re-check reads all their lists (`cli/requeue.py` `catalogs_from`). A card that
+        """`runs`, runs whose matches cover every waiting card's set (`_asks_for`): no linked run can be left
+        out, and the next re-check reads all their lists (`cli/requeue.py` `catalogs_from`). A card that
         no run's match would ask for keeps its own run linked, where the refusal names what to set. `left` counts
         each card once, on its own run where that is linked and asks for its set. `again` says that a card is
         counted on another run than its own, so only that next re-check prices it. `games` names the games of
