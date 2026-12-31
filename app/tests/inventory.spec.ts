@@ -14359,6 +14359,8 @@ const ROOM = (over: Record<string, unknown> = {}) => ({
   name: 'Thievul',
   set_name: 'Origins',
   number: '056/298',
+  condition: 'Near Mint',
+  place: 'Box 2, Card 1',
   leaving: 1,
   copies: 2,
   then: 'correct again',
@@ -14416,6 +14418,12 @@ test('a refused correction offers the take-off by its number, sends what it name
 
   await press.click()
   await expect(takeOffLines(page)).toContainText('TCGplayer accepted: 2 copies')
+  await expect.soft(takeOffLines(page), 'the answer does not say which card place it is about').toContainText('Box 2, Card 1')
+  await expect.soft(takeOffLines(page), 'the answer does not say which number it is about').toContainText('056/298')
+  await expect.soft(refusedCorrection(page).getByText(/Your change was not saved/), 'no true sentence takes the place of the refusal').toBeVisible()
+  /* The server's own words also stand folded under "What the server said", so only what shows is counted. */
+  const stale = refusedCorrection(page).getByText('TCGplayer still shows that copy live.').filter({ visible: true })
+  await expect.soft(stale, 'the refusal still says copies may show').toHaveCount(0)
   await expect.soft(takeOffLines(page), 'the answer does not say where the check runs').toContainText('when you next open Pricing')
   await expect.soft(takeOffLines(page), 'the answer does not say to correct before a send lists the copy again').toContainText(/correct the card[^.]*before [^.]*send|before [^.]*send[^.]*correct the card/i)
 
@@ -14442,6 +14450,8 @@ test('a take-off the server says has changed is not offered for a second press',
   await refusedCorrection(page).getByRole('button', { name: 'Take 2 Copies Off TCGplayer' }).click()
 
   await expect(takeOffLines(page)).toContainText('This listing has changed since this button was shown, so nothing was sent.')
+  await expect.soft(takeOffLines(page), 'the answer names no card').toContainText('Thievul')
+  await expect.soft(takeOffLines(page), 'the answer names no card place').toContainText('Box 2, Card 1')
   await expect(refusedCorrection(page).getByRole('button', { name: /take \d|try again/i }), 'the stale button takes a second press').toHaveCount(0)
 })
 
@@ -14480,7 +14490,12 @@ test('a tall take-off toast stays in the window, and its words scroll to the las
     ROOM({ sku: `893737${index}`, copies: index, place: `Box 2, Card ${index}`, condition: 'Near Mint' }),
   )
   const message = 'This card is on a TCGplayer listing that may show more copies than would stay here. '.repeat(16)
-  await open(page, BOXES, STORE, () => PRICING, SALE, { correct: () => stillLive(offers, message), catalog: ADAPTATRON_LOOKUP })
+  let refusals = 0
+  await open(page, BOXES, STORE, () => PRICING, SALE, {
+    /* A second refusal names other listings, so it takes a toast of its own. */
+    correct: () => stillLive((refusals += 1) === 1 ? offers : offers.map((offer) => ({ ...offer, sku: `9${offer.sku}` })), message),
+    catalog: ADAPTATRON_LOOKUP,
+  })
   await setViewport(page, { width: 1440, height: 800 })
   await pickAdaptatron(page)
   const toast = refusedCorrection(page)
@@ -14495,6 +14510,17 @@ test('a tall take-off toast stays in the window, and its words scroll to the las
   await toast.locator('.bn-toast-title').hover()
   await page.mouse.wheel(0, 4000)
   await expect(last, 'the words do not scroll to the last press').toBeInViewport({ ratio: 1 })
+  /* Back to the top of the words, where the title is. */
+  await page.mouse.wheel(0, -4000)
+  await expect(toast.locator('.bn-toast-title'), 'scope: the words are back at the top').toBeInViewport({ ratio: 1 })
+
+  await pickAdaptatron(page)
+  await expect(toast, 'scope: two tall toasts stand').toHaveCount(2)
+  await settleAnimations(page)
+  for (const at of [0, 1]) {
+    await expect.soft(toast.nth(at).locator('.bn-toast-title'), `two toasts stand, and the title of toast ${at + 1} is off the window`).toBeInViewport({ ratio: 1 })
+    await expect.soft(toast.nth(at).locator('.bn-toast-close'), `two toasts stand, and the close press of toast ${at + 1} is off the window`).toBeInViewport({ ratio: 1 })
+  }
 })
 
 test('the same refusal twice leaves one take-off toast',async ({ page }) => {
