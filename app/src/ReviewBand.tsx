@@ -97,6 +97,8 @@ export function ReviewBand({
   const [sweep, setSweep] = useState<MatchSweep | null>(null)
   /* The last count read got no counts. It matters while no count has ever been read: a later miss keeps the figures. */
   const [countsMissed, setCountsMissed] = useState(false)
+  /* Try Again asked for the counts and that read has no answer yet: the poll keeps no state for a read that is out. */
+  const [countsRetrying, setCountsRetrying] = useState(false)
   /* After a press, runs are reading: poll at the live pace until nothing is left to read. */
   const pressed = useRef(false)
   /* Two answers alike after a press (a refused press, a reader that never starts) end it: back to the slow pace. */
@@ -110,10 +112,14 @@ export function ReviewBand({
       return answer
     },
     onData: (answer) => {
+      setCountsRetrying(false)
       setCountsMissed(false)
       setSweep(answer)
     },
-    onError: () => setCountsMissed(true),
+    onError: () => {
+      setCountsRetrying(false)
+      setCountsMissed(true)
+    },
     liveMs: 3_000,
     idleMs: 20_000,
     isLive: (answer) => {
@@ -233,9 +239,14 @@ export function ReviewBand({
           : null
   const retryUnread = () => {
     if (sittingUnread) sittingRead.retry()
-    if (countsMissed) refresh()
+    if (countsMissed) {
+      setCountsRetrying(true)
+      refresh()
+    }
     missed.onRetry()
   }
+  /* With no keys the poll is off, so no count read is out and none can end the flag. */
+  const retryOut = sittingRead.busy || missed.busy || (countsRetrying && keys !== null)
   /* WHY THE FIGURE AND THE PRESS DIFFER, or why there is no press at all: a held card is being read now, or its run
      stopped and the hold waits for a release. The second is its own press, to where the release is. */
   const stuck = loaded ? (sweep.stuck_keys?.length ?? 0) : 0
@@ -409,7 +420,7 @@ export function ReviewBand({
               {unreadWords === null ? null : (
                 <>
                   {line.length === 0 ? null : '. '}
-                  <UnreadLine words={unreadWords} onRetry={retryUnread} busy={sittingRead.busy || missed.busy} />
+                  <UnreadLine words={unreadWords} onRetry={retryUnread} busy={retryOut} />
                 </>
               )}
             </>
