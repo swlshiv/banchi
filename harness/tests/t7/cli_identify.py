@@ -2151,6 +2151,55 @@ def _spare_copies_cover_live(checks: Checks) -> None:
         with isolated_home() as home:
             refuses(box, shelf(home, box, copies, stamp, pushed=copies, live=live), take_down, why)
 
+    # A copy sold here after the live reading is no longer live, so the sale counts once: the reading still
+    # says 4, three are live now, and three stay once the new, unsent capture leaves.
+    def sold_one(home, box: int) -> None:
+        shelf(home, box, 5, pushed=4, live=4)
+        capture_server.do_mark_sold(box, 2, {"cid": cid_at(box, 2)})
+
+    def correct_new(box: int):
+        return capture_server.do_correct_answer(box, 5, {"sku": new_sku, "cid": cid_at(box, 5)})
+
+    with isolated_home() as home:
+        sold_one(home, 30)
+        listing = Store().read().inventory.listings[old_sku]
+        checks.equal(
+            (_counts(old_sku), listing.live_estimate),
+            ((4, 0, 4), 3),
+            "scope: 4 sent, the reading says 4 live, and one has sold since",
+        )
+        if answers(
+            checks,
+            lambda: correct_new(30),
+            "4 sent and live, 1 then sold, 1 unsent stored wrong: the 3 that stay cover the 3 still live",
+        ) is not None:
+            checks.equal(
+                (Store().read().inventory.cards["30/5"].sku, _counts(old_sku)),
+                (new_sku, (4, 0, 4)),
+                "the unsent card moves and no sent copy is given up",
+            )
+
+    # An order newer than the reading takes one of the three: one copy is to come down, not two.
+    with isolated_home() as home:
+        sold_one(home, 31)
+        _open_order(old_sku, 1, "O-AFTER-SALE")
+        code, said = _refusal_text(lambda: correct_new(31)) or ("", "")
+        checks.ok(
+            code == "old_sku_still_live" and _names_copies(said, 1) and not _names_copies(said, 2),
+            "1 sold and 1 newly ordered since the reading: the correction waits on one copy, not two",
+            f"code: {code}, said: {said!r}",
+        )
+
+    with isolated_home() as home:
+        shelf(home, 32, 5, pushed=4, live=4)
+        code, _said = _refusal_text(lambda: correct_new(32)) or ("", "")
+        checks.equal(code, "", "control: with no sale, 4 stay for 4 live and the unsent copy is corrected")
+
+    with isolated_home() as home:
+        shelf(home, 33, 4, pushed=4, live=4)
+        code, _said = _refusal_text(lambda: act(33, sku=new_sku)) or ("", "")
+        checks.equal(code, "old_sku_still_live", "control: with no sale and no unsent copy, 3 cannot cover 4 live")
+
     # What open orders still owe is not left on the shelf to cover a live copy.
     with isolated_home() as home:
         key = shelf(home, 25, 4, live=3)
@@ -2277,15 +2326,18 @@ def check_correct_answer_waits_for_live(checks: Checks) -> None:
 
         _code, said = _refusal_text(correct) or ("", "")
         card = Store().read().inventory.cards["6/1"]
+        checks.ok(bool(card.set_name and card.number), "scope: the card has a set and a number to tell it by")
         checks.equal(
             _refusal_data(correct).get("take_offs"),
             [
                 {
                     "box": 6, "index": 1, "cid": cid_at(6, 1), "sku": old_sku, "name": card.name or "",
+                    "set_name": card.set_name, "number": card.number,
                     "leaving": 1, "copies": 1, "then": "correct again",
                 }
             ],
-            "signed in, the refusal offers one press that names the listing, the copies and the act",
+            "signed in, the refusal offers one press that names the listing, the card's set and number, "
+            "the copies and the act",
         )
         checks.ok(
             "Take 1 Copy Off TCGplayer" in said and "next visit to Pricing" in said,

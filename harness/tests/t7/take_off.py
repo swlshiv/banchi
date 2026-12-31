@@ -16,9 +16,10 @@ from functools import partial
 from http import HTTPStatus
 from unittest import mock
 from harness.tests import Checks
+from cli import cmd_reprice
 from pipeline import corpus
 from server import capture_server, pipeline_routes, send_routes, tcg_import
-from store import master
+from store import files, master
 from store.session import Store
 from harness.tests.t7.common import (
     cid_at,
@@ -42,6 +43,7 @@ from harness.tests.t7.send_markdown import (
     _from_press,
     _listing_counts,
     _live_export_priced,
+    _markdown_dir,
     _open_order,
     _portal_rows,
     _posts,
@@ -739,6 +741,98 @@ def check_correction_take_off(checks: Checks) -> None:
             (_refusal_text(correct), sku_now()),
             (None, DUNSPARCE_SKU),
             "the 3 copies the first check found count once: 3 live and 3 stay, so it goes through",
+        )
+
+    # A check or a read that keeps the store's figure of a SKU (published or marked down in the last 15
+    # minutes) has not counted its copies, so a copy it credited is still counted as live.
+    def wait_passes(stamp: str) -> None:
+        """The send's wait ends after every press made so far, and its publish leaves the 15 minute window."""
+        directory = send_routes.sends_dir() / stamp
+        record = send_routes._read(directory)
+        passed = datetime.fromtimestamp(int(time.time()) + 1, timezone.utc)
+        while datetime.now(timezone.utc) <= passed:
+            time.sleep(0.05)
+        record["check_after"] = passed.isoformat()
+        record["published_at"] = "2000-01-01T00:00:00+00:00"
+        send_routes._write(directory, record)
+
+    def send_more(portal, home, indexes) -> str:
+        run_dir, _ = seam_run(checks, _articuno_cards(indexes))
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0})
+        return send_routes.do_send({"runs": [run_dir.name], "confirm": True})["send"]["stamp"]
+
+    def kept_at_zero(stamp: str, found: int) -> None:
+        check = send_routes._read(send_routes.sends_dir() / stamp).get("check") or {}
+        checks.equal(
+            (check.get("found"), ARTICUNO_SKU in (check.get("reading") or {}), _listing_counts()[1]),
+            (found, False, 0),
+            "scope: the check found the copies and kept the stored live figure",
+        )
+
+    def waits(label: str) -> None:
+        before = (sku_now(), _listing_counts())
+        code, said = _refusal_text(correct) or ("", "")
+        checks.equal(
+            (code, (sku_now(), _listing_counts())),
+            ("old_sku_still_live", before),
+            f"{label}: the copies may all be live, so the correction waits and writes nothing",
+        )
+
+    def fourth_copy() -> None:
+        seam_run(checks, _articuno_cards([4]))
+        with Store().write() as snapshot:
+            snapshot.inventory.cards[master.position_key(3, 4)].sku = ARTICUNO_SKU
+
+    with _case(checks, "sent again within 15 minutes"), send_portal() as portal, synced_home() as home:
+        first = send_more(portal, home, (1, 2))
+        second = send_more(portal, home, (3,))
+        checks.equal(_listing_counts()[0], 3, "scope: two sends carried three copies")
+        wait_passes(first)
+        check_live(portal, 2)
+        kept_at_zero(first, 2)
+        waits("2 found by a check that kept the figure, 1 more just sent")
+        _age_receipt(second)
+        check_live(portal, 3)
+        waits("3 read live and 2 would stay")
+        fourth_copy()
+        checks.equal(
+            (_refusal_text(correct), sku_now()),
+            (None, DUNSPARCE_SKU),
+            "once a check reads the listing the copies count once: 3 live and 3 stay, so it goes through",
+        )
+
+    with _case(checks, "read from the Runs screen, sent again within 15 minutes"), send_portal() as portal, \
+            synced_home() as home:
+        first = send_more(portal, home, (1, 2))
+        send_more(portal, home, (3,))
+        wait_passes(first)
+        live = _live_export_bytes({ARTICUNO_SKU: 2}).decode("utf-8")
+        answered = pipeline_routes.do_reconcile_live({"export": {"name": "live.csv", "content": live}, "write": True})
+        checks.equal(
+            (answered.get("wrote"), _listing_counts()[1]),
+            (True, 0),
+            "scope: the read wrote, and kept the stored live figure of the listing just sent",
+        )
+        waits("a read that held this listing back counts none of its copies")
+
+    with _case(checks, "marked down within 15 minutes"), send_portal() as portal, synced_home() as home:
+        first = send_more(portal, home, (1, 2, 3))
+        markdown = _markdown_dir(home, "20260924-170000")
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 3})
+        send_routes.do_markdown_send(markdown.name, {"confirm": True})
+        wait_passes(first)
+        check_live(portal, 3)
+        kept_at_zero(first, 3)
+        waits("3 found by a check that kept the figure of a marked down listing")
+        record = files.read_json(markdown / cmd_reprice.PUSH_RECORD, {})
+        checks.ok(bool(record.get("published_at")), "scope: the mark-down published")
+        files.write_json(markdown / cmd_reprice.PUSH_RECORD, dict(record, published_at="2000-01-01T00:00:00+00:00"))
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0})
+        send_routes.do_live_check({"force": True})
+        checks.equal(
+            (_refusal_text(correct), sku_now()),
+            (None, DUNSPARCE_SKU),
+            "a read past both windows that finds none live frees the copies, though it moved no figure",
         )
 
     with just_sent("the take-off over an unchecked file", download=True) as (portal, stamp):
