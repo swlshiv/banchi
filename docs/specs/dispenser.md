@@ -63,8 +63,11 @@ again.
 | Start, and no card lands for the stopped push | none | none | after the debt runs out |
 | Start, and the stopped card gets no photo within `SAVE_WAIT_MS` | none counted by the new run | none | none: "Stopped: no photo came after the last card." |
 
-**An empty push** is pushed again by itself. `EMPTY_PUSHES` (3) empty pushes in a row end the run with
-"Out of cards after N". A card that lands sets that count back to zero. Stop ends it at once. The
+**An empty push** is pushed again by itself. `EMPTY_PUSHES` (6) empty pushes in a row end the run with
+"Out of cards after N". The first three tries go after `DEAL_GAP_MS`, and the last two (`PAUSED_TRIES`) after
+`RETRY_PAUSE_MS` (1000). The pause rests on weak evidence: every traced retry that brought a card was by hand,
+0.9 s or more after the push before it. The next trace measures both waits. A card that lands sets that count
+back to zero. Stop ends it at once. The
 dispenser says END when its pushes slip, and COMPLETE when no card came out, so neither word proves
 anything about the hopper. The camera has the last word.
 
@@ -130,13 +133,17 @@ card's photo is taken.
   connected, link lost, every command sent or failed, every reply as received (awaited or not) and every
   stop of a dealing run with its reason code (`StopReason`). `empty-push` is a COMPLETE that brought no card,
   and `push-again` is a push the dealer makes by itself. A refused shake is a `suppressed:shake` verdict in the
-  trace. `scripts/score-trace.py summary` prints them in one line: pushes, slow pushes, empty pushes, CLEARED,
+  trace. `camera` is one push as the camera saw it, from its first frame to the next START: `moved` is the
+  largest frame-to-frame difference, and `detail` is `landed` (seen to land, or photographed), `fired` (the
+  trigger asked for a photo, with no card seen), `shake` (the last photo's picture still),
+  `baseline` (the armed stand), `unsettled` (movement that never settled) or `no movement`. After a run it
+  grows only while the stopped push is owed its photo. `scripts/score-trace.py summary` prints them in one line: pushes, slow pushes, empty pushes, CLEARED,
   shakes refused and photos. It starts at the first Connect of the page,
   needs no armed motion, and outlives leaving the Capture screen. **Save trace** puts it in the trace file as `dispenser`, on the frame clock;
   an entry from before arming has a negative `t`. With no frames the button reads "dispenser log".
-  Cost: memory only, about two entries a card, at most `DEALER_LOG_MAX`, no request and no storage.
+  Cost: memory only, about three entries a card, at most `DEALER_LOG_MAX`, no request and no storage.
   A reload loses it.
-- `MOTOR:END`: an empty push (above). Three in a row are a stop, not an error.
+- `MOTOR:END`: an empty push (above). Six empty pushes in a row are a stop, not an error.
 - `MOTOR:CLEARED`: the push moved no card and the dispenser tries again by itself. Its last word follows.
 - `MOTOR:ERROR`, `MOTOR:CARDLEN_SET` or any other reply: the run stops and the link stays up.
 - 5 s with no reply, or a lost link: stop, and Connect again. One `finish(reason)` ends every path.
@@ -158,6 +165,18 @@ card's photo is taken.
 
 ## Screen
 
+- A Start that finds the stand unlike the armed baseline says "Clear the stand, then press Re-baseline." over
+  the viewfinder, with a Re-baseline button. A card that lay there when motion was armed is the baseline, so the
+  words claim no card: the stand differs once that card is taken off. The line does not hold the Start: after a
+  stop in mid-stack the dealt cards lie there too. It goes when the stand reads as it did at arm time, or a
+  landing changes what is there. Another stage warning takes its place.
+- That line's button is off while the dispenser deals, or a Start waits, and the line says "Check the
+  stand. Stop the dispenser first." in place of its sentence, in the same room. A press there could make a dealt
+  card the empty picture.
+- No line covers a card that lay there at arm time and still lies there at Start: it reads as the empty stand,
+  and the machine has no other picture to compare with. A run that brings no card then ends with no photo of it,
+  and the status line says "Out of cards after 0. Card on the stand? Pause motion, take it off, resume, then
+  start." Motion is paused first: a card taken off while motion is armed is photographed as the empty stand.
 - One full-width kit `Button` `size="lg"` under the shutter in `.capture-controls`. Labels:
   "Connect dispenser", "Connecting", "Start dispenser", "Stop dispenser".
 - One reserved status line in a kit `Slot`, always present (D313, nothing moves). Lines:
@@ -174,9 +193,9 @@ card's photo is taken.
 
 - `app/src/dealer.ts`: local Web Bluetooth types (no `@types` package), `createDealer()` (link and
   loop, no React) and `useDealer({halted, dropped, ready, armed})` returning
-  `{state, cards, said, waiting, connect, start, stop, sighted, mayPhotograph, photoTaken, photosSaved, log}`. `state` is `idle | connecting | connected | dealing |
+  `{state, cards, said, waiting, connect, start, stop, sighted, watched, mayPhotograph, photoTaken, photosSaved, log}`. `state` is `idle | connecting | connected | dealing |
   stopped | error`.
-- `app/src/motion.ts`: the landing and the shake.
+- `app/src/motion.ts`: the landing, the shake, and whether the stand differs from the armed one.
 - `app/src/CaptureScreen.tsx`: one hook call and the control. No `server.ts` function, no server change.
 
 ## Tests

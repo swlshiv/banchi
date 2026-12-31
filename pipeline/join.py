@@ -231,6 +231,9 @@ class Position:
     ordered: Optional[Tuple[int, Optional[Tuple[int, ...]], Tuple[int, ...]]] = field(
         default=None, compare=False
     )
+    # WHERE `layout` KEEPS ITS ANSWER. The layout is a fact of the box alone, so every position one `BoxView`
+    # builds shares that view's list, and the dividers are counted once per box rather than once per card.
+    laid: Optional[List[Tuple[int, ...]]] = field(default=None, compare=False, repr=False)
 
     def _front(self) -> Tuple:
         """The dividers with the front of the box set by the one rule (`master.front_of_box`)."""
@@ -302,10 +305,14 @@ class Position:
         is still physically in the box. `section` counts dividers, so the empty one keeps
         its ordinal and simply holds nothing.
         """
+        if self.laid:
+            return self.laid[0]
         declared = self._front()
-        if not self.consolidated:
-            return declared
-        return tuple(self._divider(start) for start in declared)
+        if self.consolidated:
+            declared = tuple(self._divider(start) for start in declared)
+        if self.laid is not None:
+            self.laid.append(declared)
+        return declared
 
     @property
     def high_water(self) -> int:
@@ -665,15 +672,19 @@ class BoxView:
         return cached
 
     def at(self, box: int, index: int) -> "Position":
+        laid = self.__dict__.get("_laid")
+        if laid is None:
+            laid = []
+            object.__setattr__(self, "_laid", laid)
         if self.order.identity or self.occupied is None:
             return Position(
                 int(box), int(index), self.sections, self.occupied, self.departed,
-                box_name=self.name,
+                box_name=self.name, laid=laid,
             )
         occupied, departed = self._ordered()
         return Position(
             int(box), int(index), self.sections, self.occupied, self.departed,
-            box_name=self.name, ordered=(self.order.of(index), occupied, departed),
+            box_name=self.name, ordered=(self.order.of(index), occupied, departed), laid=laid,
         )
 
 
