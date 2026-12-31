@@ -895,6 +895,9 @@ export type JoinAgainRun = {
  *  section change, and the screen has to say that: it is the one operation in the product that
  *  renumbers, permitted only because the physical cards really do slide forward in a
  *  contiguous stack. */
+/** A divider that a delete of the box's newest card moved down: its old key and its new one. */
+export type DividerMove = { from: string; to: string }
+
 export type RemoveResult = {
   deleted: string
   box: number
@@ -912,6 +915,7 @@ export type RemoveResult = {
    *  than recomputed on the client: a remove changes it exactly as an undo does, and
    *  neither event refreshes `GET /boxes` on its own (R1c/R1d, D58). */
   on_hand: number
+  dividers_moved?: DividerMove[]
 }
 
 /** What `POST /inventory/<box>/<index>/move` answers — D83's third door.
