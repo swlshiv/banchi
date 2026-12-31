@@ -525,7 +525,6 @@
 .browse-hero-number { font-family: var(--bn-font-mono); font-weight: 600; color: var(--bn-ink-2); }
 /* Side facts: history, quieter than the lead figures, equal to each other. */
 .browse-hero-side {
-  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: var(--bn-1) var(--bn-5);
@@ -536,13 +535,14 @@
 /* A figure's text box hangs under the whole line and is never wider than it. A hidden box still counts toward what the
    card panel can scroll: hung from its own chip it reached past the panel, and a scroll to the sold row then moved the
    panel sideways. */
+.browse-hero-chip { position: relative; }
 .browse-hero-chip-tip {
   position: absolute;
   inset-block-start: calc(100% + var(--bn-1));
   inset-inline-start: 0;
   z-index: 90;
   inline-size: max-content;
-  max-inline-size: min(18rem, 100%);
+  max-inline-size: 18rem;
   padding: var(--bn-1) var(--bn-2);
   border-radius: var(--bn-r-sm);
   background: var(--bn-ink);

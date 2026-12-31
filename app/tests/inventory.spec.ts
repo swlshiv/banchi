@@ -8597,7 +8597,8 @@ for (const size of [
 /* A MESSAGE THAT LEAVES GIVES ITS HEIGHT BACK. Dismissed with its words open, it keeps its box until the others have gone,
    and they share one cell with it. A box still as tall as the words would keep each standing message that tall. */
 for (const older of [1, 2]) test(`a message dismissed with its words open under the Retire dialog leaves ${older} standing at their own height and every reason clear`, async ({ page }) => {
-  await setViewport(page, { width: 820, height: 900 })
+  /* At this height two older messages share one cell with the open one, which the control below holds. */
+  await setViewport(page, { width: 820, height: 880 })
   const told = await refusedDeleteMessage(page, older)
   const { reasons } = await retireReasons(page)
   expect(await covered(page, reasons), 'control: the closed messages leave every reason clear').toEqual([])
@@ -16514,7 +16515,8 @@ test('a title of the Retire dialog that grows under the standing refusals with n
 
 /* Above the foot the kept place has a second limit: a body that grows with no press brings its choices under the stack. */
 test('a body of the Retire dialog that grows under the standing refusals above its foot, with no press, keeps every choice uncovered', async ({ page }) => {
-  await setViewport(page, { width: 820, height: 820 })
+  /* At this height the refusals stand above the foot, which the control below holds. */
+  await setViewport(page, { width: 820, height: 800 })
   const dialog = await openCopyDialog(page, 'Retire', 9)
   await settleAnimations(page)
   for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
@@ -17463,6 +17465,37 @@ for (const width of [1440, 820]) {
     })
   }
 
+  test(`each side figure’s tooltip stands at its own figure and inside the card panel, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await open(page)
+    await settled(page)
+    const panel = page.locator('.browse-card')
+    const chips = page.locator('.browse-hero-chip')
+    await expect(chips, 'scope: the side line draws its three figures').toHaveCount(3)
+    for (const chip of await chips.all()) {
+      await chip.focus()
+      const tip = chip.getByRole('tooltip')
+      await expect(tip, 'control: the figure’s tooltip shows').toBeVisible()
+      const figure = await chip.evaluate((el) => el.firstChild!.textContent!.trim())
+      const at = (await chip.boundingBox())!
+      const box = (await tip.boundingBox())!
+      const frame = (await panel.boundingBox())!
+      /* Starting, ending or centered on its figure: any of the three reads as that figure's own. */
+      const aside = Math.min(
+        Math.abs(box.x - at.x),
+        Math.abs(box.x + box.width - (at.x + at.width)),
+        Math.abs(box.x + box.width / 2 - (at.x + at.width / 2)),
+      )
+      expect.soft(aside, `pixels that the ${figure} tooltip stands to the side of its figure`).toBeLessThanOrEqual(8)
+      const apart = Math.max(box.y - (at.y + at.height), at.y - (box.y + box.height))
+      expect.soft(apart, `pixels between the ${figure} figure and its tooltip, up or down`).toBeLessThanOrEqual(12)
+      expect.soft(frame.x - box.x, `pixels of the ${figure} tooltip left of the card panel`).toBeLessThanOrEqual(0)
+      expect.soft(box.x + box.width - (frame.x + frame.width), `pixels of the ${figure} tooltip right of the card panel`).toBeLessThanOrEqual(0)
+      /* A hidden tooltip counts too: all three hold their room at once. */
+      expect.soft(await panel.evaluate((el) => el.scrollWidth - el.clientWidth), 'pixels the card panel holds past its own width').toBeLessThanOrEqual(0)
+    }
+  })
+
   test(`Details starts shut, so no run id stands on the screen, at ${width}`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
     await open(page, BOXES, PRICED_STORE)
@@ -17481,6 +17514,33 @@ for (const width of [1440, 820]) {
  * corner, and at 820 a refusal standing with the sale's message makes the stack tall enough to reach it.
  * The card panel clips what it holds, and a scroll to the sold row can still move a clipped box sideways, under the
  * message. So the panel may hold nothing wider than itself. */
+/* The server names a place by its box's name (`pipeline/join.py` `place_label`), which is longer than `Box 2`. */
+const NAMED_PLACES = Object.fromEntries(
+  Object.entries(CARDS).map(([key, held]) => {
+    const label = held.label!.replace(/^Box 2,/, 'ME01 commons,')
+    return [key, { ...held, label, place: { ...held.place!, label } }]
+  }),
+) as Cards
+
+/** The lines the message's words draw on: a run of text that starts under every run before it starts a new one. */
+const wordLines = (toast: Locator) =>
+  toast.locator('.bn-toast-text').evaluate((el) => {
+    const boxes: DOMRect[] = []
+    const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    for (let text = texts.nextNode(); text !== null; text = texts.nextNode()) {
+      const range = document.createRange()
+      range.selectNodeContents(text)
+      boxes.push(...range.getClientRects())
+    }
+    let lines = 0
+    let bottom = -Infinity
+    for (const box of boxes.sort((a, b) => a.top - b.top)) {
+      if (box.top >= bottom - 1) lines += 1
+      bottom = Math.max(bottom, box.bottom)
+    }
+    return lines
+  })
+
 for (const size of [
   { width: 1440, height: 900, folded: false, refusal: false },
   { width: 820, height: 900, folded: false, refusal: false },
@@ -17493,13 +17553,13 @@ for (const size of [
   const state = `${size.folded ? ' with the box list folded' : ''}${size.refusal ? ' and a refusal standing' : ''}`
   test(`the sale’s message covers neither the sold row’s Undo nor its ruler, at ${at}${state}`, async ({ page }) => {
     await setViewport(page, size)
-    const { store, sell, unsell } = sellableStore()
+    const { store, sell, unsell } = sellableStore(NAMED_PLACES)
     await open(page, BOXES, store, () => PRICING, movesOnSale((undo) => (undo ? unsell('2/1') : sell('2/1'))))
     if (size.folded) {
       await page.getByRole('button', { name: 'Collapse the Box Rail' }).click()
       await expect(page.locator('.browse-body'), 'scope: the box list is folded').toHaveAttribute('data-rail', 'collapsed')
     }
-    const row = copyRow(page, CARD_1)
+    const row = copyRow(page, NAMED_PLACES['2/1']!.label!)
     await row.getByRole('button', { name: /^Mark Sold/ }).click()
     const undo = row.getByRole('button', { name: 'Undo sale:' })
     await expect(undo).toBeVisible()
@@ -17521,8 +17581,13 @@ for (const size of [
     for (const press of presses) rail.push([await press.evaluate((el) => el.getAttribute('aria-label') ?? el.textContent!.trim()), press])
     expect(rail.map(([name]) => name), 'scope: the nav rail draws its foot presses').toEqual(expect.arrayContaining(['Go To', 'Theme']))
     expect.soft(await covered(page, rail), 'the sale’s message covers these presses of the nav rail').toEqual([])
-    /* At its usual width, so its words do not wrap to a narrow column. */
+    /* Beside the rail it is narrower than in the window's corner, and no narrower than this. */
     expect((await receiptToast(page).first().boundingBox())!.width, 'the sale’s message is narrowed').toBeGreaterThanOrEqual(340)
+    /* What happened on one line, and the place on one line: in the corner at 1440, and beside the rail at 820. */
+    if (size.width === 820 || size.width === 1440) {
+      await expect(receiptToast(page).first(), 'scope: the message names the place').toContainText('ME01 commons, Section 1, Card 1')
+      expect.soft(await wordLines(receiptToast(page).first()), 'lines of the sale’s message').toBe(2)
+    }
   })
 }
 
