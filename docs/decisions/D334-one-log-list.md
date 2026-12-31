@@ -1,8 +1,8 @@
 ---
-id:
+id: D334
 title: Logging is one shared list of records, with a time on every line and one command to read them
 ---
-# D-one-log-list — Logging is one shared list of records, with a time on every line and one command to read them
+# D334 — Logging is one shared list of records, with a time on every line and one command to read them
 
 **Every record of what happened is named in one list, `store/records.py` `RECORDS`, every log line has a time, and `python3 scripts/what-happened.py <date>` reads all of them for a time the owner names.** The owner ruled that logging is one shared space, so that a session that is told of a fault does not miss a record it never knew about.
 
