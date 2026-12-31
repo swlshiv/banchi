@@ -825,7 +825,7 @@ def _verdict(request: "Request", pool: Pool, sims, order, blocked: Set[str]) -> 
     margin (a thin one may be settled by the claim), baseline floor, then battlefield.
     The first that holds names the accept."""
     best = int(order[0])
-    floor = _raw(pool, sims, best)
+    floor = float(sims[best])
     margin = float(sims[best]) - float(sims[int(order[1])]) if len(order) > 1 else float(sims[best])
     if card_name(pool.names[best]) in blocked:
         detail = f"{pool.names[best]} shares its name with a printing that has no stock photo"
