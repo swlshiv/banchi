@@ -2419,6 +2419,28 @@ def check_unjoined_count_is_only_missing_cards(checks: Checks) -> None:
             "UNJOINED: a row with no `cid` whose place now holds another photograph is not counted",
         )
 
+    # REMOVE CARD SLIDES A CARD AWAY FROM THE PLACE ITS ROW NAMES. A row with no `cid` follows the removals made
+    # since the answers were saved, then a move link from the place that they give.
+    with isolated_home():
+        old, _ = seam_run(checks, [one, two, three], join=False, named=True)
+        checks.equal(listed(), {old.name: 3}, "UNJOINED, control: before Remove Card, three rows with no `cid` count")
+        capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})
+        checks.equal(
+            listed(), {old.name: 2},
+            "UNJOINED: after Remove Card, a row with no `cid` follows its card to the place it slid to",
+        )
+        capture_server.do_move_cards(3, {"cid": [cid_at(3, 2)], "to_box": 7, **back_of(7), "indices": [2]})
+        checks.equal(listed(), {old.name: 2}, "UNJOINED: a card that slid and was then moved is still counted")
+
+    # A REMOVAL MADE BEFORE THE ANSWERS WERE SAVED MOVES NO ROW: the rows already name the places after it.
+    with isolated_home():
+        for _ in (one, two, three):
+            capture_server.do_capture(capture_payload(3))
+        with mock.patch.object(master, "now", return_value="2000-01-01T00:00:00.000+00:00"):
+            capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})
+        old, _ = seam_run(checks, [one, two], join=False, named=True)
+        checks.equal(listed(), {old.name: 2}, "UNJOINED: a removal made before the answers were saved moves no row")
+
     with isolated_home():
         old = unmatched([one])
         capture_server.do_move_cards(3, {"cid": [cid_at(3, 1)], "to_box": 7, **back_of(7), "indices": [1]})
@@ -3008,6 +3030,27 @@ def check_worklist_counts_a_moved_copy_once(checks: Checks) -> None:
         checks.equal(
             (_drawn_row(work, DUNSPARCE_SKU), _row_of(work, DUNSPARCE_SKU).get("on_hand")), ((["3/1"], 1, 1), 1),
             "a table with no card id: the place of a removed top card does not move onto the card moved in",
+        )
+
+    # TWO REMOVALS CAN CARRY ONE STAMP. They are followed in the order they were made: the second one names a place
+    # that the first one's slide filled.
+    with isolated_home():
+        run_dir, _ = seam_run(checks, three, named=True)
+        _as_read(run_dir)
+        _as_older_table(checks, run_dir)
+        with mock.patch.object(master, "now", return_value="2099-01-01T00:00:00.000+00:00"):
+            capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})
+            capture_server.do_remove_card(3, 2, {"cid": cid_at(3, 2)})
+        cards = Store().read().inventory.cards
+        checks.equal(
+            (cards["3/1"].sku, "3/2" in cards), (DUNSPARCE_SKU, False),
+            "(precondition) the card first at 3/2 is left alone, at 3/1",
+        )
+        table = pipeline_routes.do_pipeline_pricing(run_dir.directory.name)
+        checks.equal(
+            sorted(f"{at['box']}/{at['index']}" for at in _row_of(table["pricing"], DUNSPARCE_SKU).get("positions", [])),
+            ["3/1"],
+            "a table with no card id: after two removals with one stamp, only the card left has a place",
         )
 
     # A MOVE CAN FILL THE PLACE THE SLIDE LEFT EMPTY. Its Undo takes the card out again.
