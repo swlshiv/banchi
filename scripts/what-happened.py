@@ -260,7 +260,8 @@ def file_entry(
                 f"{os.path.relpath(path, where)}, written {local(at)[:16]}, {count} line{'' if count == 1 else 's'}")
     if not named:
         return []
-    more = f", and {len(dated) - NAMED_FILES} more files" if len(dated) > NAMED_FILES else ""
+    others = len(dated) - NAMED_FILES
+    more = f", and {others} more file{'' if others == 1 else 's'}" if others > 0 else ""
     return [Entry(dated[nearest][0], record.name, f"no line times: {'; '.join(named)}{more}", "file")]
 
 
