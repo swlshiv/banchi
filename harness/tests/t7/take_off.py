@@ -7,8 +7,10 @@ the order `CHECK_ORDER` runs them.
 from __future__ import annotations
 
 import os
+import re
 import threading
 import time
+from contextlib import contextmanager
 from functools import partial
 from http import HTTPStatus
 from unittest import mock
@@ -22,6 +24,8 @@ from harness.tests.t7.common import (
     ARTICUNO_SKU,
     DUNSPARCE_SKU,
     _live_export_bytes,
+    _refusal_data,
+    _refusal_text,
     attempt,
     capture_payload,
     entry,
@@ -441,6 +445,157 @@ def check_master_take_off(checks: Checks) -> None:
             and not capture_server._TAKE_OFF_RE.match("/inventory/3/3/take-off/extra")
             and not capture_server._RETIRE_RE.match("/inventory/3/3/take-off"),
             "THE ROUTE is /inventory/<box>/<index>/take-off and nothing shorter or longer",
+        )
+
+
+def check_correction_take_off(checks: Checks) -> None:
+    """The take-off a correction waits on (D252): `POST /inventory/<box>/<index>/take-off` with the
+    `sku`, `leaving` and `copies` its button named. The card is on hand and stays on hand.
+    """
+    checks.note("")
+    checks.note("CORRECTION TAKE-OFF — the press takes only what its button named, off the listing it named")
+
+    def aim(**extra):
+        body = {"confirm": True, "cid": cid_at(3, 1), "sku": ARTICUNO_SKU, "leaving": 1, "copies": 1, **extra}
+        return send_routes.do_master_take_off(3, 1, body)
+
+    def press(**extra):
+        """The press's answer, or `{"refused": code}` on the refusal."""
+        try:
+            return aim(**extra)
+        except pipeline_routes.PipelineRefusal as caught:
+            return {"refused": caught.code}
+
+    def correct():
+        return capture_server.do_correct_answer(3, 1, {"sku": DUNSPARCE_SKU, "cid": cid_at(3, 1)})
+
+    @contextmanager
+    def listed(label: str, live: int = 3):
+        """Three copies on hand, sent and found live, then the portal reading `live`."""
+        with _case(checks, label), send_portal() as portal, synced_home():
+            _settled_live(checks, portal)
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: live})
+            portal["rows"].clear()
+            yield portal
+
+    with listed("sized off what stays") as portal:
+        before = _listing_counts()
+        took = press().get("take_off") or {}
+        checks.equal(
+            (_portal_rows(portal), took.get("state"), took.get("taken_off")),
+            ({ARTICUNO_SKU: "-1"}, "on_its_way", 1),
+            "3 live, 3 on hand, 1 leaving: one copy comes off and is on its way",
+        )
+        card = Store().read().inventory.cards[master.position_key(3, 1)]
+        checks.equal(
+            (card.sku, master.is_on_hand(card), _listing_counts()),
+            (ARTICUNO_SKU, True, before),
+            "and the card and the store's counts stay until the live check",
+        )
+
+    with listed("open orders") as portal:
+        _open_order(ARTICUNO_SKU, 1, "O-ROOM")
+        press(copies=2)
+        checks.equal(
+            _portal_rows(portal),
+            {ARTICUNO_SKU: "-2"},
+            "a copy an open order holds does not stay for the listing: 1 leaving and 1 owed take two off",
+        )
+
+    with listed("already few enough", live=2) as portal:
+        answer = press()
+        checks.equal(
+            ((answer.get("take_off") or {}).get("state"), _portal_rows(portal)),
+            ("matches", {}),
+            "TCGplayer already lists few enough: the answer says so and nothing is sent",
+        )
+
+    with listed("a bad leaving or copies") as portal:
+        bad = {
+            "leaving 0": {"leaving": 0},
+            "leaving as text": {"leaving": "1"},
+            "leaving as true": {"leaving": True},
+            "no copies": {"copies": None},
+            "copies 0": {"copies": 0},
+        }
+        checks.equal(
+            {name: press(**extra).get("refused") for name, extra in bad.items()},
+            {name: "take_off_not_needed" for name in bad},
+            "a press with no usable number of cards or copies is refused by name",
+        )
+        checks.equal(_portal_rows(portal), {}, "and nothing is sent")
+
+    with listed("the card moved to another listing") as portal:
+        checks.equal(
+            (press(sku=DUNSPARCE_SKU).get("refused"), _portal_rows(portal)),
+            ("take_off_changed", {}),
+            "a button shown for another listing than the card holds takes nothing off",
+        )
+
+    with listed("more than the button named", live=5) as portal:
+        checks.equal(
+            (press().get("refused"), _portal_rows(portal)),
+            ("take_off_changed", {}),
+            "a fresh read that needs more copies than the button named sends nothing",
+        )
+        press(copies=3)
+        checks.equal(
+            _portal_rows(portal),
+            {ARTICUNO_SKU: "-3"},
+            "control: a button that names the new number sends it",
+        )
+
+    with listed("fewer than the button named") as portal:
+        press(copies=2)
+        checks.equal(
+            _portal_rows(portal), {ARTICUNO_SKU: "-1"}, "a smaller size than the button named still sends"
+        )
+
+    with listed("a failed push") as portal:
+        portal["refuse"] = {"uploadexportcsv"}
+        _code, said = _refusal_text_route(aim) or ("", "")
+        checks.ok(
+            "listing is as it was" in said and "retirement" not in said,
+            "a failed take-off before a correction says the listing is as it was",
+            f"said: {said!r}",
+        )
+
+    with listed("an unknown push") as portal:
+        portal["published_then_5xx"] = True
+        code, said = _refusal_text_route(aim) or ("", "")
+        checks.ok(
+            code == "send_unknown" and "the copy came off" in said and "held" not in said.lower(),
+            "an unknown take-off before a correction speaks of the copy, never of a held card",
+            f"code: {code}, said: {said!r}",
+        )
+
+    with listed("a take-off already pressed"):
+        offer = (_refusal_data(correct).get("take_offs") or [{}])[0]
+        checks.equal(
+            (offer.get("sku"), offer.get("leaving"), offer.get("copies"), offer.get("then")),
+            (ARTICUNO_SKU, 1, 1, "correct again"),
+            "scope: before any press the correction is refused with the offer",
+        )
+        press()
+        code, said = _refusal_text(correct) or ("", "")
+        checks.ok(
+            code == "old_sku_still_live"
+            and re.search(r"waiting for a TCGplayer check\. Open Pricing after \d{1,2}:\d\d [AP]M", said) is not None,
+            "a correction held by that take-off names Pricing and the time of the check",
+            f"code: {code}, said: {said!r}",
+        )
+        checks.ok("take_offs" not in _refusal_data(correct), "and it offers no second press")
+
+        # The same receipt as a downloaded file: nothing says it reached TCGplayer.
+        stamp, record = next((s, r) for s, r in send_routes._receipts() if r.get("taken_off"))
+        directory = send_routes.sends_dir() / stamp
+        record["kind"] = send_routes.KIND_DOWNLOAD
+        send_routes._write(directory, record)
+        _code, said = _refusal_text(correct) or ("", "")
+        checks.ok(
+            "file you downloaded" in said and "Upload the file" in said and "Open Pricing" in said,
+            "a take-off in a downloaded file is not called on its way: it says to upload the file",
+            f"said: {said!r}",
         )
 
 
@@ -1028,6 +1183,7 @@ def check_send_sold_after_check(checks: Checks) -> None:
 CHECKS = (
     check_send_take_outstanding,
     check_master_take_off,
+    check_correction_take_off,
     check_master_owed,
     check_take_off_failure_words,
     check_send_sold_since,

@@ -1011,6 +1011,29 @@ test('a refused group offers the reload only when a reload can help it', async (
   await expect(reload, 'a reload is offered that cannot help').toHaveCount(0)
 })
 
+/* The act Review refused was an answer, so the take-off it offers says to answer again (D252). */
+test('a take-off offered on a refused answer says to answer again', async ({ page }) => {
+  await open(page, [uniform(1)])
+  const offer = { box: 2, index: 1, cid: 'c1'.repeat(32), sku: '9100001', name: 'Ezreal', leaving: 1, copies: 1, then: 'answer again' }
+  await page.route(/\/review\/2\/1\/answer$/, (route) =>
+    route.fulfill({
+      status: 409,
+      json: { error: { code: 'old_sku_still_live', message: 'TCGplayer still shows that copy live.', data: { take_offs: [offer] } } },
+    }),
+  )
+  await page.route(/\/inventory\/2\/1\/take-off$/, (route) =>
+    route.fulfill({
+      json: { take_off: { state: 'matches', sku: '9100001', excess: 0, closed_on_hand: 0, taken_off: 0, stamp: null, failure: null, press: false } },
+    }),
+  )
+  await page.locator('.review-candidates .review-candidate').first().click()
+  const toast = page.locator('.bn-toast', { hasText: 'A copy must come down first' })
+
+  await toast.getByRole('button', { name: 'Take 1 Copy Off TCGplayer' }).click()
+
+  await expect(toast.locator('.bn-toast-line-state:not([data-off])')).toContainText('Nothing was sent. Answer again.')
+})
+
 test('a refusal with no card on screen stands above the panel and covers none of it', async ({ page }) => {
   await open(page, [uniform(1)])
   await page.route(/\/review\/2\/1\/answer$/, (route) => route.fulfill(aimRefusal('card_not_found', NO_CARD_SAID)))

@@ -14222,6 +14222,115 @@ test('a listing correction the server fails with a 5xx is followed by a box re-r
   await expectReadAfter(wire, (entry) => entry.path === '/inventory/2/1/correct', 'the 5xx correction')
 })
 
+/* THE TAKE-OFF BEFORE A CORRECTION (D252). The refusal carries one offer for each listing, and its press sends back
+ * exactly what the offer named: the listing, the cards leaving and the copies on the button. */
+const ROOM = (over: Record<string, unknown> = {}) => ({
+  box: 2,
+  index: 1,
+  cid: 'c1'.repeat(32),
+  sku: '8937370',
+  name: 'Thievul',
+  leaving: 1,
+  copies: 2,
+  then: 'correct again',
+  ...over,
+})
+
+const stillLive = (offers: unknown[], message = 'TCGplayer still shows that copy live.') => ({
+  status: 409,
+  body: { error: { code: 'old_sku_still_live', message, data: { take_offs: offers } } },
+})
+
+/** Picks the right card in the correction panel, which the server then refuses. */
+async function pickAdaptatron(page: Page): Promise<void> {
+  const wrongCard = page.getByRole('button', { name: /^wrong card\?$/i })
+  const pick = page.locator('.card-correction').getByRole('button', { name: /Adaptatron/ })
+  await expect(wrongCard.or(pick).first()).toBeVisible()
+  if (await wrongCard.isVisible()) await wrongCard.click()
+  /* By key: a standing refusal toast lies over the panel's rows and takes the pointer. */
+  await pick.press('Enter')
+}
+
+const refusedCorrection = (page: Page) => page.locator('.bn-toast', { hasText: 'The card was not corrected' })
+const takeOffLines = (page: Page) => refusedCorrection(page).locator('.bn-toast-line-state:not([data-off])')
+
+test('a refused correction offers the take-off by its number, sends what it named, and reads the live check after', async ({ page }) => {
+  let statusReads = 0
+  const wire = await open(page, BOXES, STORE, () => PRICING, SALE, {
+    correct: () => stillLive([ROOM()]),
+    catalog: ADAPTATRON_LOOKUP,
+    takeOff: async () => ({
+      status: 200,
+      body: { take_off: TAKE('on_its_way', { taken_off: 2, press: false }), send: { check_after: '2026-10-27T13:00:00+00:00' } },
+    }),
+    beforeGoto: () =>
+      page.route(/\/pipeline\/sends$/, async (route) => {
+        statusReads += 1
+        await route.fulfill({
+          json: { sends: [], unconfirmed: { copies: 0, stamps: [] }, due: false, check_at: null, now: '2026-10-27T12:00:00+00:00' },
+        })
+      }),
+  })
+  await pickAdaptatron(page)
+  const press = refusedCorrection(page).getByRole('button', { name: 'Take 2 Copies Off TCGplayer' })
+  await expect(press, 'the refusal offers no press that names the number').toBeVisible()
+  const readsBefore = statusReads
+
+  await press.click()
+  await expect(takeOffLines(page)).toContainText('TCGplayer accepted: 2 copies')
+  await expect.soft(takeOffLines(page), 'the answer does not say where the check runs').toContainText('when you next open Pricing. Correct the card again after that.')
+
+  expect.soft(wire.find((call) => call.path.endsWith('/take-off'))?.body, 'the press does not send back what its button named').toEqual({
+    confirm: true,
+    sku: '8937370',
+    leaving: 1,
+    copies: 2,
+    cid: 'c1'.repeat(32),
+  })
+  await expect.poll(() => statusReads, { message: 'no read of the send status follows the press, so no check is scheduled' }).toBeGreaterThan(readsBefore)
+})
+
+test('a take-off the server says has changed is not offered for a second press', async ({ page }) => {
+  await open(page, BOXES, STORE, () => PRICING, SALE, {
+    correct: () => stillLive([ROOM()]),
+    catalog: ADAPTATRON_LOOKUP,
+    takeOff: async () => ({
+      status: 409,
+      body: { error: { code: 'take_off_changed', message: 'This listing has changed, so nothing was sent.' } },
+    }),
+  })
+  await pickAdaptatron(page)
+  await refusedCorrection(page).getByRole('button', { name: 'Take 2 Copies Off TCGplayer' }).click()
+
+  await expect(takeOffLines(page)).toContainText('This listing has changed since this button was shown, so nothing was sent.')
+  await expect(refusedCorrection(page).getByRole('button', { name: /take \d|try again/i }), 'the stale button takes a second press').toHaveCount(0)
+})
+
+test('the same refusal twice leaves one take-off toast', async ({ page }) => {
+  let refusals = 0
+  await open(page, BOXES, STORE, () => PRICING, SALE, {
+    correct: () => stillLive([ROOM()], `Refusal number ${(refusals += 1)}.`),
+    catalog: ADAPTATRON_LOOKUP,
+  })
+  await pickAdaptatron(page)
+  await expect(refusedCorrection(page).filter({ hasText: 'Refusal number 1.' })).toBeVisible()
+  await pickAdaptatron(page)
+  await expect(refusedCorrection(page).filter({ hasText: 'Refusal number 2.' })).toBeVisible()
+
+  await expect(refusedCorrection(page), 'a second armed button piled up').toHaveCount(1)
+})
+
+test('a refusal that waits on two listings draws a press for each', async ({ page }) => {
+  await open(page, BOXES, STORE, () => PRICING, SALE, {
+    correct: () => stillLive([ROOM(), ROOM({ sku: '8937200', name: 'Inteleon', copies: 1, index: 2 })]),
+    catalog: ADAPTATRON_LOOKUP,
+  })
+  await pickAdaptatron(page)
+
+  await expect(refusedCorrection(page).getByRole('button', { name: 'Take 2 Copies Off TCGplayer' })).toBeVisible()
+  await expect(refusedCorrection(page).getByRole('button', { name: 'Take 1 Copy Off TCGplayer' }), 'the second listing has no press').toBeVisible()
+})
+
 test('a listing confirmation the server fails with a 5xx is followed by a box re-read', async ({ page }) => {
   /* THE LISTING'S OWN CONFIRMATION, the press a held card offers (identity-follows-sku §8.1). `CardHero.tsx`'s `runConfirm`
      answers a 5xx with a refusal toast and never reads the box again. */
