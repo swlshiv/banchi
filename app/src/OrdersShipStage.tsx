@@ -397,7 +397,7 @@ export function ShipStage({
           body:
             counts === null
               ? batch.name
-              : `${counts.stamped} of ${filled.parcel_count} parcel orders carry one; ${doNot(counts.unstamped)}.`,
+              : `${counts.stamped} of ${filled.parcel_count} parcel orders carry one; ${counts.unstamped} does not.`,
         })
       } catch (err) {
         const said = describeFailure(err)
@@ -729,7 +729,7 @@ export function ShipStage({
   const stampNote =
     stamps === null ? null : (
       <>
-        {noParcel ? <Icon name="alert" size={13} /> : null}
+        {filledNone ? <Icon name="alert" size={13} /> : null}
         {filledNone && overLimit.length === 0
           ? 'No pick locations found'
           : `${stamps.stamped} of ${going} carry a pick location, ${doNot(stamps.unstamped)}.${tooManySays}`}

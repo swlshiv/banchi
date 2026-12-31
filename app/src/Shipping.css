@@ -364,7 +364,7 @@ p.shipping-stamp-note { display: flex; align-items: flex-start; gap: var(--bn-1-
 
 /* The canceled-order warning can arrive with no press. It hangs under both cards, out of the flow, over
    the legend's line and the gaps beside it, where no press stands. */
-.shipping-card-foot { position: absolute; inset-inline: 0; top: calc(100% + var(--bn-1)); }
+.shipping-card-foot { position: absolute; inset-inline: 0; top: calc(100% + 60px); }
 /* The legend keeps its room under the warning. */
 .shipping-quality-legend[data-covered] { visibility: hidden; }
 
