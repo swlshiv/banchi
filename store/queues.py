@@ -104,6 +104,7 @@ ANSWERED = "answered"
 UNANSWERED = "unanswered"
 STOOD_DOWN = "stood_down"
 RENUMBERED = "renumbered"
+REMOVED = "removed"
 SKU_CORRECTED = "sku_corrected"
 IDENTITY_CONFIRMED = "identity_confirmed"
 # The newest of these lines says whether a card with no mark on its entry is still stood down. A
@@ -452,6 +453,22 @@ def slid_into(event, key: str) -> bool:
     except (TypeError, ValueError):
         return False
     return event.get("box") == box and isinstance(event.get("from"), int) and index >= event["from"]
+
+
+def place_now(lines, key: str) -> Optional[str]:
+    """Where the card that stood at `key` before these lines stands after them, or None where one of them
+    removed it. `lines` are `removed` and `renumbered` lines, oldest first. A moved card's marker is
+    followed as a card is."""
+    box, index = (int(part) for part in str(key).split("/"))
+    for event in lines:
+        if event.get("event") == REMOVED:
+            if event.get("position") == f"{box}/{index}":
+                return None
+        elif slid_into(event, f"{box}/{index}"):
+            if index == event["from"]:
+                return None
+            index -= 1
+    return f"{box}/{index}"
 
 
 def closing_event(events, key: str, names) -> Optional[dict]:

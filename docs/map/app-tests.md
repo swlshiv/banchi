@@ -24,6 +24,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D313`, `D195`, `D197`
 - `app/tests/card-variants.spec.ts` — The name -> variant chooser drawn against the owner's own two real collisions (D213): two SKUs identical in name, number, rarity AND condition, `set_hint` null on both, differing only by `set`; and two SKUs identical but for `condition`.
   - Decisions: `D213`
+- `app/tests/codes.spec.ts` — What opens on `#/codes`: the presses that wait for a box, the box order, the lot and reserve sheets, the filter row, the one name for a code with no product, and the stacked cards.
 - `app/tests/cardFixtures.ts` — The inventory card and search-group builders, one home for the two inventory-search specs: `card()` is one `InventoryCard` row as `GET /inventory/<box>` sends it, `group()` one `SearchGroup` as `/search` sends it.
   - Decisions: `D213`
 - `app/tests/inventoryWire.ts` — The stubbed reads and the Rengar fixture for the specs that open `#/inventory`, with `openInventory` and `searchFor`.
@@ -71,7 +72,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D132`, `D5`
 - `app/tests/filters/index.html` — A test page the dev server serves and the build never ships: it mounts `FilterSpecimens` and a small view-state demo, so `filters.spec.ts` does not wait on a real screen to mount either.
   - Decisions: `D5`
-- `app/tests/focusHeld.ts` — One helper, `heldFocus`, the one way a test reads which element holds focus: the held element's class, or its tag (`BODY`) once focus has dropped.
+- `app/tests/focusHeld.ts` — How a test reads where the focus is. `heldFocus` gives the held element's class, or its tag (`BODY`) once focus has dropped, and `focusUnderDialog` says whether it stands in the open dialog or a message, or dropped to the page behind.
 - `app/tests/fontsReady.ts` — One helper, `settleFonts`, awaited after every `page.goto` in the seven specs that measure type — it said FOUR, and the three that joined since arrived with nothing reading the sentence.
   - Decisions: `D124`, `D16`, `D38`, `D50`
 - `app/tests/fulfillment.spec.ts` — All nine rows of the Fulfillment constraints table against the rendered view, with every contrast ratio computed from the colors the page actually painted rather than from a number published in docs/DESIGN.md.
@@ -163,7 +164,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
 - `app/tests/revenue.spec.ts` — `#/revenue`'s own suite (`D217`): the empty and failure states, every column's sort and its reverse, the search field, the month strip's cross-filter and its Clear, a drill-down's nested orders table, a custom range's week-granularity switch, the in-progress bucket mark, and full state round-tripping through the URL, including a reload.
   - Decisions: `D278`, `D201`, `D214`, `D217`, `D225`, `D196`, `D298`, `D271`, `D89`, `D301`, `D313`, `D50`, `D103`, `D193`, `D277`
 - `app/tests/review.spec.ts` — The review queue's geometry and its two guarantees: the photograph at >=`23%` of the viewport with a >=`700px` long edge, zero page scroll for one card, every candidate row on screen beside the photo, D28's frame not moving between cards, the `1`:`1` loupe — HIDDEN AT REST, aimed by the pointer.
-  - Decisions: `D23`, `D24`, `D28`, `D32`, `D77`, `D218`, `D13`, `D16`, `D35`, `D136`, `D37`, `D284`, `D29`, `D291`, `D76`, `D174`, `D221`, `D313`, `D4`, `D41`, `D329`
+  - Decisions: `D23`, `D24`, `D28`, `D32`, `D77`, `D218`, `D13`, `D16`, `D35`, `D136`, `D37`, `D284`, `D29`, `D291`, `D76`, `D174`, `D221`, `D313`, `D4`, `D41`, `D329`, `D167`
 - `app/tests/routeExclusions.ts` — `EXCLUDED_FROM_SWEEP` (`#/fulfillment`, `#/gallery`), a REGEX rather than a quoted `'#/…'` string literal, read by `text-checks.spec.ts`.
   - Decisions: `D69`, `D70`, `D284`
 - `app/tests/routeFixtures.ts` — The fixture BUILDERS `run-panel.spec.ts`, `orders.spec.ts` and `shipping.spec.ts` already wrote — `runRow`, `place`/`pick`/`line`/`order`/`payloadOf`, `shippingRow`/`batchOf` — moved here so a fourth file could reuse the same proven shapes instead of a competing copy, plus two fresh ones (`codeEntry`/`codeLedgerOf`, `departedCard`) for `#/codes` and `#/graveyard`, which no existing spec seeded at all.

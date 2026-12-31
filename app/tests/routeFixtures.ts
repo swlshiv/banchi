@@ -682,21 +682,24 @@ export function severalCodes(): CodeEntry[] {
 
 /** The whole `GET /codes` ledger, tallied from the entries rather than restated beside them. */
 export function codeLedgerOf(entries: CodeEntry[]): CodeLedger {
+  /* The server tallies the lanes and the products over held codes only, and a held code with no
+     product is its own last row (`codes/products.py` `summarize`). */
+  const held = entries.filter((one) => one.state === 'held')
   const byProduct = new Map<string, { product: string; display: string; premium: boolean; count: number }>()
-  for (const one of entries) {
-    if (one.product === null) continue
-    const existing = byProduct.get(one.product)
+  for (const one of held) {
+    const key = one.product ?? 'unclaimed'
+    const existing = byProduct.get(key)
     if (existing) existing.count += 1
     else
-      byProduct.set(one.product, {
-        product: one.product,
-        display: one.product_display ?? one.product,
+      byProduct.set(key, {
+        product: key,
+        display: one.product === null ? 'No product claim' : (one.product_display ?? one.product),
         premium: one.premium,
         count: 1,
       })
   }
   const lanes = { bulk: 0, premium: 0, unclaimed: 0 }
-  for (const one of entries) {
+  for (const one of held) {
     if (one.product === null) lanes.unclaimed += 1
     else if (one.premium) lanes.premium += 1
     else lanes.bulk += 1
@@ -707,7 +710,9 @@ export function codeLedgerOf(entries: CodeEntry[]): CodeLedger {
     counts,
     total: entries.length,
     lanes,
-    by_product: [...byProduct.values()].map((row) => ({ ...row, lane: row.premium ? 'premium' : 'bulk' })),
+    by_product: [...byProduct.values()]
+      .map((row) => ({ ...row, lane: row.product === 'unclaimed' ? 'none' : row.premium ? 'premium' : 'bulk' }))
+      .sort((a, b) => Number(a.lane === 'none') - Number(b.lane === 'none') || Number(b.premium) - Number(a.premium) || b.count - a.count),
     duplicates: entries.filter((one) => one.duplicate_positions.length > 0),
     entries,
     products: [
