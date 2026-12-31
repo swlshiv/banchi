@@ -1028,6 +1028,7 @@ def _make_one(order: str, shipment: shipping.Shipment, insured: bool, stop: thre
         with _HELD_LOCK:
             _HELD[order] = (kept, pdf, insured)
         if not _write_held() and not _write_held():
+            _HELD.pop(order, None)
             return entry
         if blob is None:
             stored = Store().read().ledger.labels.get(order)
