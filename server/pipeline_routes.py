@@ -4862,6 +4862,8 @@ def _unreachable(
     A run with none is not listed, and a listed one carries `match_problem`, why its last match stopped.
     `manifests` is every run's manifest in name order, from a caller that has read them. `removal_lines` is
     the store's (`store/session.py` `Snapshot`), for a row that names no card (`_row_card`).
+    Where a run's file cannot be read, the cause is logged and the cards the run is recorded to hold
+    (`_run_card_ids`) are counted in place of its rows, so none of them leaves the line.
     """
     if manifests is None:
         manifests = {
@@ -4878,7 +4880,8 @@ def _unreachable(
             run = run_files.open_run(entry)
             rows = run.read_identifications().get("cards") or {}
             since: List[dict] = []
-            if any(_answered(record) and not record.get("cid") for record in rows.values()):
+            # A store-backed run's rows are the store's cards where they stand now: no removal is left to follow.
+            if not run.store_backed and any(_answered(r) and not r.get("cid") for r in rows.values()):
                 since = _removals_since(removal_lines, run.path(run_files.IDENTIFICATIONS).stat().st_mtime)
             for key, record in rows.items():
                 if not _answered(record):
@@ -4886,8 +4889,15 @@ def _unreachable(
                 card = _row_card(inventory, key, record, since)
                 if card is not None and master.is_on_hand(card):
                     cids.add(card.cid or key)
-        except (run_files.RunError, OSError, ValueError, AttributeError):
-            pass
+        except run_files.RunError:
+            pass  # never identified, or its answers are not in: there is no row to count
+        except (OSError, ValueError, AttributeError) as exc:
+            files.log_cause("run cards", exc)
+            recorded = sorted(_run_card_ids(entry, manifest))
+            for _key, (cid, state) in inventory.cards.select_in(("cid", "state"), "cid", recorded):
+                # A card still `captured` is already said by that figure.
+                if state != master.CAPTURED and master.state_is_on_hand(state):
+                    cids.add(cid)
         held.append((entry, cids))
     missing: Set[str] = set().union(*(cids for _entry, cids in held))
     # Newest first, so the walk ends as soon as every card is found in a joined run.

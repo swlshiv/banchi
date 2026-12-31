@@ -2391,7 +2391,7 @@ def events_named(conn: sqlite3.Connection, *names: str) -> List[dict]:
     need the whole ordered sequence to find the line just before the one they are asked
     about), and this is the read a screen makes instead. The `event` column holds
     `append_events`' own denormalised copy of the payload's `event` key, and `_INDEXES`
-    indexes it, so `WHERE event = ?` is an index search. Same
+    indexes it, so `WHERE event IN (...)` is an index search. Same
     one-bad-row refusal as `history()`, for the same reason.
     """
     out = []
