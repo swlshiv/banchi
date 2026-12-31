@@ -4896,7 +4896,7 @@ def _unreachable(
             recorded = sorted(_run_card_ids(entry, manifest))
             for _key, (cid, state) in inventory.cards.select_in(("cid", "state"), "cid", recorded):
                 # A card still `captured` is already said by that figure.
-                if state != master.CAPTURED and master.state_is_on_hand(state):
+                if state != master.CAPTURED:
                     cids.add(cid)
         held.append((entry, cids))
     missing: Set[str] = set().union(*(cids for _entry, cids in held))
