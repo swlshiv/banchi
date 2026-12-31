@@ -16,7 +16,7 @@ Period, search text, sort column and sort direction live in `#/revenue`'s query 
 
 ### Cross-filtering the month strip
 
-The sparkline stays `aria-hidden`. A `<polyline>` is not an accessible control. Each row in the strip is now a `<button aria-pressed>`. The strip is the control itself, not a chip beside it. Selecting a bucket narrows the product table to that bucket's date range. The verdict and the chart stay scoped to the whole selected period. Only the product table narrows. The active filter appears as a dismissible `Pill` and `Button` pair above the table, reading `Aug 2026 only` and `Clear`. Pressing the same row again clears it, as the Clear button does.
+The sparkline stays `aria-hidden`. A `<polyline>` is not an accessible control. Each row in the strip is now a `<button aria-pressed>`. The strip is the control itself, not a chip beside it. Selecting a bucket narrows the screen's sales to that bucket's date range: the headline and its name, its order and canceled counts, and the lists under it. The chart stays scoped to the whole selected period, and the shelf is unsold stock, which no bucket narrows. The pressed column is the mark of the filter, and pressing it again clears it.
 
 A stale bucket cannot filter the wrong thing. Switching the period or the custom range clears the active bucket. The clearing effect skips its own first run. A deep link such as `?period=6m&month=2026-08` survives a reload.
 
