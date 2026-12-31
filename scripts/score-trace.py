@@ -51,6 +51,7 @@ tuning instrument that cannot run on a plain checkout is a tuning instrument nob
 from __future__ import annotations
 
 import base64
+import bisect
 import json
 import math
 import statistics
@@ -79,6 +80,12 @@ MAX_MOVE_MS = 1250.0
 UNIFORM_MIN_SHARE = 0.25
 UNIFORM_TOE = 8
 UNIFORM_SHOULDER = 247
+LAND_K = 1.4
+SHAKE_SAME = 0.075
+
+# A push whose COMPLETE took this many times the trace's median is counted slow. NOT MIRRORED:
+# the scorer's own reading, and nothing gates on it.
+SLOW_PUSH_K = 1.5
 
 # NOT A MIRRORED PARAMETER, and it is read by `camera` alone. An exposure change of E stops
 # multiplies scene luminance by 2**E; the stream is display-referred, so the 8-bit code is
@@ -152,7 +159,7 @@ def _step(cells: list[int], stops: float) -> list[float]:
     return [min(255.0, v * 2 ** (stops / GAMMA_DISPLAY)) for v in cells]
 
 
-def _replay(rows, still_k=STILL_K, move_k=MOVE_K, d_seed=D_SEED):
+def _replay(rows, still_k=STILL_K, move_k=MOVE_K, d_seed=D_SEED, track=None):
     """The stillness half of MotionMachine, over (t, d) alone.
 
     Only frames the machine already calls STILL feed the noise estimate — motion.ts's
@@ -175,7 +182,8 @@ def _replay(rows, still_k=STILL_K, move_k=MOVE_K, d_seed=D_SEED):
     quiet. The age gate is not decoration: retiring the window from the first frame of an
     episode takes this corpus's double count from 2 to 21.
 
-    Returns (verdicts, (tLo min, tLo max), stalls, rescues)."""
+    Returns (verdicts, (tLo min, tLo max), stalls, rescues). `track`, when given, takes one
+    (tLo, typical d) per frame from the second on."""
     window: list[tuple[float, float]] = []
     everything: list[tuple[float, float]] = []
     d_typical = d_seed
@@ -228,6 +236,8 @@ def _replay(rows, still_k=STILL_K, move_k=MOVE_K, d_seed=D_SEED):
                 d_typical = max(D_FLOOR, statistics.median(value for _, value in window))
                 t_lo, t_hi = d_typical * still_k, d_typical * move_k
         lows.append(t_lo)
+        if track is not None:
+            track.append((t_lo, d_typical))
         if d > t_hi:
             marks, judged = [], False
             stall(now)
@@ -271,6 +281,75 @@ def _presentations(rows, t_hi: float, merge_ms: float = 300.0) -> list[float]:
     return out
 
 
+def _shake_rule(trace: dict, rows) -> tuple[int, list[float]]:
+    """(recorded fires, the ones `suppressed:shake` would refuse), judged as MotionMachine
+    judges them: whether a frame since the last verdict moved as a landing does, and the scaled
+    novelty against the last fire that stands. The machine also refuses a landing that is one gain over the
+    frame before it; a trace keeps no pixels for that frame, so this mirror judges a landing by `d` alone."""
+    bars: list[tuple[float, float]] = []
+    _replay(rows, track=bars)
+    verdicts = {e["t"]: e for e in trace["events"] if e["event"] != "stalled"}
+    peak, fired = 0.0, 0
+    last: list[float] | None = None
+    refused: list[float] = []
+    for (now, d, _dbase, _luma), (_t_lo, typical) in zip(rows[1:], bars):
+        peak = max(peak, d)
+        event = verdicts.get(now)
+        if event is None:
+            continue
+        floor = max(PRESENCE_MIN, PRESENCE_K * typical)
+        landing = peak >= LAND_K * floor
+        peak = 0.0
+        if not event["event"].startswith("fire"):
+            continue
+        fired += 1
+        cells = [float(v) for v in _cells(event["frame"])]
+        if last is not None and not landing:
+            novelty = _uniform_residual(cells, last)
+            if novelty is None:
+                novelty = sum(abs(a - b) for a, b in zip(cells, last)) / len(cells)
+            if T_NOVEL <= novelty < SHAKE_SAME * sum(cells) / len(cells):
+                refused.append(now)
+                continue
+        last = cells
+    return fired, refused
+
+
+def _dispenser_line(trace: dict) -> str | None:
+    """What the dispenser and the trigger did while this trace recorded, in one line, or None
+    for a trace with no dispenser log. The log starts at the page's first Connect, so only the
+    entries from the first frame on are counted."""
+    entries = [e for e in trace.get("dispenser", {}).get("entries", []) if e["t"] >= 0]
+    if not entries:
+        return None
+    pushed_at, pushes, took = None, 0, []
+    replies: dict[str, int] = {}
+    starts: list[float] = []
+    cardless: list[float] = []  # an END, or the dealer's own `empty-push`
+    for entry in entries:
+        event, detail = entry["event"], entry.get("detail")
+        if event == "sent" and detail == "MOTOR:START":
+            pushed_at, pushes = entry["t"], pushes + 1
+            starts.append(entry["t"])
+        elif event == "reply":
+            replies[detail] = replies.get(detail, 0) + 1
+            if detail == "MOTOR:COMPLETE" and pushed_at is not None:
+                took.append(entry["t"] - pushed_at)
+            elif detail == "MOTOR:END":
+                cardless.append(entry["t"])
+        elif event == "empty-push":
+            cardless.append(entry["t"])
+    slow = sum(1 for ms in took if ms > SLOW_PUSH_K * statistics.median(took))
+    shakes = sum(1 for e in trace["events"] if e["event"] == "suppressed:shake")
+    photos = [m["t"] for m in trace.get("marks", []) if m["name"] == "photo-taken"]
+    # a push moved nothing when it has no card by its word and no photo before the next START
+    empty = len({bisect.bisect(starts, t) for t in cardless} - {bisect.bisect(starts, t) for t in photos})
+    return (
+        f"  dispenser     pushes {pushes}, slow {slow}, empty {empty}, "
+        f"CLEARED {replies.get('MOTOR:CLEARED', 0)}, shakes refused {shakes}, photos {len(photos)}"
+    )
+
+
 def summary(paths: list[str]) -> None:
     for path in paths:
         trace = _load(path)
@@ -295,6 +374,11 @@ def summary(paths: list[str]) -> None:
         print(f"  {duration:6.1f}s  {len(rows):5d} frames  {len(rows) / duration:5.1f} fps")
         print(f"  live params   {params}")
         print(f"  live verdicts {len(events):4d}   {kinds}")
+        dispenser = _dispenser_line(trace)
+        if dispenser is not None:
+            print(dispenser)
+        fired, refused = _shake_rule(trace, rows)
+        print(f"  shake rule    refuses {len(refused)} of {fired} recorded fires, at {[round(t / 1000, 1) for t in refused]}")
         print(f"  presentations {len(presented):4d}   (motion bursts above the live tHi)")
         print(f"  replayed      {len(replayed):4d}   under today's adaptive SETTLE form, tLo {lo:.2f}-{hi:.2f}")
         print(f"  of those      {len(rescues):4d}   RESCUED — taken under `rescueK` x tLo, not off a completed settle")

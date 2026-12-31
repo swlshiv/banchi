@@ -45,7 +45,7 @@ import {
   SALE_CHANGED,
 } from './server'
 import { PullConfirm } from './PullConfirm'
-import { shipToOf } from './orderBuyers'
+import { hasGoneOut, pickRank, shipToOf } from './orderBuyers'
 import { isRecord } from './orderPaste'
 import { withOwed } from './orderView'
 import { SearchField } from './SearchField'
@@ -611,16 +611,34 @@ function stillOwed(item: Owed, gone: ReadonlySet<string>): Owed | null {
   return { ...item, copies: here, wanted: Math.max(0, item.wanted - (held.length - here.length)) }
 }
 
+/** The line over an owed card: how many orders want it, and in one word that an order among them has shipped, so
+ *  nobody pulls for a parcel that may have gone without being told. Null for one order that has not shipped. */
+function owedFor(item: Owed, orders: ReadonlyMap<string, OrderRow>): string | null {
+  const shipped = item.refs.filter((ref) => {
+    const row = orders.get(ref.key)
+    return ref.owed !== 0 && row !== undefined && hasGoneOut(row)
+  }).length
+  if (item.refs.length < 2) return shipped === 0 ? null : 'Shipped'
+  const many = `For ${count(item.refs.length, 'order', 'orders')}`
+  return shipped === 0 ? many : `${many}, ${shipped} shipped`
+}
+
 /** Every copy the owed cards name, as the `Sellable` a sale through its order needs, by copy key. The order is the
- *  oldest one still owing the SKU (`pipeline/walkplan.py:demand`'s own order). With every order filled the oldest is
- *  still named, and the server refuses the press: the copy is never sold around the order. */
+ *  one of the lowest `pickRank` still owing the SKU, and among those the oldest (`pipeline/walkplan.py:demand`'s own
+ *  order). With every order filled the oldest is still named, and the server refuses the press: the copy is never sold
+ *  around the order. */
 function claimsOf(owed: readonly Owed[], orders: ReadonlyMap<string, OrderRow>): Map<string, Sellable> {
   const map = new Map<string, Sellable>()
   for (const item of owed) {
-    const known = item.refs.filter((candidate) => orders.has(candidate.key))
-    const ref: WalkPlanRef | undefined = known.find((candidate) => candidate.owed !== 0) ?? known[0]
-    const row = ref === undefined ? undefined : orders.get(ref.key)
-    if (ref === undefined || row === undefined) continue
+    const known = item.refs.flatMap((ref: WalkPlanRef) => {
+      const row = orders.get(ref.key)
+      return row === undefined ? [] : [{ ref, row }]
+    })
+    /* The sort is stable, so the oldest stays first within a rank. */
+    const owing = known.filter(({ ref }) => ref.owed !== 0).sort((a, b) => pickRank(a.row) - pickRank(b.row))
+    const claim = owing[0] ?? known[0]
+    if (claim === undefined) continue
+    const { ref, row } = claim
     for (const copy of item.copies) {
       if (copy.capture_id === null || GONE.has(copy.state) || copy.place.located === false) continue
       map.set(copy.key, {
@@ -794,14 +812,15 @@ function orderLabel(
 
 /** The card's line for the order it is for. A known ship-to leads as "Ship To" (the Fulfiller's size of
  *  the kit's `ShipTo`, the order number on its second line). With none known the buyer is not guessed
- *  as a parcel name, so the line keeps "For <buyer> #<number>". */
-function OrderEyebrow({ buyer, shipTo, number }: { readonly buyer: string | null; readonly shipTo: string | null; readonly number: string }) {
+ *  as a parcel name, so the line keeps "For <buyer> #<number>". An order that shipped says so in one word. */
+function OrderEyebrow({ buyer, shipTo, number, shipped }: { readonly buyer: string | null; readonly shipTo: string | null; readonly number: string; readonly shipped: boolean }) {
   const label = orderLabel(buyer, shipTo, number)
   if (label.shipTo === null) {
     return (
       <p className="fulfillment-say ff-card-eyebrow">
         <span className="ff-card-order">
           For <b>{label.primary}</b> <span className="ff-card-order-id">{label.secondary}</span>
+          {shipped ? ' Shipped' : null}
         </span>
       </p>
     )
@@ -809,6 +828,7 @@ function OrderEyebrow({ buyer, shipTo, number }: { readonly buyer: string | null
   return (
     <ShipTo className="ff-shipto" name={label.shipTo} by={label.boughtBy}>
       <span className="ff-card-order-id">{label.secondary}</span>
+      {shipped ? <span>Shipped</span> : null}
     </ShipTo>
   )
 }
@@ -2572,6 +2592,8 @@ export function Fulfillment() {
     const unloaded = photoMissing === chosen.key
     const missing = previewUrl(chosen.box, chosen.index, chosen) === null || unloaded
     const forOrder = chosen.order
+    const forRow = forOrder === null ? undefined : ordersByKey.get(forOrder.orderKey)
+    const forShipped = forRow !== undefined && hasGoneOut(forRow)
 
     body = (
       <>
@@ -2630,7 +2652,7 @@ export function Fulfillment() {
           <div className="ff-card-side">
           <header className="ff-card-head">
             {forOrder === null || lateKey === chosen.key ? null : (
-              <OrderEyebrow buyer={forOrder.buyer} shipTo={forOrder.ship_to} number={forOrder.number} />
+              <OrderEyebrow buyer={forOrder.buyer} shipTo={forOrder.ship_to} number={forOrder.number} shipped={forShipped} />
             )}
             <div className="ff-card-title">
               <h2 className="fulfillment-name ff-card-name">{chosen.name}</h2>
@@ -2670,7 +2692,7 @@ export function Fulfillment() {
               trouble={troubleOf(chosen.key, faceOf(chosen))}
               under={
                 forOrder === null || lateKey !== chosen.key ? null : (
-                  <OrderEyebrow buyer={forOrder.buyer} shipTo={forOrder.ship_to} number={forOrder.number} />
+                  <OrderEyebrow buyer={forOrder.buyer} shipTo={forOrder.ship_to} number={forOrder.number} shipped={forShipped} />
                 )
               }
               onPull={() => setPulledKey(chosen.key)}
@@ -2971,17 +2993,14 @@ export function Fulfillment() {
                 <div className="ff-found ff-owed-list">
                   {shownOwed.map((item, at) => {
                     const group = owedGroup(item)
+                    const forLine = owedFor(item, ordersByKey)
                     return (
                       <div
                         className="ff-owed-card bn-stagger-item"
                         key={item.key}
                         style={{ '--i': at } as CSSProperties}
                       >
-                        {item.refs.length < 2 ? null : (
-                          <p className="fulfillment-say ff-owed-pick">
-                            For {count(item.refs.length, 'order', 'orders')}
-                          </p>
-                        )}
+                        {forLine === null ? null : <p className="fulfillment-say ff-owed-pick">{forLine}</p>}
                         <CardLocations
                           group={group}
                           persona="fulfiller"

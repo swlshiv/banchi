@@ -8,3 +8,14 @@ import type { Page } from '@playwright/test'
 export function heldFocus(page: Page): Promise<string> {
   return page.evaluate(() => document.activeElement?.getAttribute('class') ?? document.activeElement?.tagName ?? '')
 }
+
+/** Where the focus stands while a dialog is open: in the dialog, in a message, or dropped to the page behind them.
+ *  Two frames first, because the browser drops the focus of a hidden or removed control only when it next renders. */
+export async function focusUnderDialog(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    const at = document.activeElement
+    if (at?.closest('[data-bn-overlay], [role="dialog"], [role="alertdialog"], .bn-toasts')) return 'the dialog or a message'
+    return `the page behind: ${at?.tagName} ${(at?.textContent ?? '').trim().slice(0, 30)}`
+  })
+}

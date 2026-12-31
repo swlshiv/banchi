@@ -344,7 +344,7 @@ function rankOf(input: StandingInput): Standing | null {
   const open = orders === null ? null : orders.orders.filter((o) => o.open)
   const toPull = open === null ? null : openCopiesOwed(open)
   /* `resolution.orders` is a SUBSET of `orders` keyed on the ledger's own `open_keys`
-     (`server/capture_server.py:do_orders`, D63 amended) — a Canceled or already-shipped
+     (`server/capture_server.py:do_orders`, D63 amended) — a Canceled or completed
      order is excluded from it before this ever runs. This still joins by KEY against `open`
      rather than trusting that shape blind: `open` is the one field this module is allowed to
      read (D91 — no status vocabulary in `app/`), so a resolution row is counted only where

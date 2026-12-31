@@ -1,4 +1,4 @@
-### T9 — Motion trigger against ten recorded rig sessions
+### T9 — Motion trigger against twelve recorded rig sessions
 
 Built with D81, widened with D84, then with the rescue. **Pass: on every saved trace an empty stand sits within 2 of its own baseline and every card sits
 17 or more away; the dimmest card on one rig is dimmer than the empty stand on another, so
@@ -11,9 +11,10 @@ five times each on the two the ratchet lost while the rule in the tree replays 3
 on the three evening sessions the rescue takes the run from 122 photographs and 11 stalls to 136
 and 6; and the uniformity test refuses a synthetic 1/3, 1/2 or 1 EV exposure step on every
 session's baseline while refusing no real card on any of them, while every pre-rescue
-session keeps the verdict count it had.**
+session keeps the verdict count it had; and the scorer says in one line what the dispenser did
+on each session that carries its log.**
 
-**The inputs are `harness/traces/` — ten armed sessions**, saved from the capture screen's
+**The inputs are `harness/traces/` — twelve armed sessions**, saved from the capture screen's
 HUD by the owner: ONE recorded under the brightness floor
 D81 replaced, TWO recorded under the distance gate that replaced it (the
 sessions D84 was derived from), FOUR recorded overnight over a re-arranged feeder
@@ -23,7 +24,8 @@ D131's rule (51 fires, two stalls, no double) — the sessions that convicted th
 noise tracker's ratchet (D131) and then confirmed its repair at the rig, and THREE MORE that
 evening: the corpus the rescue was built on, 122 live photographs against 11 stalls, with the
 last of them recorded after the owner changed the lighting and reported the run as working
-well. Each carries every frame's `(t, d, luma)`, v2
+well. Two more carry the dispenser's log: the sessions in which a push that moved no card shook
+the one on the stand, and the machine photographed it again. Each carries every frame's `(t, d, luma)`, v2
 adding `dBase`, and the exact watch-region pixels of every verdict, which is what makes a
 refusal re-scorable a year later. They are ground truth in `fixtures/`'s sense and are never
 modified.
@@ -62,7 +64,7 @@ the stand. Every verdict frame was rendered and inspected before the labels in
 `t9_traces.py` were written; `scripts/score-trace.py contact` is how.
 
 **WHAT A GREEN T9 DOES NOT MEAN.** It does not mean the trigger works at the rig today —
-these are ten recordings of a handful of rig states, and the next can differ from all of
+these are twelve recordings of a handful of rig states, and the next can differ from all of
 them. Same limit T6 and T8 carry. What it means is that the machine still tells a card from an empty
 stand on every session anybody has recorded.
 

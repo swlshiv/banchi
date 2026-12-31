@@ -432,7 +432,7 @@ button and never has to redraw one.**
 
 | Primitive | Use it for | Not for |
 |---|---|---|
-| `Button` | anything that acts. `primary` is the one solid accent fill on a screen; `ghost` for a control beside content; `quiet` for a sunken control; `danger` for a destructive verb, `danger-solid` for a destructive or irreversible press (a dialog's confirm, a commit, or Forget This Export); `ok` for a confirming verb. `busy="labeled"` keeps the words of a press that runs long, with the ring where the icon was | a link that navigates and writes nothing |
+| `Button` | anything that acts. `primary` is the one solid accent fill on a screen; `ghost` for a control beside content; `quiet` for a sunken control; `danger` for a destructive verb, `danger-solid` for a destructive or irreversible press (a dialog's confirm, a commit, or Forget This Export); `ok` for a confirming verb. `busy="labeled"` keeps the words of a press that runs long, with the ring where the icon was; `busy="waiting"` looks the same and takes a second press, which takes the first one back | a link that navigates and writes nothing |
 | `Chip` | choose one of a set, or filter a list. Pressed is ink-on-page, not accent | a button with a rounded corner |
 | `Pill` | a state, a count, a lane — something the row IS | anything pressable |
 | `Kbd` | the key that does this thing, owner-side only | the Fulfiller's screens, which are touch |
@@ -933,7 +933,8 @@ The spend button is still absent rather than disabled until its preflight has an
 `rarity_claim_mismatch`). D23's reason is the stack claim contradicting every candidate row.
 The rest come from routing in `pipeline/routing.py` (`low_confidence`, `no_position`,
 `identification_failed`, `set_ambiguous`, `card_not_detected`, `no_market_data`,
-`name_disputed`, D35's `number_unread_name_matched`, `listing_disputed`, `free_reader_disagrees`, `readers_disagree`, `second_look_unsure`, `cleared_answer_unreadable`, `claim_changed` and `game_changed`).
+`name_disputed`, D35's `number_unread_name_matched`, `listing_disputed`, `free_reader_disagrees`, `readers_disagree`, `second_look_unsure`, `print_disagrees`, `cleared_answer_unreadable`, `claim_changed` and `game_changed`).
+`print_disagrees` is the printed set and number naming another card than the one about to be stored (D2).
 `name_disputed` is the name read off the photograph matching none of the rows its number
 found. It is D23's cross-check run backwards. It is the only signal that catches a
 confidently misread number. `number_unread_name_matched` is the only reason the JOIN writes

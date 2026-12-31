@@ -6496,6 +6496,44 @@ async function expectSoldThroughOrder(place: Locator, wire: Wire[]): Promise<voi
   expect(wire[0]!.number, 'the sale did not name the order that asked').toBe(ORDER_NUMBER)
 }
 
+/* An older order of the same card that has shipped and is still open: the store lists it first, oldest first. */
+const SHIPPED_NUMBER = 'ORD-GONE-OPEN'
+/* `liveOwes` null leaves the shipped order the only one. */
+function beside(liveOwes: number | null, shipTo: string | null): Mood {
+  const live = { ...ONE_OPEN_ORDER.orders[0]!, ship_to: shipTo }
+  const shipped = { ...live, key: `TCGplayer:${SHIPPED_NUMBER}`, number: SHIPPED_NUMBER, placed_at: '2026-07-01T10:00:00+00:00', status: 'Shipped - In Transit', terminal: false }
+  const refs = [
+    { key: shipped.key, number: SHIPPED_NUMBER, buyer: ORDER_BUYER, owed: 1 },
+    ...(liveOwes === null ? [] : [{ key: ORDER_KEY, number: ORDER_NUMBER, buyer: ORDER_BUYER, owed: liveOwes }]),
+  ]
+  const stop = ONE_OPEN_ORDER_PLAN.stops[0]!
+  return {
+    orders: { ...ONE_OPEN_ORDER, orders: liveOwes === null ? [shipped] : [shipped, live] },
+    plan: { ...ONE_OPEN_ORDER_PLAN, stops: [{ ...stop, takes: [{ ...ORDER_TAKE, for: refs }] }] },
+  }
+}
+
+for (const { liveOwes, shipTo, number, many, gone, said } of [
+  { liveOwes: 1, shipTo: null, number: ORDER_NUMBER, many: 'For 2 orders, 1 shipped', gone: false, said: 'the live order, not the older open shipped one' },
+  { liveOwes: 0, shipTo: null, number: SHIPPED_NUMBER, many: 'For 2 orders, 1 shipped', gone: true, said: 'the open shipped order when no live order owes the card' },
+  { liveOwes: null, shipTo: 'Mina Park', number: SHIPPED_NUMBER, many: 'Shipped', gone: true, said: 'an open shipped order that is the only one' },
+]) {
+  test(`Cards to Pull records the sale on ${said}`, async ({ page }) => {
+    const wire: Wire[] = []
+    await openList(page, wire, beside(liveOwes, shipTo))
+    await expect.soft(view(page).locator('.ff-owed-pick'), 'the owed card says an order among them has shipped').toHaveText(many)
+    await openCard(page, 'Charizard ex')
+    const forLine = view(page).locator(shipTo === null ? '.ff-card-order' : '.ff-shipto')
+    await expect(forLine, 'control: the open card names its order').toContainText(number)
+    if (gone) await expect.soft(forLine, 'the line for a shipped order says Shipped').toContainText('Shipped')
+    else await expect.soft(forLine, 'the line for a live order does not say Shipped').not.toContainText('Shipped')
+    await sellOpenCard(page)
+    await expect.poll(() => wire.length, 'the sale reaches the server').toBe(1)
+    expect(wire[0]!.url, 'the sale did not go through an order').toContain('/orders/pull')
+    expect(wire[0]!.number, 'the sale named the wrong order').toBe(number)
+  })
+}
+
 test('while the orders are unread, an open card offers no sale, and once they answer it sells for the order', async ({ page }) => {
   const wire: Wire[] = []
   const held = gate()
