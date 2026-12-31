@@ -234,7 +234,7 @@ export function FilterBar<K extends string = string>({
   ]
   const aside = count.aside
   const leftOut = aside !== undefined && !aside.shown && aside.count > 0 ? aside : null
-  const omitNarrow = count.wideOnly === true && leftOut === null && aside?.shown !== true
+  const omitNarrow = count.wideOnly === true
   const clearable = active > 0 || typed !== '' || hideMoved || aside?.shown === true
   const clearAll = () => {
     onChange(Object.fromEntries(facets.map((facet) => [facet.key, restPicks(facet)])))

@@ -4614,7 +4614,7 @@ function PullStage({
   const tickableKeys = useMemo(
     /* A ticked buyer whose last order a sale closed keeps the tick while the row is drawn, so the
        walk's head, the bar and the list stay where they are (D313). */
-    () => new Set(shownSig.split('\n').filter((key) => key !== '' && (walkTicked.has(key) || (walkableByGroup.get(key)?.length ?? 0) > 0))),
+    () => new Set(shownSig.split('\n').filter((key) => key !== '' && (walkTicked.has(key) || ((walkableByGroup.get(key)?.length ?? 0) > 0 && shownGroups.some((g) => g.key === key && (IS_DEMO || kept(g))))))),
     [shownSig, walkableByGroup, walkTicked],
   )
   /* START WALK TICKS ONLY A BUYER WITH SOMETHING TO PICK, and keeps the ticks a person made. The demo ticks every
@@ -5934,7 +5934,7 @@ function BuyerRow({
           </>
         ) : nothingOnHand ? (
           <>
-            <b>{figures.owed}</b> {groupFacetCopies(group, answers, FLAGGED_FACET).copies >= figures.owed ? 'Flagged' : 'Short'}
+            <b>{figures.owed}</b> {groupFacetCopies(group, answers, FLAGGED_FACET).copies >= figures.owed ? 'flagged' : 'short'}
           </>
         ) : (
           /* The number only: the headline's "copies owed" says the unit once (the owner's ruling). */
