@@ -415,7 +415,7 @@ function JoinFirst({
 }) {
   const [state, setState] = useState<'offer' | 'joining' | 'joined' | 'refused' | 'unanswered'>('offer')
   /* What the last join said. It takes the send refusal's place behind the disclosure. */
-  const [said, setSaid] = useState<{ readonly code?: string; readonly detail?: string }>({})
+  const [said, setSaid] = useState<{ readonly code?: string; readonly detail?: string; readonly sentence?: string | null }>({})
   /* What the next send does with each named card, off the last join's answer. Null where it did not say. */
   const [next, setNext] = useState<Pick<RunStepResult, 'matched' | 'kept_off' | 'unpriced' | 'unticked' | 'listed' | 'held'> | null>(null)
   const press = async () => {
@@ -423,7 +423,7 @@ function JoinFirst({
     try {
       const result = await afterWrite(() => runStep(join.run, 'join', { cards: join.keys }))
       /* The whole of what the join printed: a refusal's cause stands above its closing line. */
-      setSaid({ detail: result.console?.trim() })
+      setSaid({ detail: result.console?.trim(), sentence: result.sentence })
       setNext(result.matched === undefined ? null : result)
       /* A `sentence` beside `ok` is a join that recorded nothing, so the batch is not said to be joined. */
       setState(result.ok && !result.sentence ? 'joined' : 'refused')
@@ -545,7 +545,10 @@ function JoinFirst({
           </Button>
         )
       }
-    />
+    >
+      {/* The join's own sentence says why it was refused or not recorded, in plain view. */}
+      {state === 'refused' ? said.sentence : null}
+    </Notice>
   )
 }
 

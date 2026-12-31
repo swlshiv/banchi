@@ -809,21 +809,24 @@ function leftSaid(n: number): string {
 }
 
 /** A TCGplayer refusal, in the server's own sentence. Where TCGplayer could not be reached at all, that
- *  sentence is the network's error, so a plain one stands and the error sits behind "What the server said". */
+ *  sentence is the network's error, so a plain one stands and the error sits behind "What the server said".
+ *  Where a notice above already says that TCGplayer did not answer (`saidAbove`), only what stopped is said. */
 function TcgSaid({
   tone,
   code,
   message,
   stopped,
+  saidAbove = false,
 }: {
   readonly tone: 'warn' | 'danger'
   readonly code: string | undefined
   readonly message: string
   readonly stopped: string
+  readonly saidAbove?: boolean
 }) {
   return code === 'tcg_unreachable' ? (
-    <Notice tone={tone} title={`TCGplayer did not answer, so ${stopped}.`} code={code} detail={message}>
-      Check the connection, then press Fetch from TCGplayer.
+    <Notice tone={tone} title={saidAbove ? `${capitalize(stopped)}.` : `TCGplayer did not answer, so ${stopped}.`} code={code} detail={message}>
+      {saidAbove ? null : 'Check the connection, then press Fetch from TCGplayer.'}
     </Notice>
   ) : (
     <Notice tone={tone} code={code}>
@@ -1436,10 +1439,17 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     setsRead.retry()
   }
 
+  /* THE MATCH STEP SAYS ONCE THAT TCGPLAYER DID NOT ANSWER, with one next step. The stopped match's notice says
+     it, or else the set check's. What stands below says only what it adds. Both stand above the step's presses,
+     so no press rewords them. */
+  const matchUnreached = detail?.phase === 'join' && problemSaid?.code === 'tcg_unreachable'
+  const unreachedAbove = matchUnreached || (scopeInfo !== null && scopeInfo.asked === null && scopeReason === 'tcg_unreachable')
+
   /* What the scope read refused, said verbatim. One that a sign-in fixes is `SignInNotice`'s. */
   const scopeRefused = (info: ExportScope): ReactNode => {
     if (info.reason === null || !needsSignIn(info.reason)) {
-      return info.message === null ? null : (
+      /* The match's notice says the outage, and this check adds nothing to it. */
+      return info.message === null || (info.reason === 'tcg_unreachable' && matchUnreached) ? null : (
         <TcgSaid tone="warn" code={info.reason ?? undefined} message={info.message} stopped="the sets could not be checked" />
       )
     }
@@ -1806,9 +1816,20 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
      the list is not "empty" — it is unknown. */
   const failure = pageFailure ?? listDown
 
-  /* The classes of a failure drawn with the run. Where the list's column is beside it and says the same sentence,
-     this one is hidden (`runs-trouble-said`). Where the run covers the list, it is the only one. */
-  const besideList = (said: Failure, className: string) => (said.message === failure?.message ? `${className} runs-trouble-said` : className)
+  /* A failure drawn with the run may say the list banner's own sentence, and the two are then one outage. Where
+     it answers a press it stands at that press, and the banner goes (`runs-press-said`, RunPanel.css). Where no
+     press asked, as with the open run's own read, it is the copy that hides (`runs-trouble-said`). */
+  const besideList = (said: Failure, className: string, twin = 'runs-trouble-said') =>
+    said.message === failure?.message ? `${className} ${twin}` : className
+  const atPress = (said: Failure, className: string) => besideList(said, className, 'runs-press-said')
+
+  /* One sentence, so one press dismisses every copy of it. */
+  const dismissSaid = (message: string) => {
+    setListDown((held) => (held?.message === message ? null : held))
+    setRunDown((held) => (held?.message === message ? null : held))
+    setTrouble((held) => (held?.failure.message === message ? null : held))
+    setFetchRefusal((held) => (held?.message === message ? null : held))
+  }
 
   const banner = (said: Failure, dismiss: () => void, className = 'runs-trouble') => (
     <div className={className}>
@@ -1821,7 +1842,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
   const troubleFor = (keys: readonly BusyKey[]) =>
     trouble !== null && keys.includes(trouble.key)
-      ? banner(trouble.failure, () => setTrouble(null), besideList(trouble.failure, 'runs-trouble'))
+      ? banner(trouble.failure, () => dismissSaid(trouble.failure.message), atPress(trouble.failure, 'runs-trouble'))
       : null
 
   const result = (cmd: Command) => {
@@ -1875,7 +1896,9 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
         code={problem.code}
         detail={problem.message}
         action={retry}
-      />
+      >
+        {problem.code === 'tcg_unreachable' ? 'Check the connection, then press Try again.' : null}
+      </Notice>
     )
   }
 
@@ -1938,13 +1961,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
             </Notice>
           </div>
         ) : listDown === null ? null : (
-          banner(listDown, () => {
-            /* One sentence, so one press dismisses every copy of it. */
-            setListDown(null)
-            setRunDown((held) => (held?.message === listDown.message ? null : held))
-            setTrouble((held) => (held?.failure.message === listDown.message ? null : held))
-            setFetchRefusal((held) => (held?.message === listDown.message ? null : held))
-          })
+          banner(listDown, () => dismissSaid(listDown.message))
         )}
         <div className="run-list">
           {!loaded ? (
@@ -2014,10 +2031,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
               <div className="runs-detail-title">
                 <span className="bn-eyebrow runs-detail-eyebrow">
                   {isFreeReaderRun(detail) || reachSaid(detail) === null ? null : <span>{reachSaid(detail)}</span>}
-                  {/* The day and age, then the clock time its row says (`runMade`), seconds too where two runs need them. */}
-                  <span className="runs-detail-when">
-                    {[runWhen(detail.run, detail.created_at), runMade(detail, runs).time].filter(Boolean).join(', ')}
-                  </span>
+                  {/* The day, the clock time its row says (`runMade`, seconds too where two runs need them), then the age. */}
+                  <span className="runs-detail-when">{runWhen(detail.run, detail.created_at, runMade(detail, runs).time)}</span>
                   {detail.started_by ? (
                     <span>{`started from ${STARTER[detail.started_by] ?? capitalize(detail.started_by)}`}</span>
                   ) : null}
@@ -2483,7 +2498,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 )}
 
                 {fetchRefusal === null || fetchAnswered ? null : (
-                  <div className={besideList(fetchRefusal, 'run-note run-result-refused')}>
+                  <div className={atPress(fetchRefusal, 'run-note run-result-refused')}>
                     {fetchExpired !== null ? (
                       <SignInNotice
                         signIn={signIn}
@@ -2493,7 +2508,13 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                         detail={fetchExpired.message}
                       />
                     ) : (
-                      <TcgSaid tone="danger" code={fetchRefusal.code} message={fetchRefusal.message} stopped="the export was not fetched" />
+                      <TcgSaid
+                        tone="danger"
+                        code={fetchRefusal.code}
+                        message={fetchRefusal.message}
+                        stopped="the export was not fetched"
+                        saidAbove={unreachedAbove}
+                      />
                     )}
                   </div>
                 )}

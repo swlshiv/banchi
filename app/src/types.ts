@@ -2997,8 +2997,9 @@ export type RunFile = {
   is_import: boolean
 }
 
-/** A run that holds cards a re-check counted, with how many of its cards the count holds. A `no_export` row is one
- *  game's run to fetch from: `game_display` names the game, and `left` counts that game's cards in any run. */
+/** A run that holds cards a re-check counted, with how many of its cards the count holds. A `no_export` row is a
+ *  run to fetch from: `game_display` names its games, and `left` counts the waiting cards it stands for, some of
+ *  which may be in a run that asks for the same sets. */
 export type MovedRun = RunSummary & { left: number; game_display?: string }
 
 /** A re-check's answer. `counts` is what the command counted, null where it printed none. `left` and

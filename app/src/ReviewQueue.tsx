@@ -4220,7 +4220,7 @@ function QueueRefresh({
     if (rest <= 0) return ''
     return total === 1 ? ' It is in no run.' : ` ${rest} of them ${rest === 1 ? 'is' : 'are'} in no run.`
   }
-  const openLinks = (runs: readonly MovedRun[]) => (runs.length === 1 ? 'open the run below' : 'open each run below')
+  const openLinks = (runs: readonly MovedRun[]) => (runs.length === 1 ? 'open the run below' : `open each of the ${runs.length} runs below`)
   /* The cards with no export are said once the price file is back: fetching one is refused while it is lost. */
   const { lost } = held
   const unread = lost === undefined ? held.no_export : undefined
@@ -4360,7 +4360,7 @@ function QueueRefresh({
                 ) : undefined
               }
             >
-              Banchi holds no TCGplayer card list for {unread.total === 1 ? 'its game' : unread.runs.length > 1 ? 'their games' : 'their game'}, so it
+              Banchi holds no TCGplayer card list for {unread.total === 1 ? 'its game' : new Set(unread.runs.map((row) => row.game_display)).size > 1 ? 'their games' : 'their game'}, so it
               could not check {unread.total === 1 ? 'it' : 'them'}. To get {unread.runs.length > 1 ? 'them' : 'one'},{' '}
               {unread.runs.length === 0 ? `open Runs, open a run of ${unread.total === 1 ? 'its' : 'their'} game` : openLinks(unread.runs)}, open its
               Match step and press Fetch from TCGplayer.{unlinked(unread.total, unread.runs)}

@@ -140,7 +140,7 @@ from cli import cmd_reprice  # noqa: E402
 from cli import cmd_rescue  # noqa: E402
 from cli import resolve as run_resolve  # noqa: E402
 from cli import runs as run_files  # noqa: E402
-from pipeline import corpus, decisions, games as game_registry, join, reprice, sendguard, tcgcsv  # noqa: E402
+from pipeline import corpus, decisions, games as game_registry, join, reprice, sendguard, setnames, tcgcsv  # noqa: E402
 from pipeline import readings as readings_walk  # noqa: E402
 from pipeline import selection as selection_mod  # noqa: E402
 from pipeline import skus as sku_fill  # noqa: E402
@@ -6656,7 +6656,7 @@ def do_queue_refresh(payload: dict) -> dict:
 
     WHAT THE PASS COULD NOT DO COMES AS FIGURES TOO, off the command's `--json` line, because the screen
     says it in its own words: `lost`, the cards a lost price file holds, and `no_export`, the cards with
-    no export for their game, with one run for each such game to fetch one from.
+    no export for their game, with the runs to fetch their lists from.
     """
     argv = [str(BANCHI), "queue", "refresh", "--json"]
     write = bool(payload.get("write"))
@@ -6693,23 +6693,51 @@ def do_queue_refresh(payload: dict) -> dict:
         counts = Counter(cards[key].run for key in keys if key in cards and cards[key].run)
         return [{**_summary(files.runs_dir() / run, names), "left": counts[run]} for run in sorted(counts) if listed(run)]
 
-    def one_run_per_game(keys) -> List[dict]:
-        """The run to fetch from for each game. Re-Check reads the newest file of a game (`cli/requeue.py`
-        `catalogs_from`), so one fetch per game is all it uses. It is the run that holds most of the game's cards,
-        and `left` counts that game's cards in any run."""
-        by_game: Dict[str, Counter] = {}
-        for key in keys:
-            if key in cards and cards[key].run and listed(cards[key].run):
-                by_game.setdefault(cards[key].game or game_registry.DEFAULT_GAME, Counter())[cards[key].run] += 1
-        rows = []
-        for game, held in sorted(by_game.items()):
-            run = max(held, key=lambda name: (held[name], name))
-            shown = str(game_registry.get(game)["display"])
-            rows.append({**_summary(files.runs_dir() / run, names), "game_display": shown, "left": sum(held.values())})
-        return rows
+    def runs_to_fetch(keys) -> List[dict]:
+        """The fewest runs whose matches ask for every waiting card's set (`_asks_for`): none of them can be left
+        out. A card that no run's match would ask for keeps its own run linked, where the refusal names what to
+        set. `left` counts each card once, on its own run where that is linked and asks for its set."""
+        waiting = {key: cards[key] for key in keys if key in cards and cards[key].run and listed(cards[key].run)}
+        asks = {run: _asks_for(files.runs_dir() / run) for run in sorted({card.run for card in waiting.values()})}
+        need_of: Dict[str, tuple] = {}
+        asked_by: Dict[tuple, Set[str]] = {}
+        for key, card in waiting.items():
+            game = card.game or game_registry.DEFAULT_GAME
+            line = game_registry.get(game).get("tcgplayer_category_id") or game
+            hint = _set_key(game, card.set_hint)
+            need = (line, hint)
+            found = {
+                run for run, lists in asks.items() if line in lists and (lists[line] is None or hint in lists[line])
+            }
+            if not found:
+                # With no set named, only the card's own run can say which to add.
+                need = need if hint else (line, hint, card.run)
+                found = asked_by.get(need, set()) | {card.run}
+            need_of[key] = need
+            asked_by[need] = found
+        chosen: List[str] = []
+        unmet = Counter(need_of.values())
+        while unmet:
+            own = Counter(waiting[key].run for key, need in need_of.items() if need in unmet)
+            best = max(asks, key=lambda run: (sum(n for need, n in unmet.items() if run in asked_by[need]), own[run], run))
+            chosen.append(best)
+            unmet = Counter({need: n for need, n in unmet.items() if best not in asked_by[need]})
+        for run in list(reversed(chosen)):
+            if all(found & (set(chosen) - {run}) for found in asked_by.values()):
+                chosen.remove(run)
+        held: Dict[str, Counter] = {}
+        for key, need in need_of.items():
+            usable = [run for run in chosen if run in asked_by[need]]
+            run = waiting[key].run if waiting[key].run in usable else usable[0]
+            game = waiting[key].game or game_registry.DEFAULT_GAME
+            held.setdefault(run, Counter())[str(game_registry.get(game)["display"])] += 1
+        return [
+            {**_summary(files.runs_dir() / run, names), "game_display": " and ".join(sorted(games)), "left": sum(games.values())}
+            for run, games in sorted(held.items(), key=lambda row: (sorted(row[1]), row[0]))
+        ]
 
     if no_export:
-        answer["no_export"] = {"total": len(no_export), "runs": one_run_per_game(no_export), "stopped": said["no_file"]}
+        answer["no_export"] = {"total": len(no_export), "runs": runs_to_fetch(no_export), "stopped": said["no_file"]}
     if answer["wrote"]:
         left = before - set(after.review.entries) - set(after.parked.entries)
         answer["left"] = len(left)
@@ -10763,6 +10791,37 @@ def _scope_counts(directory: Path) -> Tuple[Dict[str, dict], Dict[str, dict]]:
         if entry.get("catalogued", True) and entry.get("tcgplayer_category_id"):
             catalogued[key] = held
     return by_game, catalogued
+
+
+def _set_key(game: str, hint: Optional[str]) -> str:
+    """A set hint as `tcg_export.match_sets` compares it, read without the set list: the game's alias applied,
+    then folded. '' for no hint."""
+    table = {setnames.fold(k): v for k, v in (game_registry.get(game).get("set_aliases") or {}).items()}
+    raw = setnames.fold(hint or "")
+    return setnames.fold(table.get(raw, raw))
+
+
+def _asks_for(directory: Path) -> Dict[int, Optional[Set[str]]]:
+    """What a match of this run asks TCGplayer for: per product line, its set keys, or None for the whole
+    category. `_scope_for_run`'s rule read off the claims alone, so nothing is requested. Empty where the match
+    would ask for nothing: it cannot count the run's cards, or one of its games must name a set first."""
+    try:
+        catalogued = _scope_counts(directory)[1]
+    except (PipelineRefusal, run_files.RunError):
+        return {}
+    asks: Dict[int, Optional[Set[str]]] = {}
+    for game, held in catalogued.items():
+        line = game_registry.get(game)["tcgplayer_category_id"]
+        by_policy = game_registry.export_scope(game) == "category"
+        if not by_policy and held["hints"] and held["hinted"] == held["cards"]:
+            sets = {_set_key(game, hint) for hint in held["hints"]}
+        elif not by_policy and game_registry.export_needs_hint(game):
+            return {}  # one refusal stops the whole match (`_match_exports`)
+        else:
+            sets = None
+        had = asks.get(line, set())
+        asks[line] = None if sets is None or had is None else had | sets
+    return asks
 
 
 def nothing_to_join(directory: Path) -> bool:
