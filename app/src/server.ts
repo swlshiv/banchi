@@ -2149,7 +2149,7 @@ export function undoRetire(at: CardAim): Promise<RetireResult> {
  *  With `room`, the card is on hand and the press makes room to correct `room.leaving` cards off the
  *  listing `room.sku`. The server takes at most `room.copies` down, and refuses once that is not enough. */
 export async function masterTakeOff(at: CardAim, room?: TakeOffOffer): Promise<MasterTakeOffAnswer> {
-  const body = { confirm: true, sku: room?.sku, leaving: room?.leaving, copies: room?.copies }
+  const body = { confirm: true, leaving: room?.leaving }
   return (await cardWrite('inventory', at, '/take-off', body)) as MasterTakeOffAnswer
 }
 

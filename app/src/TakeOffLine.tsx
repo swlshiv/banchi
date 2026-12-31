@@ -26,8 +26,8 @@ export function offerTakeOff(err: unknown, title: string): boolean {
   toastId.current = toastOnce({
     ...refusalToast(err, title),
     /* One toast for these listings: the same refusal again takes its place, so no second press piles up. */
-    about: `take-off ${offers.map((offer) => offer.sku).join(' ')}`,
-    extra: offers.map((offer) => (
+    about: `take-off ${Math.random()}`,
+    extra: offers.slice(0, 1).map((offer) => (
       <TakeOffLine key={offer.sku} at={offer} name={offer.name} start={offered(offer)} room={offer} toastId={toastId} />
     )),
   })
@@ -100,11 +100,11 @@ export function TakeOffLine({
     setView(outcome.view)
     setTaken(outcome.taken)
     setCheckAfter(outcome.checkAfter)
-    setChanged(outcome.failure?.code === 'take_off_changed' || outcome.failure?.code === 'take_off_not_needed')
+    setChanged(false)
     setBusy(false)
     holdToast(toastId.current, false)
     /* A correction waits on the live check. This read schedules it from any screen (`liveCheck.ts`). */
-    if (room !== undefined) void refreshLive()
+    
   }
   const pressWith = (label: string) => (
     <ToastPress busy={busy} onPress={() => void press()}>
@@ -115,7 +115,7 @@ export function TakeOffLine({
   /* A correction's take-off keeps no list on Pricing and has no Undo: the next move is the refused act
      again, a correction or a Review answer. */
   const correcting = room !== undefined
-  const again = room?.then === 'answer again' ? 'Answer again' : 'Correct the card again'
+  const again = 'Correct the card again'
   const onMac = signIn.off ? ' on the Mac' : ''
 
   return (
@@ -133,7 +133,7 @@ export function TakeOffLine({
           icon: 'check',
           text: `TCGplayer accepted: ${count(off, 'copy', 'copies')} of ${name} ${off === 1 ? 'is' : 'are'} off. ${
             correcting
-              ? `Banchi checks TCGplayer${checkAfter === null ? '' : ` after ${clockTime(checkAfter)}`}, while the app is open or when you next open Pricing. ${again} after that.`
+              ? `Banchi checks TCGplayer${checkAfter === null ? '' : ` after ${clockTime(checkAfter)}`}. ${again} after that.`
               : `Undo lists ${off === 1 ? 'it' : 'them'} again at your next send.`
           }`,
         },

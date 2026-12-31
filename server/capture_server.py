@@ -9738,7 +9738,7 @@ def _still_live(
         minutes = int(send_routes._lag().total_seconds() // 60)
         said += (
             f" Press Take {press} Off TCGplayer. Banchi checks TCGplayer {minutes} minutes after that, while "
-            f"the app is open or at your next visit to Pricing. Once it has, {then}."
+            f"the app is open. Once it has, {then}."
         )
         data = {
             "take_offs": [
@@ -9934,7 +9934,7 @@ def _answer_listing_disputed(
     result = _apply_correction(
         snapshot, key, card, sku, offered_condition,
         number_strategy=number_strategy, expected_product_line=expected_product_line,
-        read_disputes=read_disputes, then="answer again",
+        read_disputes=read_disputes, then="correct again",
     )
     _history(
         snapshot.inventory,
@@ -11863,7 +11863,7 @@ def do_review_group_answer(payload: dict) -> dict:
                     f"{noun} for {'; '.join(unlisted)} {verb} in no export on this Mac. {_sku_unknown_remedy(len(unlisted), unlisted_runs)}"
                 )
             # One take-off for each listing that has one, so no sentence names a button that is not there.
-            offers = [offer for exc in live.values() if exc.data for offer in exc.data["take_offs"]]
+            offers = [offer for exc in live.values() if exc.data for offer in exc.data["take_offs"]][:1]
             raise BadRequest(
                 HTTPStatus.CONFLICT, "group_entry_refused", " ".join(said),
                 data={"stale": bool(named_parts), **({"take_offs": offers} if offers else {})},

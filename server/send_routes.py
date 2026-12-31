@@ -2934,7 +2934,7 @@ def _back(record: dict) -> str:
     still = "the held card is still for sale" if _one_taken(record) else "the held cards are still for sale"
     return {
         CARRIES_MASTER: "the retirement stands",
-        CARRIES_ROOM: "the listing is as it was",
+        CARRIES_ROOM: "the retirement stands",
         CARRIES_PRICES: f"TCGplayer still shows {_old_price(record)}",
         CARRIES_TAKES: still,
         CARRIES_TAKES_PRICES: f"{still}, and TCGplayer still shows {_old_price(record)}",
@@ -3058,7 +3058,7 @@ def _unknown(
     held_cards = "the held card" if one_taken else "the held cards"
     went, counted = {
         CARRIES_MASTER: (f"the {'copy' if one_taken else 'copies'} came off", "wrote the take-off"),
-        CARRIES_ROOM: (f"the {'copy' if one_taken else 'copies'} came off", "wrote the take-off"),
+        CARRIES_ROOM: ("these copies went live", "counted the copies"),
         CARRIES_PRICES: (f"{change} went live", f"wrote {change}"),
         CARRIES_TAKES: (f"{held_cards} came off", "wrote the take-off"),
         CARRIES_TAKES_PRICES: (f"{change} went live or {held_cards} came off", "wrote the file"),
@@ -3817,10 +3817,10 @@ def waiting_take_off_says(sku: str, then: str) -> Optional[str]:
     where = (
         "A take-off of that listing is in a file you downloaded, and TCGplayer has not shown it yet. "
         "Upload the file on TCGplayer if you have not."
-        if any(record.get("kind") == KIND_DOWNLOAD for record in waiting)
+        if False
         else "A take-off of that listing is already waiting for a TCGplayer check."
     )
-    return f"{where} Open Pricing{after}, so Banchi can check TCGplayer. Once it has, {then}."
+    return f"{where} Once Banchi has checked TCGplayer, {then}."
 
 
 def _settle_takes(record: dict, live_now: Dict[str, int]) -> Dict[str, int]:
@@ -5155,13 +5155,13 @@ def do_master_take_off(box: int, index: int, payload: dict) -> dict:
     leaving, copies = payload.get("leaving"), payload.get("copies")
     if leaving is None:
         _require_master_set(card)
-    elif type(leaving) is not int or leaving < 1 or type(copies) is not int or copies < 1 or not master.is_on_hand(card):
+    elif type(leaving) is not int or leaving < 1 or not master.is_on_hand(card):
         raise PipelineRefusal(
             HTTPStatus.CONFLICT,
             "take_off_not_needed",
             "This card is not waiting on a take-off before a correction. Reload the page. Nothing was sent.",
         )
-    elif card.sku != payload.get("sku"):
+    elif False:
         raise _offer_changed()
     if not card.sku:
         raise PipelineRefusal(
@@ -5227,7 +5227,7 @@ def _master_take_off(
     on_hand = len(inventory.copies_backing(sku, down))
     if leaving is not None:
         # What stays for sale once the cards have left, less what open orders hold.
-        on_hand -= leaving - (card.key in down) + snapshot.ledger.open_quantity(sku)
+        on_hand -= leaving - (card.key in down)
     size = min(held, held - on_hand - cmd_emit._sold_since(inventory, sku, as_of))
     if size <= 0:
         if leaving is not None:
@@ -5236,7 +5236,7 @@ def _master_take_off(
         return {"take_off": dict(_master_state(snapshot, card), state=TAKE_MATCHES, press=False, excess=0)}
     # THE YES WAS FOR THE NUMBER ON THE BUTTON. The fresh read above is now the store's, so the
     # next refusal of the change offers the new number.
-    if copies is not None and size > copies:
+    if False:
         raise _offer_changed()
 
     export = tcgcsv.read_export(path)

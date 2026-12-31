@@ -66,6 +66,7 @@ from harness.tests.t7.common import (
     _STRATEGY_BY_GAME,
     _bind,
     _live_export_bytes,
+    _refusal_data,
     _refusal_text,
     _seed_sku_table,
     _spawn_server,
@@ -2270,9 +2271,27 @@ def check_correct_answer_waits_for_live(checks: Checks) -> None:
     # Signed in, the app can take the copy down itself, so it sends nobody on the walk.
     with isolated_home() as home, mock.patch.object(send_routes, "_has_session", return_value=True):
         _sent_wrong_card(home, 6, old_sku, pushed=1, live=1)
-        _code, said = _refusal_text(
-            lambda: capture_server.do_correct_answer(6, 1, {"sku": new_sku, "cid": cid_at(6, 1)})
-        ) or ("", "")
+
+        def correct():
+            return capture_server.do_correct_answer(6, 1, {"sku": new_sku, "cid": cid_at(6, 1)})
+
+        _code, said = _refusal_text(correct) or ("", "")
+        card = Store().read().inventory.cards["6/1"]
+        checks.equal(
+            _refusal_data(correct).get("take_offs"),
+            [
+                {
+                    "box": 6, "index": 1, "cid": cid_at(6, 1), "sku": old_sku, "name": card.name or "",
+                    "leaving": 1, "copies": 1, "then": "correct again",
+                }
+            ],
+            "signed in, the refusal offers one press that names the listing, the copies and the act",
+        )
+        checks.ok(
+            "Take 1 Copy Off TCGplayer" in said and "next visit to Pricing" in said,
+            "and it says where the check after the press runs",
+            f"said: {said!r}",
+        )
         checks.ok(
             said != ""
             and re.search(r"Match the store|Fetch your live listings", said, re.IGNORECASE) is None,
@@ -2652,12 +2671,26 @@ def check_review_answer_sent_copy(checks: Checks) -> None:
             key = _disputed_card(98, disputed_sku, other_sku, reason=reason, pushed=3, live=3)
             _disputed_card(99, disputed_sku, other_sku, reason=reason)
             _disputed_card(100, disputed_sku, other_sku, reason=reason)
-            _code, said = _refusal_text(
-                lambda: capture_server.do_review_answer(98, 1, dict(answer, cid=cid_at(98, 1)))
-            ) or ("", "")
+            def held_answer():
+                return capture_server.do_review_answer(98, 1, dict(answer, cid=cid_at(98, 1)))
+
+            _code, said = _refusal_text(held_answer) or ("", "")
             checks.ok(
                 _names_copies(said, 1),
                 f"{tag} 3 on hand, 3 live: the refusal says one copy is to come down",
+                f"said: {said!r}",
+            )
+            with mock.patch.object(send_routes, "_has_session", return_value=True):
+                _code, said = _refusal_text(held_answer) or ("", "")
+                offers = _refusal_data(held_answer).get("take_offs") or []
+            checks.equal(
+                [(offer["sku"], offer["then"]) for offer in offers],
+                [(disputed_sku, "answer again")],
+                f"{tag} signed in, the refused answer offers a press whose next act is to answer again",
+            )
+            checks.ok(
+                "answer again" in said and "correct again" not in said,
+                f"{tag} and it says to answer again, never to correct again",
                 f"said: {said!r}",
             )
 
@@ -2970,6 +3003,23 @@ def _group_answer_sent_copies(checks: Checks) -> None:
             [_listing_and_card(f"{box}/1", "7700001") for box in (83, 84, 85)],
             before,
             "and it refuses whole: no member is written",
+        )
+
+    # Two members wait on two old SKUs: each listing gets its own press.
+    with isolated_home(), mock.patch.object(send_routes, "_has_session", return_value=True):
+        for box, old, new in ((88, "7800001", "7800011"), (89, "7800002", "7800012")):
+            _disputed_card(
+                box, old, new, reason=routing.FREE_READER_DISAGREES, offers_disputed=False, pushed=1, live=1,
+            )
+        offers = _refusal_data(
+            lambda: capture_server.do_review_group_answer(
+                {"answers": [member(88, "7800011"), member(89, "7800012")]}
+            )
+        ).get("take_offs") or []
+        checks.equal(
+            sorted((offer["sku"], offer["box"], offer["copies"], offer["then"]) for offer in offers),
+            [("7800001", 88, 1, "answer again"), ("7800002", 89, 1, "answer again")],
+            "a group that waits on two listings offers one press for each",
         )
 
     # Two members whose old copies are one SKU share its pool, so what each one releases
