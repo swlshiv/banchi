@@ -14361,6 +14361,69 @@ test('an Undo of a sale that gets no answer says the store did not confirm it, n
   expect(await told.innerText(), 'he is told to retry an undo that may be done').not.toMatch(/try again/i)
 })
 
+/* A retired row draws no Undo, so the words of a retirement's unanswered Undo name the card menu's press. Show Card leads to
+ * the card. With the screen left before the answer, the toast has no press and says to search. */
+for (const screen of ['on screen', 'left before the answer'] as const) {
+  test(`an Undo of a retirement that gets no answer, with its screen ${screen}, names Bring this card back`, async ({ page }) => {
+    const wire = await open(page, BOXES, STORE, () => PRICING, SALE, { retire: () => masterPull(TAKE('offered')) })
+    let answer = () => {}
+    const held = new Promise<void>((settle) => { answer = settle })
+    let asked = false
+    await page.route(/\/inventory\/2\/1\/retire$/, async (route) => {
+      if ((route.request().postDataJSON() as { undo?: boolean } | null)?.undo !== true) return route.fallback()
+      asked = true
+      await held
+      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_error', message: 'The server hit a problem. Try again.' } }) })
+    })
+
+    await copyRow(page, CARD_1).getByRole('button', { name: 'Retire' }).click()
+    await page.locator('.inventory-retire-reason').first().click()
+    await expect.poll(() => wire.filter((entry) => entry.path.endsWith('/retire')).length, 'scope: the retirement is sent').toBe(1)
+    await receiptToast(page).getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(() => asked, 'scope: the Undo is out').toBe(true)
+    if (screen === 'left before the answer') {
+      await page.evaluate(() => { window.location.hash = '#/gallery' })
+      await expect(page.locator('.inventory-copies'), 'scope: the screen is gone').toHaveCount(0)
+    }
+    answer()
+
+    const told = page.locator('.bn-toast').filter({ hasText: 'did not confirm the undo' })
+    await expect(told, 'scope: the failed Undo is told').toHaveCount(1)
+    await expect(told, 'the words do not name the press that undoes a retirement').toContainText(/Bring this card back is under Actions/)
+    await expect(told, 'the words name a button that a retired row does not draw').not.toContainText(/hooked arrow/i)
+    const show = told.getByRole('button', { name: 'Show Card' })
+    if (screen === 'on screen') {
+      await expect(told).toContainText('Show the card.')
+      await expect(show, 'the toast offers no way to the card').toBeVisible()
+    } else {
+      await expect(told, 'the words point at a screen he has left').toContainText('Search for the card.')
+      await expect(show).toHaveCount(0)
+    }
+  })
+}
+
+/* The card menu's two undos. A 5xx may come after the store wrote, so neither says to try again. */
+for (const press of ['Bring this card back', 'This card is still here'] as const) {
+  test(`${press} that gets no answer says the store did not confirm the undo`, async ({ page }) => {
+    const lost = { status: 500, body: { error: { code: 'server_error', message: 'The server hit a problem. Try again.' } } }
+    const builtOn = { status: 409, body: { error: { code: 'sale_built_on', message: 'This sale can no longer be undone.' } } }
+    await open(page, BOXES, STORE, () => PRICING, (_box, _index, _undo, stillHere) =>
+      press === 'Bring this card back' || stillHere ? lost : builtOn,
+    )
+    await expandAll(page)
+    await page.locator('.browse-row', { hasText: 'Eiscue' }).click()
+    await page.getByRole('button', { name: 'Actions' }).click()
+    await page.getByRole('menuitem', { name: 'Bring this card back' }).click()
+    if (press === 'This card is still here') await page.getByRole('menuitem', { name: press }).click()
+
+    const told = page.locator('.browse-menu .bn-notice').filter({ hasText: /The server hit a problem|did not confirm the undo/ })
+    await expect(told, 'scope: the failed press is told').toHaveCount(1)
+    await expect(told, 'the notice does not say that the undo is unconfirmed').toContainText('The store did not confirm the undo')
+    await expect(told, 'the notice does not name the press to look for').toContainText(`${press} is under Actions`)
+    expect(await told.innerText(), 'he is told to retry an undo that may be done').not.toMatch(/try again/i)
+  })
+}
+
 test('an undo the server fails with a 5xx from the card\'s own menu is followed by a store re-read', async ({ page }) => {
   /* THE CARD'S OWN MENU, the undo the walk offers on a sold copy. `CardOps` reads again only after an undo that landed, so a
      5xx leaves the walk drawing a sold copy as sold. */
