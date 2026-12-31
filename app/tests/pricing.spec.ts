@@ -566,32 +566,6 @@ async function open(
     })
   })
 
-  /* THE MERGED SEND (D86), which is a DIFFERENT ROUTE and had no stub at all until the cap
-     landed. `POST /pipeline/emit` takes a list of runs rather than living under one, so the
-     pattern above cannot reach it — its `[^/]+` needs a `/pipeline/runs/` in front — and the
-     press that fires it went unexercised while two cases asserted only whether its button was
-     drawn. Registered here so the body a send composes is readable in `wire`. */
-  await page.route(/\/pipeline\/emit$/, async (route) => {
-    wire.push({
-      method: 'POST',
-      path: new URL(route.request().url()).pathname,
-      body: route.request().postDataJSON(),
-    })
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        ok: true,
-        exit_code: 0,
-        runs: [RUN],
-        run: RUN,
-        console: 'listed           2 row(s), 2 card(s)',
-        files: [{ name: 'import.csv', bytes: 2048, modified: 0, is_import: true }],
-        summary: { run: RUN, phase: 'reconcile' },
-      }),
-    })
-  })
-
   /* THE PRICE HISTORY (D278). Registered among the specific patterns for the reason the
      comment above gives — Playwright matches most-recent-first, so `[^/]+$` must not get
      there first. Every case that presses `T` reads `wire` to count how many times this was
