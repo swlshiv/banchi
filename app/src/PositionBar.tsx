@@ -6,6 +6,7 @@ import {
   nonEmptySections,
   sectionBlankSentence,
   sectionDepthOf,
+  sectionMarkOf,
   sentenceOf,
   sentencePartsOf,
   rulerTicksOf,
@@ -35,9 +36,10 @@ import './PositionBar.css'
  * state renders the identical DOM at the identical height, a departed copy included.
  *
  * Nothing here decides where a divider is: every width and percentage comes off numbers the
- * server sent. `persona` picks the density and nothing else — the Fulfiller never turns the
- * section ruler on, and every rule this file's stylesheet adds is scoped to `.position-bar-owner`
- * or to `[data-depth]`.
+ * server sent. `persona` picks the density and what the strip measures. The Fulfiller's strip is
+ * the card's SECTION, the same measure as his caption (`Position 13 of 36`), so the mark stands
+ * where the words say. He never turns the section ruler on, and every rule this file's stylesheet
+ * adds is scoped to `.position-bar-owner` or to `[data-depth]`.
  */
 
 export type PositionBarProps = {
@@ -73,7 +75,11 @@ export function PositionBar({
      the ruler. `nonEmptySections` never drops the section the card being drawn stands in, or
      left from. */
   const visibleSections = sectionDepth && sections !== undefined ? nonEmptySections(place, sections) : sections
-  const spans = spansOf(place, visibleSections)
+  /* His strip is one section, end to end: a box strip under a section count marks two different places. */
+  const inSection = persona === 'fulfiller' && !sectionDepth && place.section !== null
+  const spans = inSection
+    ? [{ start: 1, end: 1, current: true, section: place.section }]
+    : spansOf(place, visibleSections)
   const sentence = sentenceOf(place, persona)
   const parts = sentencePartsOf(place, persona)
   const depth = sectionDepth ? sectionDepthOf(place) : null
@@ -89,7 +95,8 @@ export function PositionBar({
   const boxDetail = sectionDepth ? null : parts.detail
 
   /* Drawn only when the server said where the card is. The clamp is for layout, not truth. */
-  const marker = place.fraction === null ? null : clamp(place.fraction * 100, 0, 100)
+  const marker =
+    place.fraction === null ? null : inSection ? sectionMarkOf(place) : clamp(place.fraction * 100, 0, 100)
 
   /* WHERE THE MARK WAS STANDING WHEN IT LOST ITS PLACE (D313). The sale nulls `fraction` in the
      same render that adds `data-gone`, and an absolutely positioned mark with no `left` snaps to

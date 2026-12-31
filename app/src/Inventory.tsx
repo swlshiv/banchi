@@ -790,9 +790,10 @@ function InventoryWalk({
     },
     [goToCard, onView],
   )
-  /* A By Set tile opens the walk through the address, and its card's row is brought into view as Show Card's is. */
+  /* A By Set tile opens the walk through the address. Its press is a walk press: the panel's own list brings the card's
+     row, and the page stays at the card's name and photo. */
   const showTile = useCallback((cid: string) => {
-    showRow.current = { asks: (copy) => copy.cid === cid, standing: null }
+    showRow.current = { asks: (copy) => copy.cid === cid, standing: null, walkPress: true }
     setCurrentCopy(null)
   }, [])
   /* A press on another row of the walk list asks for that card's own copy row, where Mark Sold and Move are. */

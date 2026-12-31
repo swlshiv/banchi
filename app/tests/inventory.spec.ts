@@ -4402,7 +4402,8 @@ test('the census greps to the store, and the identity line says what the box hol
   await expect(censusValue(page, 'Sold')).toHaveText('1')
   await expect(censusValue(page, 'Retired')).toHaveText('1')
   await expect(censusValue(page, 'Fill')).toHaveText('7')
-  await expect(censusValue(page, 'Next capture')).toHaveText('8')
+  /* The stored slot mark is not a card number, so no cell draws it. */
+  await expect(page.locator('.bn-set-census-cell', { hasText: 'Next capture' })).toHaveCount(0)
 
   /* THE NOTES UNDER FILL AND NEXT CAPTURE ARE CUT (UX-259, cut list #17): the figures stand on
      their labels, and the store's word "index" is not one of them (D196). */
@@ -9533,27 +9534,37 @@ for (const from of ['the list', 'By Set'] as const) {
   })
 }
 
-/* The same 820 layout: only the page can bring the row in, and a By Set tile opens the walk on a card far down it. */
-test('at 820 wide a By Set tile press brings the card’s row into view', async ({ page }) => {
-  await setViewport(page, { width: 820, height: 1180 })
-  const tile = { sku: '8937370', cid: 'cid-many-35', box: 2, name: 'Thievul', number_display: '090/132', qty: 40, image_url: null, printing: null }
-  await page.route(/\/pipeline\/sets$/, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ at: '2026-09-25T00:00:00+00:00', groups: [{ game: 'pokemon', set_name: 'ME01: Mega Evolution', cards: [tile] }], no_set: [] }),
-    }),
-  )
-  /* The tiles ask for their sold prices, and this case reads none. */
-  await page.route(/\/pipeline\/price-now\?/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ prices: {} }) }))
-  await open(page, BOXES, MANY_STORE, () => PRICING, SALE, { route: '/#/inventory?view=sets', settle: '.sets-tile' })
-  await page.locator('.sets-tile', { hasText: 'Thievul' }).click()
-  await expect(landed(page)).toHaveAttribute('aria-label', 'Box 2, Section 1, Card 35')
-  await settled(page)
-  const list = page.locator('.inventory-detail .card-locations-rows')
-  expect(await list.evaluate((el) => el.scrollHeight - el.clientHeight), 'the list scrolls by itself, so this proves nothing about the page').toBeLessThanOrEqual(1)
-  await expect(landedRow(page), 'the By Set press left the card’s row out of view').toBeInViewport({ ratio: 1 })
-})
+/* A By Set tile opens the walk on a card far down its list of copies. The press is treated as a walk press: the panel's
+   own list may scroll, the page never, so the card's name and photo stay. At 820 that list has no scroll of its own. */
+for (const [width, height] of [[1440, 600], [820, 1180]] as const) {
+  test(`a By Set tile press leaves the page at its top, with the card’s name in view (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height })
+    const tile = { sku: '8937370', cid: 'cid-many-35', box: 2, name: 'Thievul', number_display: '090/132', qty: 40, image_url: null, printing: null }
+    await page.route(/\/pipeline\/sets$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ at: '2026-09-25T00:00:00+00:00', groups: [{ game: 'pokemon', set_name: 'ME01: Mega Evolution', cards: [tile] }], no_set: [] }),
+      }),
+    )
+    /* The tiles ask for their sold prices, and this case reads none. */
+    await page.route(/\/pipeline\/price-now\?/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ prices: {} }) }))
+    await open(page, BOXES, MANY_STORE, () => PRICING, SALE, { route: '/#/inventory?view=sets', settle: '.sets-tile' })
+    await page.locator('.sets-tile', { hasText: 'Thievul' }).click()
+    await expect(landed(page)).toHaveAttribute('aria-label', 'Box 2, Section 1, Card 35')
+    await settled(page)
+    const list = page.locator('.inventory-detail .card-locations-rows')
+    if (width === 820) {
+      expect(await list.evaluate((el) => el.scrollHeight - el.clientHeight), 'scope: the list scrolls by itself, so the page is not at stake').toBeLessThanOrEqual(1)
+      const foot = await landedRow(page).evaluate((el) => el.getBoundingClientRect().bottom + window.scrollY)
+      expect(foot, 'scope: the copy row stands in the first screenful, so no page scroll is at stake').toBeGreaterThan(height)
+    } else {
+      await expect(landedRow(page), 'the list did not scroll to the card’s row').toBeInViewport({ ratio: 0.5 })
+    }
+    expect(await page.evaluate(() => window.scrollY), 'the tile press scrolled the page').toBe(0)
+    await expect(page.locator('.browse-hero-name'), 'the card’s name left the screen').toBeInViewport({ ratio: 1 })
+  })
+}
 
 test('UN-14 back — at 820 wide Show Card brings a row that the window’s foot cuts whole into view', async ({ page }) => {
   const show = await strandedAmongMany(page, { width: 820, height: 1180 })
@@ -10962,7 +10973,7 @@ test('a card at the back of the box gets one row, not a pretend between', async 
   await expect(front.locator('.nb-rest')).toHaveCount(0)
   /* Nothing toward the back: card 1 is at the far back, so this card sits behind its one
      neighbour and in front of nothing (UX-186). */
-  await expect(front).toHaveAttribute('aria-label', 'Next: Conscription (first in the box)')
+  await expect(front).toHaveAttribute('aria-label', 'First in the box. Next: Conscription')
 })
 
 test('a card at the front of the box draws FRONT last, after its one neighbour', async ({ page }) => {
@@ -11547,10 +11558,9 @@ test("the box's census and its forecast are told apart, and the fill says which 
   await expect(censusValue(page, 'Fill')).toHaveText('7')
 
   /* NEXT INDEX IS NOT A CENSUS FIGURE. `Captured`, `Sold` and `Fill` describe what is in the box;
-     `Next index` is D10's high-water mark — what the allocator hands out next — and it is named
-     apart from them rather than sitting in the row as a fourth count of cards. */
-  await expect(censusValue(page, 'Next capture')).toHaveText('8')
-  await expect(page.locator('.bn-set-census-cell', { hasText: 'Next capture' })).toHaveCount(1)
+     D10's high-water mark is what the allocator hands out next, counts the cards that left, and is
+     drawn nowhere. */
+  await expect(page.locator('.bn-set-census-cell', { hasText: 'Next capture' })).toHaveCount(0)
 
   /* A box has no seal (`D299`), so no census figure can be a frozen one. */
   expect(await page.locator('.bn-set-census').innerText()).not.toMatch(/sealed|so far/)

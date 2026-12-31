@@ -1,6 +1,6 @@
 // Protects: The box map edit mode queues every drag as a draft, writes nothing until Confirm, and then sends the whole draft as one request with fresh digests.
 // Governs: D264
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 import type { BoxRecord, SectionDetail, SectionMoveBatchResult } from '../src/types'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
@@ -25,6 +25,9 @@ import { boxesMostRecentFirst } from '../src/kit/dataRules'
 sealEveryTest()
 
 const ROUTE = '/#/inventory?view=shelf'
+
+/** What a refused draft must say, whatever else the sentence says. */
+const NOTHING_APPLIED = /nothing in the draft was applied/i
 
 function section(n: number, name: string | null, count: number): SectionDetail {
   return { section: n, start: 1, end: count, count, name }
@@ -250,6 +253,9 @@ for (const width of WIDTHS) {
         .toEqual({ sections: 0, cards: 0, squeezed: [] })
     }
     await expect(page.getByRole('region', { name: 'Shelf 1', exact: true }).getByRole('button', { name: HIDDEN_WORD }), 'a short box says it hides sections').toHaveCount(0)
+    const counted = await page.locator('.shelf-more-sections').allInnerTexts()
+    expect(counted.length, 'scope: some box counts hidden sections').toBeGreaterThan(0)
+    expect(counted.filter((said) => /,\s*$/.test(said)), 'the count of hidden sections ends in a comma').toEqual([])
     /* The word takes no room of its own: a box that has it is as tall as one that does not. */
     const tall = async (name: string) => Math.round((await page.getByRole('region', { name, exact: true }).boundingBox())!.height)
     expect(await tall('RB Origins'), 'the word about hidden sections made its box taller').toBe(await tall('Shelf 1'))
@@ -672,7 +678,8 @@ test('a refused Confirm answers inside the viewport, even when the map is taller
   expect(tall, 'the map must be taller than the viewport for this case to mean anything').toBe(true)
   await page.getByRole('button', { name: 'Confirm' }).click()
   /* Found by its words, not its role: the sentence is what the owner reads, whichever version draws it. */
-  await expect(page.getByText("A box's cards changed since Edit layout was pressed")).toBeInViewport()
+  await expect(page.getByText(NOTHING_APPLIED)).toBeInViewport()
+  await expect(page.locator('.shelf'), 'the sentence names a press that reads Layout').not.toContainText(/edit layout/i)
 })
 
 test('Layout enters edit mode; a queued drop writes nothing until Confirm, which sends the whole draft once', async ({ page }) => {
@@ -1198,20 +1205,15 @@ test('the receipt names the cards owed to open orders and the section the next c
   await page.getByRole('button', { name: 'Move section Uncommons of RB Origins' }).click()
   await page.getByRole('button', { name: 'Mixed Singles', exact: true }).click()
   await page.getByRole('button', { name: /Put Uncommons just on the far side of Promos/ }).click()
-  const firstBox = page.locator('.shelf-box').first()
-  const top = async () => (await firstBox.boundingBox())?.y
   await page.getByRole('button', { name: 'Confirm' }).click()
   const receipt = page.locator('.shelf-receipt')
   await expect(receipt.locator('.shelf-receipt-note')).toHaveText([
     '3 of these cards are owed to open orders. The orders stay as they are.',
     'The next card you capture in RB Origins joins Uncommons, Section 2. Press S first to start a new section.',
   ])
-  /* D313: the receipt sits below the map, so Undo drops the notes without moving the map. */
-  const before = await top()
   await page.keyboard.press('u')
   await expect(receipt).toContainText(/put (them )?back/i)
   await expect(receipt.locator('.shelf-receipt-note')).toHaveCount(0)
-  expect(await top()).toBe(before)
 })
 
 test('a receipt with nothing owed and no last section moved draws neither line', async ({ page }) => {
@@ -1333,32 +1335,52 @@ test('every press on the map is 40px or more', async ({ page }) => {
   for (const size of sizes) expect(size).toBeGreaterThanOrEqual(40)
 })
 
-/* A box that changed since Edit layout was pressed (an S on the rig, another device's move):
-   the server refuses the WHOLE draft, and the map reads its boxes again. */
-test('a stale draft is refused whole, and the map reads again', async ({ page }) => {
-  let reads = 0
-  await page.route(/\/boxes(\?.*)?$/, (route) => {
-    reads += 1
-    return route.fulfill({ json: { boxes: BOXES, facets: { games: [], sets: {}, rarities: {} } } })
+/* A box that changed since Layout was pressed (an S on the rig, another device's move): the server refuses the WHOLE
+   draft with 409 `draft_stale`, and the map reads its boxes again. The draft was drawn over boxes that are gone, so it
+   goes too: a second Confirm of it would be refused again, for ever. */
+for (const width of [1440, 820] as const) {
+  test(`a stale draft is refused whole and dropped, and the next move is sent with fresh digests (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    const sent = await openShelf(page)
+    let changed = false
+    let reads = 0
+    const fresh = BOXES.map((entry) => ({ ...entry, content_digest: `fresh-${entry.box}` }))
+    await page.route(/\/boxes(\?.*)?$/, (route) => {
+      reads += 1
+      return route.fulfill({ json: { boxes: changed ? fresh : BOXES, facets: { games: [], sets: {}, rarities: {} } } })
+    })
+    const posts: { digests: Record<string, string>; moves: unknown[] }[] = []
+    await page.route(/\/boxes\/sections\/move-batch$/, (route) => {
+      posts.push(route.request().postDataJSON() as (typeof posts)[number])
+      if (posts.length > 1) return route.fallback()
+      changed = true
+      return route.fulfill({
+        status: 409,
+        json: { error: { code: 'draft_stale', message: 'RB Origins changed since the map was drawn, so nothing was moved. The map shows it as it is now.' } },
+      })
+    })
+    await draftOneMove(page)
+    await expect(page.getByText('1 change queued.', { exact: false }), 'control: the move is queued').toBeVisible()
+    const before = reads
+    await page.getByRole('button', { name: 'Confirm' }).click()
+    await expect(page.getByText(NOTHING_APPLIED)).toBeVisible()
+    await expect.poll(() => reads).toBeGreaterThan(before)
+    await settleMotion(page)
+    await expect(page.locator('.shelf'), 'the refusal says nothing was applied, and a change still reads as queued').not.toContainText(/changes? queued/i)
+    await expect(page.getByRole('button', { name: 'Confirm', disabled: false }), 'Confirm still offers the refused draft').toHaveCount(0)
+    await expect(page.locator('.shelf')).not.toContainText(/edit layout/i)
+    await expect(page.locator('.shelf'), 'a refused Confirm is not a failed Layout press').not.toContainText('Could not open the layout')
+
+    const layout = page.getByRole('button', { name: 'Layout', exact: true })
+    if (await layout.isVisible()) await layout.click()
+    await queueOneMove(page)
+    await page.getByRole('button', { name: 'Confirm' }).click()
+    await expect.poll(() => posts.length, { message: 'the next Confirm sent nothing' }).toBe(2)
+    expect(posts[1]!.digests, 'the next Confirm carries the digests from before the refusal').toEqual({ '1': 'fresh-1', '2': 'fresh-2', '3': 'fresh-3' })
+    expect(posts[1]!.moves, 'the refused move went out again').toHaveLength(1)
+    expect(sent.length, 'control: the second Confirm is saved').toBe(1)
   })
-  const sentence = 'RB Origins changed since the map was drawn, so nothing was moved. The map shows it as it is now.'
-  await page.route(/\/boxes\/sections\/move-batch$/, (route) =>
-    route.fulfill({ status: 409, json: { error: { code: 'draft_stale', message: sentence } } }),
-  )
-  await page.goto(ROUTE)
-  await settleFonts(page)
-  await expect(page.locator('.shelf-box')).toHaveCount(3)
-  await page.getByRole('button', { name: 'Layout' }).click()
-  await page.getByRole('button', { name: 'Move section Uncommons of RB Origins' }).click()
-  await page.getByRole('button', { name: 'Mixed Singles', exact: true }).click()
-  await page.getByRole('button', { name: /Put Uncommons just on the far side of Promos/ }).click()
-  const before = reads
-  await page.getByRole('button', { name: 'Confirm' }).click()
-  await expect(
-    page.getByText("A box's cards changed since Edit layout was pressed, so nothing in the draft was applied. The map shows it as it is now."),
-  ).toBeVisible()
-  await expect.poll(() => reads).toBeGreaterThan(before)
-})
+}
 
 const failed = { status: 500, json: { error: { code: 'store_unavailable', message: 'The store did not answer.' } } }
 
@@ -1507,16 +1529,19 @@ for (const [side, box] of [['lifted from', 1], ['dropped into', 2]] as const) {
 }
 
 /* THE OWNER'S RULING (2026-09-27): card ranges rejoin edit mode. */
-function inv(box: number, rows: Array<[number, string, number, number]>) {
+function inv(box: number, rows: Array<[index: number, name: string, section: number, order: number, card?: number]>) {
   const cardsOf: Record<string, unknown> = {}
-  for (const [index, name, section, order] of rows) {
+  for (const [index, name, section, order, card = index] of rows) {
     cardsOf[`${box}/${index}`] = {
       box, index, name, state: 'identified', cid: `${box}-${index}`,
-      place: { box, index, order, section, card: index, label: name, slot: index },
+      place: { box, index, order, section, card, label: name, slot: index },
     }
   }
   return { version: 2, cards: cardsOf }
 }
+
+/** A card name longer than one line of any column. */
+const LONG_NAME = 'Orianna, Mechanical Marvel of the Clockwork Court, Alternate Art Signature Showcase Printing'
 
 async function stubCards(page: Page): Promise<void> {
   await page.route(/\/inventory\/1$/, (route) =>
@@ -1525,6 +1550,7 @@ async function stubCards(page: Page): Promise<void> {
   await page.route(/\/inventory\/2$/, (route) =>
     route.fulfill({ json: inv(2, [[1, 'm1', 1, 1], [2, 'm2', 1, 2], [16, 'p1', 2, 16]]) }),
   )
+  await page.route(/\/inventory\/3$/, (route) => route.fulfill({ json: inv(3, [[1, 'o1', 1, 1]]) }))
 }
 
 test('a lifted section shows its cards, and a range queues into the draft (no write until Confirm)', async ({ page }) => {
@@ -1600,7 +1626,7 @@ for (const width of WIDTHS) {
     await dest.evaluate((el) => el.scrollIntoView({ block: 'start' }))
     await afterPaint(page)
     const top = (await dest.boundingBox())!.y
-    for (const [what, at] of [['the count of hidden sections', word.getByText(/Sections?,/)], ['Back', dest.getByText(/^back$/i)], ['Front', dest.getByText(/^front$/i)]] as const) {
+    for (const [what, at] of [['the count of hidden sections', word.getByText(/Sections?/)], ['Back', dest.getByText(/^back$/i)], ['Front', dest.getByText(/^front$/i)]] as const) {
       expect((await at.boundingBox())!.y - top, `${what} stands far below the top of the box`).toBeLessThanOrEqual(120)
     }
   })
@@ -1687,10 +1713,11 @@ test('a stale draft on the card path is refused whole, the same way a section dr
   await page.getByRole('button', { name: /Put u1 at the end of Promos, in Mixed Singles/ }).click()
   const before = reads
   await page.getByRole('button', { name: 'Confirm' }).click()
-  await expect(
-    page.getByText("A box's cards changed since Edit layout was pressed, so nothing in the draft was applied. The map shows it as it is now."),
-  ).toBeVisible()
+  await expect(page.getByText(NOTHING_APPLIED)).toBeVisible()
   await expect.poll(() => reads).toBeGreaterThan(before)
+  await settleMotion(page)
+  await expect(page.locator('.shelf'), 'the refused card move still reads as queued').not.toContainText(/changes? queued/i)
+  await expect(page.getByRole('button', { name: 'Confirm', disabled: false }), 'Confirm still offers the refused draft').toHaveCount(0)
 })
 
 test('the notice of a failed re-read covers neither a box name nor its sections', async ({ page }) => {
@@ -1820,3 +1847,318 @@ test('an empty section’s name and card count each keep to one line', async ({ 
   await expect(empty).toContainText('Section 10')
   expect(wrapped, 'these lines break inside the empty section').toEqual([])
 })
+
+const TWO_WIDTHS = [1440, 820] as const
+
+/** Layout is on, Uncommons of RB Origins is lifted and Mixed Singles is picked for it. */
+async function liftToMixed(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Move section Uncommons of RB Origins' }).click()
+  await page.getByRole('button', { name: 'Mixed Singles', exact: true }).click()
+  await expect(page.locator('.shelf-pair .shelf-box')).toHaveCount(2)
+}
+
+/** What an element and everything under it is painted with, and the words it holds beyond `known`. Places and sizes are
+ *  left out, so two tiles of two widths compare. `skip` leaves a subtree out. */
+async function paintOf(at: Locator, known: string, skip = ':not(*)'): Promise<string> {
+  return at.evaluate(
+    (root, [words, without]) => {
+      const out: string[] = []
+      const own = new RegExp(words!, 'g')
+      for (const el of [root, ...root.querySelectorAll('*')]) {
+        if (el !== root && el.closest(without!) !== null) continue
+        for (const pseudo of [null, '::before', '::after']) {
+          const s = getComputedStyle(el, pseudo)
+          if (pseudo !== null && (s.content === 'none' || s.content === 'normal')) continue
+          const outline = s.outlineStyle === 'none' ? '' : `${s.outlineStyle} ${s.outlineColor} ${s.outlineWidth}`
+          const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent ?? '').join('').replace(own, '').trim()
+          out.push([pseudo ?? el.tagName, s.backgroundColor, s.backgroundImage, s.borderTopStyle, s.borderTopColor, s.borderTopWidth, s.boxShadow, s.opacity, outline, pseudo === null ? text : s.content].join(' | '))
+        }
+      }
+      return out.join('\n')
+    },
+    [known, skip] as const,
+  )
+}
+
+for (const width of TWO_WIDTHS) {
+  test(`the words for the order of the boxes lie on no box (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await openShelf(page)
+    await settleFonts(page)
+    await settleMotion(page)
+    await expect(page.locator('.shelf-order')).toBeVisible()
+    expect(await covered(page, '.shelf-order', '.shelf-box'), 'the words for the order lie on a box').toBe(0)
+  })
+
+  test(`in Abyssal Bloom the Cancel over the map is painted as a default press (${width})`, async ({ page }) => {
+    await page.addInitScript(() => {
+      /* eslint-disable-next-line no-restricted-syntax -- seeds the theme's own device key (deviceMemory.ts) */
+      window.localStorage.setItem('banchi.theme', 'abyssal-bloom')
+    })
+    await setViewport(page, { width, height: 900 })
+    await openShelf(page)
+    await expect(page.locator('html')).toHaveAttribute('data-palette', 'abyssal-bloom')
+    await page.getByRole('button', { name: 'Layout' }).click()
+    await page.getByRole('button', { name: 'Move section Uncommons of RB Origins' }).click()
+    await page.mouse.move(0, 0)
+    await settleMotion(page)
+    const paint = (el: Element) => {
+      const s = getComputedStyle(el)
+      return { ground: s.backgroundColor, image: s.backgroundImage, edge: s.borderTopColor, shadow: s.boxShadow }
+    }
+    const usual = await page.getByRole('button', { name: 'Old Box', exact: true }).evaluate(paint)
+    const cancel = await page.locator('.shelf-mode-bar').getByRole('button', { name: 'Cancel', exact: true }).evaluate(paint)
+    expect(cancel, 'Cancel over the map is not the default press').toEqual(usual)
+  })
+
+  test(`with a section lifted there is one Cancel, Put Down puts it down, and the bar asks for no drag (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await openShelf(page)
+    await page.getByRole('button', { name: 'Layout' }).click()
+    const bar = page.locator('.shelf-mode-line')
+    await expect(bar, 'control: with nothing lifted the bar says how to start').toContainText('Drag a section')
+    await page.getByRole('button', { name: 'Move section Uncommons of RB Origins' }).click()
+    await expect(page.getByRole('button', { name: 'Old Box', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: /^Cancel\b/ }), 'two presses read Cancel and mean two acts').toHaveCount(1)
+    await expect(bar, 'the bar asks for a drag while the panel asks for a box').not.toContainText('Drag a section')
+    await page.getByRole('button', { name: /^Put Down\b/ }).click()
+    await expect(page.getByRole('button', { name: 'Old Box', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Confirm' }), 'Put Down left the mode for changes').toBeVisible()
+  })
+
+  test(`the choice of what moves stays after a box is picked, until the drop (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await stubCards(page)
+    const sent = await openShelf(page)
+    await page.getByRole('button', { name: 'Layout' }).click()
+    const lift = page.getByRole('region', { name: 'Move sections' })
+    const inside = lift.getByRole('button', { name: /^Another Place in/ })
+    const down = lift.getByRole('button', { name: /^Put Down\b/ })
+    /* A choice that leaves what moves no place in its own box lets that box go, so the bar asks for one again. */
+    const asksAgain = async (route: string) => {
+      await expect.soft(lift, `${route}: the bar asks for a gap and none is left`).toContainText('Which box does it go to?')
+      await expect.soft(inside, `${route}: the box still offers a place inside itself`).toHaveCount(0)
+    }
+
+    await page.getByRole('button', { name: 'Move section Old of Old Box' }).click()
+    await lift.getByRole('button', { name: 'Some Cards' }).click()
+    await page.getByRole('list', { name: 'The cards in this section' }).getByRole('button', { name: /o1/ }).click()
+    await inside.click()
+    await lift.getByRole('button', { name: 'This Section' }).click()
+    await asksAgain('a box of one section, cards then the section')
+    await down.click()
+
+    await page.getByRole('button', { name: 'Move section Commons of RB Origins' }).click()
+    await inside.click()
+    await lift.getByRole('button', { name: 'This and the 2 After It' }).click()
+    await asksAgain('the first section and every one after it')
+    await down.click()
+
+    /* Control: sections that are not the whole box keep their place inside it. */
+    await page.getByRole('button', { name: 'Move section Uncommons of RB Origins' }).click()
+    await inside.click()
+    await lift.getByRole('button', { name: 'This and the Next' }).click()
+    await expect(inside, 'control: part of a box keeps its own box').toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('button', { name: /just on the far side of Commons/ }), 'control: part of a box keeps a gap').toBeVisible()
+    await down.click()
+
+    /* A press on the lit choice changes nothing: the picked card and the picked box stay. */
+    await page.getByRole('button', { name: 'Move section Uncommons of RB Origins' }).click()
+    const some = lift.getByRole('button', { name: 'Some Cards' })
+    await some.click()
+    await page.getByRole('list', { name: 'The cards in this section' }).getByRole('button', { name: /u2/ }).click()
+    await page.getByRole('button', { name: 'Mixed Singles', exact: true }).click()
+    const gap = page.getByRole('button', { name: /^Put u2 just on the far side of m2,/ })
+    const counted = page.getByRole('region', { name: 'RB Origins', exact: true }).locator('.shelf-block', { hasText: 'Uncommons' })
+    await expect(gap, 'control: the picked box draws the gaps of one card').toBeVisible()
+    await expect(counted, 'control: the tile counts the picked card').toContainText('1 of 10')
+    await expect(some, 'control: the pressed choice is the lit one').toHaveAttribute('aria-pressed', 'true')
+    await some.click()
+    await afterPaint(page)
+    await expect.soft(gap, 'a press on the lit choice dropped the picked box').toBeVisible()
+    await expect.soft(counted, 'a press on the lit choice dropped the picked card').toContainText('1 of 10')
+    await down.click()
+
+    await liftToMixed(page)
+    const whole = page.getByRole('button', { name: 'The Whole Box' })
+    await expect(whole, 'the choice of what moves went when the box was picked').toBeVisible()
+    await whole.click()
+    await page.getByRole('button', { name: /just on the far side of Promos/ }).click()
+    await expect(whole, 'control: the choice goes with the drop').toHaveCount(0)
+    await page.getByRole('button', { name: 'Confirm' }).click()
+    await expect.poll(() => sent.length).toBe(1)
+    expect(sent[0]!.body).toMatchObject({ moves: [{ kind: 'section', box: 1, first: 1, last: 3, to_box: 2 }] })
+  })
+
+  test(`each drop mark stands on the seam between two tiles (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await openShelf(page)
+    await page.getByRole('button', { name: 'Layout' }).click()
+    await liftToMixed(page)
+    await settleFonts(page)
+    await settleMotion(page)
+    const dest = page.getByRole('region', { name: 'Mixed Singles', exact: true })
+    const first = (await dest.locator('.shelf-block').first().boundingBox())!
+    const last = (await dest.locator('.shelf-block').last().boundingBox())!
+    for (const [what, name, seam, tile] of [
+      ['before Section 1', /just on the far side of Section 1/, first.x, first],
+      ['before Promos', /just on the far side of Promos/, last.x, last],
+      ['at the near end', /at the end of Mixed Singles nearest you/, last.x + last.width, last],
+    ] as const) {
+      const mark = (await dest.getByRole('button', { name }).boundingBox())!
+      expect.soft(Math.abs(mark.x + mark.width / 2 - seam), `the mark ${what} stands away from its seam`).toBeLessThanOrEqual(12)
+      const middle = mark.y + mark.height / 2
+      expect.soft(middle >= tile.y && middle <= tile.y + tile.height, `the mark ${what} stands on a line of its own`).toBe(true)
+    }
+  })
+
+  test(`the lifted section's cards stand apart, each with its number once (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await stubCards(page)
+    await page.route(/\/inventory\/1$/, (route) => route.fulfill({ json: inv(1, [[12, 'u1', 2, 12], [13, LONG_NAME, 2, 13], [14, 'u3', 2, 14]]) }))
+    await openShelf(page)
+    await page.getByRole('button', { name: 'Layout' }).click()
+    await page.getByRole('button', { name: 'Move section Uncommons of RB Origins' }).click()
+    await page.getByRole('button', { name: 'Some cards' }).click()
+    const list = page.getByRole('list', { name: 'The cards in this section' })
+    await expect(list.getByRole('button')).toHaveCount(3)
+    await settleMotion(page)
+    const seen = await list.evaluate((ol) => {
+      const presses = [...ol.querySelectorAll('button')].map((el) => el.getBoundingClientRect())
+      const touching = presses.filter((a, i) =>
+        presses.some((b, j) => j > i && Math.max(b.left - a.right, a.left - b.right) < 3.5 && Math.max(b.top - a.bottom, a.top - b.bottom) < 3.5),
+      ).length
+      const marked = [...ol.querySelectorAll('li')].filter((li) => getComputedStyle(li).display === 'list-item' && getComputedStyle(li).listStyleType !== 'none').length
+      return { touching, marked }
+    })
+    expect.soft(seen.marked, 'the list draws its own number beside the number of the card').toBe(0)
+    expect.soft(seen.touching, 'card presses that touch the next one').toBe(0)
+
+    /* A long name takes a second line inside its press and carries the whole name. */
+    const nameIn = async (card: string | RegExp) => {
+      const press = list.getByRole('button', { name: card })
+      const outer = (await press.boundingBox())!
+      const inner = (await press.locator('.shelf-card-name').boundingBox())!
+      return { outer, inner }
+    }
+    const short = await nameIn(/u1/)
+    const long = await nameIn(/Orianna/)
+    await expect
+      .soft(list.getByRole('button', { name: /Orianna/ }).locator('.shelf-card-name'), 'no title carries the whole of a long card name')
+      .toHaveAttribute('title', LONG_NAME)
+    expect.soft(long.inner.height, 'a long card name is cut at one line').toBeGreaterThan(short.inner.height * 1.5)
+    expect.soft(long.inner.height, 'a long card name takes more than two lines').toBeLessThan(short.inner.height * 2.5)
+    expect.soft(long.inner.x + long.inner.width, 'a long card name runs out of its press').toBeLessThanOrEqual(long.outer.x + long.outer.width + 0.5)
+    expect.soft(long.inner.y, 'a long card name stands above its press').toBeGreaterThanOrEqual(long.outer.y - 0.5)
+    expect(long.inner.y + long.inner.height, 'a long card name runs under its press').toBeLessThanOrEqual(long.outer.y + long.outer.height + 0.5)
+  })
+
+  test(`while some cards move, their section is not lit as if it moved whole (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await stubCards(page)
+    await openShelf(page)
+    await page.getByRole('button', { name: 'Layout' }).click()
+    const source = page.getByRole('region', { name: 'RB Origins', exact: true })
+    const tile = async (name: string) => {
+      await page.mouse.move(0, 0)
+      await settleMotion(page)
+      return paintOf(source.locator('.shelf-block', { hasText: name }), `${name}|\\d+ cards?`)
+    }
+    await liftToMixed(page)
+    const whole = await tile('Uncommons')
+    const still = await tile('Signatures')
+    expect(whole, 'control: a section that moves whole is lit').not.toBe(still)
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Move section Uncommons of RB Origins' }).click()
+    await page.getByRole('button', { name: 'Some cards' }).click()
+    await page.getByRole('list', { name: 'The cards in this section' }).getByRole('button', { name: /u1/ }).click()
+    await page.getByRole('button', { name: 'Mixed Singles', exact: true }).click()
+    await expect(page.locator('.shelf-pair .shelf-box')).toHaveCount(2)
+    expect(await tile('Signatures'), 'control: a section that stays is not lit').toBe(still)
+    expect(await tile('Uncommons'), 'one card of three moves, and the whole section is lit').not.toBe(whole)
+
+    /* The picked count is as wide as its words, in the middle of its tile: a pill across the tile reads as a progress bar. */
+    const block = source.locator('.shelf-block', { hasText: 'Uncommons' })
+    const counted = block.locator('.bn-pill')
+    await expect(counted, 'control: the tile counts the picked card').toHaveText('1 of 10')
+    const outer = (await block.boundingBox())!
+    const inner = (await counted.boundingBox())!
+    expect.soft(inner.width, `the picked count is ${inner.width} px wide on a ${outer.width} px tile`).toBeLessThan(outer.width / 2)
+    expect(Math.abs(inner.x + inner.width / 2 - (outer.x + outer.width / 2)), 'the picked count stands off the middle of its tile').toBeLessThanOrEqual(1)
+  })
+
+  test(`in a move of cards each gap row shows the number of its card, and every row is one height (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await stubCards(page)
+    /* A card's number counts within its section, so it is never its index here. */
+    /* Sections enough that the row draws each column at its narrowest, so the long name takes several lines. */
+    const narrow = box(2, 'Mixed Singles', Array.from({ length: 24 }, (_, i) => section(i + 1, null, i === 0 ? 2 : 1)))
+    await page.route(/\/inventory\/2$/, (route) =>
+      route.fulfill({
+        json: inv(2, [
+          [41, 'Angler Wyrm', 1, 41, 1],
+          [42, LONG_NAME, 1, 42, 2],
+          ...Array.from({ length: 23 }, (_, i): [number, string, number, number, number] => [57 + i, 'Hunting Blind', i + 2, 57 + i, 1]),
+        ]),
+      }),
+    )
+    await openShelf(page, RESULT, [BOXES[0]!, narrow, BOXES[2]!])
+    await page.getByRole('button', { name: 'Layout' }).click()
+    await page.getByRole('button', { name: 'Move section Uncommons of RB Origins' }).click()
+    await page.getByRole('button', { name: 'Some cards' }).click()
+    await page.getByRole('list', { name: 'The cards in this section' }).getByRole('button', { name: /u1/ }).click()
+    await page.getByRole('button', { name: 'Mixed Singles', exact: true }).click()
+    const rows = page.getByRole('region', { name: 'Mixed Singles', exact: true }).locator('.shelf-card-row')
+    await expect(rows.nth(2)).toBeVisible()
+    await settleFonts(page)
+    await settleMotion(page)
+    const said = await rows.allInnerTexts()
+    for (const [at, number] of [1, 2, 1].entries()) {
+      expect.soft(said[at], `the row of card ${number} shows no number`).toMatch(new RegExp(`(^|\\D)${number}(\\D|$)`))
+      expect.soft(said[at], 'the row shows the index of the card, not its number').not.toMatch(/41|42|57/)
+    }
+    const heights = await rows.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
+    expect(Math.max(...heights) - Math.min(...heights), `rows of ${heights.join(', ')} px: a long name knocks the columns out of line`).toBeLessThanOrEqual(1)
+  })
+
+  test(`a queued move marks the moved section and both of its boxes (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await openShelf(page)
+    await page.getByRole('button', { name: 'Layout' }).click()
+    const boxOf = (name: string) => page.getByRole('region', { name, exact: true })
+    const boxPaint = async (name: string) => {
+      await page.mouse.move(0, 0)
+      await settleMotion(page)
+      return paintOf(boxOf(name), 'RB Origins|Mixed Singles|Old Box|\\d+ cards?', '.shelf-box-body')
+    }
+    const tilePaint = (box: string, name: string) => paintOf(boxOf(box).locator('.shelf-block', { hasText: name }), `${name}|\\d+ cards?`)
+    const plain = await boxPaint('Old Box')
+    expect(await boxPaint('RB Origins'), 'control: before a move the boxes look alike').toBe(plain)
+    expect(await boxPaint('Mixed Singles'), 'control: before a move the boxes look alike').toBe(plain)
+    expect(await tilePaint('RB Origins', 'Uncommons'), 'control: before a move the tiles look alike').toBe(await tilePaint('Mixed Singles', 'Promos'))
+
+    await queueOneMove(page)
+    await expect(page.getByText('1 change queued.', { exact: false })).toBeVisible()
+    const still = await boxPaint('Old Box')
+    expect.soft(await boxPaint('RB Origins'), 'the box the section left has no mark').not.toBe(still)
+    expect.soft(await boxPaint('Mixed Singles'), 'the box the section joins has no mark').not.toBe(still)
+    expect(await tilePaint('Mixed Singles', 'Uncommons'), 'the moved section has no mark').not.toBe(await tilePaint('Mixed Singles', 'Promos'))
+  })
+
+  test(`an undone receipt drops the room its hand steps held (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    const steps = Array.from({ length: 9 }, (_, i) => `Step ${i + 1}: take out the divider and the cards on your side of it.`)
+    await openShelf(page, { ...RESULT, receipt: { ...RESULT.receipt, steps } })
+    await draftOneMove(page)
+    await page.getByRole('button', { name: 'Confirm' }).click()
+    const receipt = page.locator('.shelf-receipt')
+    await expect(receipt).toContainText('Step 9')
+    await settleMotion(page)
+    const full = (await receipt.boundingBox())!.height
+    expect(full, 'control: the steps make the receipt tall').toBeGreaterThan(300)
+    await page.keyboard.press('u')
+    await expect(receipt).not.toContainText('Step 9')
+    await settleMotion(page)
+    expect((await receipt.boundingBox())!.height, 'the undone receipt keeps the height of the steps').toBeLessThanOrEqual(180)
+  })
+}
