@@ -43,7 +43,7 @@ _FIELD = re.compile(r'([\w-]+)=("(?:[^"\\]|\\.)*"|\S+)')
 #: to end as an exception's does.
 _ERROR = re.compile(
     r'Traceback \(most recent|^Exception in thread|\bunhandled \w+|^[\w.]*(?:Error|Exception): |'
-    r'^(?:[^:"]|:(?! ))+: _?[A-Z]\w*:(?: |$)|^[^"]*: _?[A-Z]\w*(?:Error|Exception): |HTTP/1\.\d" 5\d\d '
+    r'^[^:"]+: _?[A-Z]\w*:(?: |$)|^[^"]*: _?[A-Z]\w*: |HTTP/1\.\d" 5\d\d '
 )
 #: The words the jobs, the supervisor and the server use for a thing that did not happen. Not read in a
 #: request line, which its status judges: its path and query hold the person's own words. A job that
@@ -56,7 +56,7 @@ _FAILED = re.compile(
 )
 #: What stands before a failure phrase that a count of 0 is in front of, so nothing failed: `0 could not be
 #: read`, `0 group(s) failed`. A count opens the line or a clause, so the 0 of `step 0 failed` is not one.
-_NO_COUNT = re.compile(r"(?:^|[,:;(]| {2}|\band ) *0 (?:(?:[\w-]+ )?[\w-]+(?:\(\w+\)|s) )?$")
+_NO_COUNT = re.compile(r"(?:^|[,:;(]| {2}|\band ) *\d+ (?:(?:[\w-]+ )?[\w-]+(?:\(\w+\)|s) )?$")
 _NAMED_TIME = re.compile(r"(\d{8}-\d{6})")
 
 
