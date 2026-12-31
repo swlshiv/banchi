@@ -1,6 +1,6 @@
 {
   "build": {
-    "builtAt": "2026-12-31T04:47:22+00:00",
+    "builtAt": "2026-12-31T06:35:55+00:00",
     "landed": {},
     "live": {
       "read": "unknown (no --live file: the publisher writes it from the project threads and GitHub)",
@@ -11,12 +11,12 @@
       {
         "home": "roadmap, roadmap/data",
         "name": "Steps",
-        "read": "d68e09d0f"
+        "read": "1e3966d25"
       },
       {
         "home": "origin/main",
         "name": "Merges",
-        "read": "cf7bc84d9"
+        "read": "08827b9a0"
       },
       {
         "home": null,
@@ -67,12 +67,12 @@
       "steps": null,
       "why": "unknown (no --live file: the publisher writes it from the project threads and GitHub)"
     },
-    "stepsTree": "4b6bf43aebc8417b68c94dbf1dcc4509a1bed5cb"
+    "stepsTree": "d51b6c2277ac2aeb45ba4bd7a6b37a0dac96516b"
   },
   "meta": {
     "page-built": {
-      "at": "2026-12-30T22:35:39-06:00",
-      "blob": "37c3fdc44fc8d7893c8bc26854a3e2d0c0408a3d"
+      "at": "2026-12-31T00:26:33-06:00",
+      "blob": "4600b470b9401a433098cf2fbb44cedd17c8e113"
     }
   },
   "steps": {
@@ -1676,6 +1676,16 @@
       "updatedAt": "2026-12-02T19:50:40-06:00",
       "why": "Source: open PR #944 (branch fix/dry-run-decode), https://github.com/shivinate7/banchi/pull/944."
     },
+    "full-run-once": {
+      "ask": null,
+      "note": "At work in checks.yml. The shared guard is asked of claude-settings.",
+      "order": 38,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "A full CI run is not started again on proven work",
+      "updatedAt": "2026-12-30T23:31:31-06:00",
+      "why": "Owner, 23:30 CST, 2026-12-30: mechanize this correction in the repo. The landing script started the full suite again right before the merge queue ran it."
+    },
     "glossary-full-rename": {
       "ask": null,
       "note": "Blocked on page item 314 (the words for run and box) and page item 315 (five screen words). Every other word of the draft list is settled: briefs/old-page-questions-reviewed.md, \"Work that the settled words leave\". Owner, 15:27 CST, 2026-12-27, page item 314: batch beats run, if it is plausible; answered that it is, and that box stays. Page item 315: export stays, Trimmed is approved, and he asks whether At Market and Taken Out are needed and whether Unexplained should say Unknown; answered on the card (Match Market stays, both screens say Removed, Not Confirmed). Owner, 16:02 CST, 2026-12-27, page item 314, option a: run becomes batch on every screen, and box stays. Page item 315, options a, c, d and e: At Market in place of Match Market, Trimmed, Removed on both screens for a card taken out by hand, and Not Confirmed in place of Unexplained. Product List was not picked: the word stays export. Every word is settled, so the rename can be built.",
@@ -1855,6 +1865,16 @@
       "title": "No privacy work that the owner did not ask for",
       "updatedAt": "2026-12-30T18:13:16-06:00",
       "why": "Owner, 17:43 CST, 2026-12-30: a session of its own takes out privacy concerns he never asked for, in banchi and claude-settings."
+    },
+    "notes-and-debts-emptied": {
+      "ask": null,
+      "note": "All 189 entries are read against main first, and a second reader tries to break each verdict. A stale one is deleted with its proof, a real one is mended in a lane, and one that stays says why.",
+      "order": 37,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "The notes and debts lists are emptied",
+      "updatedAt": "2026-12-30T23:08:26-06:00",
+      "why": "Owner, 23:06 CST, 2026-12-30: empty the notes and debt lists when the time is right, after checking that each entry is not just stale."
     },
     "o3-claude-md-rules": {
       "ask": null,
