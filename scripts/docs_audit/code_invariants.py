@@ -547,6 +547,17 @@ def check_loop_expensive(report: Report) -> None:
     )
 
 
+#: What reading a file's syntax tree can raise. `ValueError` covers bytes that are not UTF-8,
+#: and a null byte on an older Python.
+_UNREAD_ERRORS = (SyntaxError, ValueError, OSError)
+
+
+def _unread(path: Path, exc: Exception, what: str) -> Finding:
+    line = getattr(exc, "lineno", None)
+    where = f"{rel(path)}:{line}" if line else rel(path)
+    return Finding(where, f"does not parse, so its {what} are unread")
+
+
 def _pipeline_imports(path: Path) -> List[Tuple[int, str]]:
     """`(line, spelling)` for every `import pipeline...` / `from pipeline...` in one file.
 
@@ -557,10 +568,7 @@ def _pipeline_imports(path: Path) -> List[Tuple[int, str]]:
     A relative import (`from . import x`, `node.level > 0`) is never `pipeline` and is
     skipped without inspecting `node.module`, which is `None` for a bare `from . import x`.
     """
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    except (SyntaxError, UnicodeDecodeError, OSError):
-        return []
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     found: List[Tuple[int, str]] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -614,8 +622,14 @@ def check_import_layering(report: Report) -> None:
     """
     store_files = _walk(ROOT / "store", (".py",))
     findings: List[Finding] = []
+    unread: List[Finding] = []
     for path in store_files:
-        for lineno, spelling in _pipeline_imports(path):
+        try:
+            imports = _pipeline_imports(path)
+        except _UNREAD_ERRORS as exc:
+            unread.append(_unread(path, exc, "imports"))
+            continue
+        for lineno, spelling in imports:
             findings.append(Finding(
                 f"{rel(path)}:{lineno}",
                 f"`{spelling}` — store/ may not import pipeline/ (D63: the arrow runs the "
@@ -627,9 +641,9 @@ def check_import_layering(report: Report) -> None:
     report.add(
         "import layering",
         MECHANICAL,
-        findings,
-        f"{len(store_files)} store/ files scanned, 0 import pipeline/" if not findings
-        else f"{len(store_files)} store/ files scanned, {len(findings)} import pipeline/",
+        findings + unread,
+        f"{len(store_files)} store/ files scanned, {len(findings)} import pipeline/"
+        + (f", {len(unread)} unread" if unread else ""),
         scanned=len(store_files),
     )
 
@@ -992,10 +1006,7 @@ def _identity_field_assignments(
     scanned at all (outside the six roots) — so this is a live gap, stated rather than
     quietly closed by a cleverer reader that would cost this row its whole simplicity.
     """
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    except (SyntaxError, UnicodeDecodeError, OSError):
-        return []
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     found: List[Tuple[int, Optional[str], Optional[str], str]] = []
 
     def visit(node: ast.AST, cls: Optional[str], func: Optional[str]) -> None:
@@ -1084,7 +1095,12 @@ def check_identity_writers(report: Report) -> None:
     scanned = 0
     allowed_seen: Set[Tuple[str, str, str]] = set()
     for file in scanned_files:
-        for lineno, cls, func, field in _identity_field_assignments(file, fields):
+        try:
+            assignments = _identity_field_assignments(file, fields)
+        except _UNREAD_ERRORS as exc:
+            findings.append(_unread(file, exc, "writes"))
+            continue
+        for lineno, cls, func, field in assignments:
             scanned += 1
             if file == path and cls == "Inventory" and func in writers:
                 continue

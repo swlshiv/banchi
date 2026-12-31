@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 from .core import ADVISORY, MECHANICAL, Report, module_globals
-from .code_invariants import _pipeline_imports, check_import_layering, check_loop_expensive, check_unscoped_walk, loop_expensive_sites
+from .code_invariants import _pipeline_imports, check_identity_writers, check_import_layering, check_loop_expensive, check_unscoped_walk, loop_expensive_sites
 from .dispatch import check_dispatch
 from .strings import (
     APP_TS_COMPILER,
@@ -283,6 +283,7 @@ def run(ok) -> None:
         str(by_label["import layering"]),
     )
 
+    _unread_files(ok)
     _calendar_day(ok)
     _one_log_list(ok)
 
@@ -659,3 +660,50 @@ def _one_log_list(ok) -> None:
         row.check(report)
         real += [finding for each in report.checks for finding in each.findings]
     ok(bool(flagged) and not real, "one log list: the real tree writes no log outside the list", str(real))
+
+
+#: A file Python cannot parse, one per cause: bad grammar, and bytes that are no UTF-8.
+_UNREAD = {
+    "a syntax error": ("syntax.py", b"def f(:\n"),
+    "bytes that are not UTF-8": ("bytes.py", b"\xff\xfe x = 1\n"),
+}
+
+
+def _unread_files(ok) -> None:
+    """A row that reads Python by its syntax tree names a file it cannot parse, never skips it."""
+    print("\nunread files: a file that does not parse is a finding, on each row that reads a tree")
+    master = (b'IDENTITY_FIELDS = ("sku",)\nIDENTITY_WRITERS = ("bind_sku",)\n\n\n'
+              b"class Inventory:\n    def bind_sku(self, card):\n        card.sku = 1\n")
+    # (row, its check, the folder it reads, the other files its tree needs)
+    rows = (
+        ("import layering", check_import_layering, "store", {}),
+        ("identity writers", check_identity_writers, "server", {"store/master.py": master}),
+    )
+
+    def judged(label, check, files):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            for name, body in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_bytes(body)
+            saved = module_globals()["ROOT"]
+            try:
+                module_globals()["ROOT"] = root
+                report = Report()
+                check(report)
+            finally:
+                module_globals()["ROOT"] = saved
+        return {row.check: row.findings for row in report.checks}[label]
+
+    for label, check, folder, others in rows:
+        clean = {**others, f"{folder}/clean.py": b"X = 1\n"}
+        found = judged(label, check, clean)
+        ok(not found, f"{label}: a tree where every file parses has no finding", str(found))
+        for cause, (name, body) in _UNREAD.items():
+            where = f"{folder}/{name}"
+            found = judged(label, check, {**clean, where: body})
+            ok(any(finding.where.split(":")[0] == where and "parse" in finding.message for finding in found),
+               f"{label}: a file with {cause} is a finding that names it and says it does not parse",
+               str(found))
+            ok(all(finding.where.split(":")[0] == where for finding in found),
+               f"{label}: beside a file with {cause}, the files that parse get no finding", str(found))
