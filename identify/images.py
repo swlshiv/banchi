@@ -26,6 +26,7 @@ import collections
 import hashlib
 import io
 import math
+import os
 import threading
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -441,7 +442,32 @@ def card_box_for(path, aspect: Optional[float] = geometry.CARD_ASPECT):
     a model box. A model box under `SHORT_BOX_ASPECT` is widened across its short side to hold
     `detect_card`'s too. None when no card is found, or the model box is refused and `detect_card`
     finds nothing. `geometry.GeometryError` propagates."""
-    return _guarded_box(path, aspect)[0]
+    box = _guarded_box(path, aspect)[0]
+    if len(_FOUND) >= FOUND_MAX:
+        _FOUND.clear()
+    _FOUND[(str(path), aspect)] = (_file_stamp(path), box)
+    return box
+
+
+# The boxes this process has found, so a second reader of one photograph does not run the model again.
+_FOUND: dict = {}
+FOUND_MAX = 4096
+
+
+def _file_stamp(path) -> Optional[tuple]:
+    try:
+        seen = os.stat(path)
+    except OSError:
+        return None
+    return (seen.st_mtime_ns, seen.st_size)
+
+
+def card_box_found(path, aspect: Optional[float] = geometry.CARD_ASPECT):
+    """`card_box_for`'s box, reused where this process already found it for this file as it stands."""
+    held = _FOUND.get((str(path), aspect))
+    if held is not None and held[0] == _file_stamp(path):
+        return held[1]
+    return card_box_for(path, aspect)
 
 
 def prepare_located(path, max_edge: int = MAX_EDGE, crop: bool = True, find: Optional[bool] = None):

@@ -164,6 +164,8 @@ def live_rows(listings: list, policy: dict, today: str) -> list:
             "last_sold_at": sold[row["sku"]],
             "name": card[row["sku"]].get("name"),
             "set_name": card[row["sku"]].get("set_name"),
+            "number": card[row["sku"]].get("number"),
+            "condition": card[row["sku"]].get("condition"),
             "market": _money(card[row["sku"]].get("market")),
             "low": _money(card[row["sku"]].get("low")),
             "image_url": card[row["sku"]].get("image_url"),

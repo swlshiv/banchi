@@ -81,7 +81,7 @@ and the Pirate Ship file covers parcels (`docs/specs/order-pipeline.md`).
 - **Cost:** TCGplayer: no charge for the slip, stamp as before (S11). TCGTracking: unmeasured for this store (the API shows no
   fee, per D326).
 - **Data leaving the store:** TCGTracking holds the buyer address by design (D326 item on what
-  Banchi keeps). The public demo scrub drops it (D295). The Bridge exposes the portal session to an
+  Banchi keeps). The public demo scrub drops it. The Bridge exposes the portal session to an
   extension (S8; permissions unread).
 - **Staleness:** TCGplayer's rules moved within weeks (the address-check change is reported by a
   competitor, S9). Re-read before a build.

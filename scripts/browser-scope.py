@@ -1342,6 +1342,11 @@ def edited_specs(base: str, head: str) -> Optional[List[str]]:
     return sorted(entry for entry in out.split("\0") if entry)
 
 
+# A spec that needs the built demo (`dist-demo/`). The draft job builds none, so every case skips
+# and the job fails with nothing run. `demo.yml` builds the demo and runs it.
+NEEDS_BUILT_DEMO = (f"{APP_TESTS}/demo-coverage.spec.ts",)
+
+
 def draft_shards(specs: Sequence[str], times: Dict[str, float]) -> List[Dict[str, str]]:
     """One `{"specs", "shard"}` per runner of `lane-touched-tests.yml`, as `try.yml` takes them:
     `tests/...` paths, and `I/N` for one part of a file that runs alone, else "". The threshold is
@@ -1610,6 +1615,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(f"cannot diff {args.base} to {args.head}, so the edited specs are unknown",
                   file=sys.stderr)
             return 1
+        picked = [spec for spec in picked if spec not in NEEDS_BUILT_DEMO]
         line = "shards=" + json.dumps(draft_shards(picked, load_spec_times()))
         print(line)
         output = os.environ.get("GITHUB_OUTPUT")

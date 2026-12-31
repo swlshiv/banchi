@@ -4234,7 +4234,7 @@ def _unbind_join_match(
     if not card.sku:
         _mark_again(snapshot, card, claimed)
         return False
-    if card.bound_by != "join":
+    if card.bound_by not in master.JOIN_BOUND_BY:
         return False
     row = snapshot.skus.entries.get(card.sku)
     emptied = any(changed[field]["from"] and not changed[field]["to"] for field in claimed - {"game"})
@@ -5487,6 +5487,7 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
 
         photo_deleted = _unlink(photo)
         sidecar_deleted = _unlink(sidecar)
+        moved = inventory.release_slot(box, card.order_key)
         released = inventory.next_index(box)
         # D58, THE R1D FIX: the app's own on-hand count of this box drifts from the moment
         # of the LAST `GET /boxes` and never updates on a capture or an undo, so the screen
@@ -5545,6 +5546,8 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
         # than decrementing a number it holds itself, which would drift the moment another
         # device (D13) touched the same box.
         "on_hand": on_hand,
+        # Present only where this delete moved a divider, so a screen that holds its key can follow it.
+        **({"dividers_moved": moved} if moved else {}),
     }
 
 
@@ -5876,6 +5879,8 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
             if cached is not None:
                 snapshot.cache.entries[new_key] = cached
 
+        moved = inventory.release_slot(box, card.order_key)
+
         # ----------------------------------------------------------------- the history
         _history(
             inventory,
@@ -5939,6 +5944,7 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
         "next_index": released,
         # D58's counted number, after this remove.
         "on_hand": on_hand,
+        **({"dividers_moved": moved} if moved else {}),
     }
 
 
@@ -12807,6 +12813,7 @@ def do_reshoot(box: int, index: int, payload: dict) -> dict:
         # (`cmd_join.standing_audit`), so it goes with the bytes. So does a claim's question, and the
         # claim's mark on any other one. An answered question stays.
         if capture_id != previous_capture_id:
+            card.read_print = None  # the print of the old photograph says nothing about the new one
             for queue in (snapshot.review, snapshot.parked):
                 warned = queue.entries.get(key)
                 if warned is None or warned.cleared_by_human:
@@ -14930,7 +14937,9 @@ def do_close_section(box: int, div: Optional[str], leaving: bool = False) -> dic
     """`DELETE /boxes/<box>/sections?div=<divider_key>`: take out the divider S made (UN-15).
 
     The capture screen's `U` after `S`. `div` is the key `POST /boxes/<box>/sections`
-    answered with, the last entry of its `sections`. `Inventory.close_section` removes that
+    answered with, the last entry of its `sections`. A delete of the box's newest card may have
+    moved that divider since, and the old key still names it (`store/master.py`
+    `made_before_deletes`). `Inventory.close_section` removes that
     one divider and moves no other. It refuses as 409 `divider_built_on` when `div` is not the
     last divider any more (a dividers-editor save came between) or a card on hand stands
     behind it. A missing or non-numeric `div` is a 400 `div_required`, and an unknown box a
@@ -14959,8 +14968,8 @@ def do_close_section(box: int, div: Optional[str], leaving: bool = False) -> dic
             if leaving:
                 made = Store().newest_event(lambda event: master.happened_in(event, box))
             else:
-                made = next(
-                    (e for e in Store().named_events(RESECTIONED) if e.get("box") == box), None
+                made, key = master.made_before_deletes(
+                    (e for e in Store().named_events(RESECTIONED) if e.get("box") == box), key
                 )
         except (files.StoreError, OSError, ValueError, sqlite3.Error):
             raise BadRequest(
