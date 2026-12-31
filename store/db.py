@@ -1765,7 +1765,7 @@ def set_live_checked_at(conn: sqlite3.Connection, value: str, skus: Iterable[str
     conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (LIVE_CHECKED_AT, value))
     conn.executemany(
         "INSERT INTO meta (key, value) VALUES (?, ?) "
-        "ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE excluded.value > meta.value",
+        "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
         [(f"{LIVE_CHECKED_AT}:{sku}", value) for sku in skus],
     )
     conn.execute("COMMIT")

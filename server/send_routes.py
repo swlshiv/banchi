@@ -3877,12 +3877,12 @@ def may_be_live(sku: str, listing, claims, ledger) -> Tuple[int, List[dict]]:
     unchecked, records = unchecked_sent(sku, listing, claims)
     # A READING THAT LEAVES THE FIGURE AS IT WAS moves no `live_as_of`, so the later time counts.
     since = max(
-        filter(None, map(store_clock.parse, (listing.live_as_of, pipeline_routes._live_read_at(sku)))),
+        filter(None, map(store_clock.parse, (listing.live_as_of,))),
         default=None,
     )
     if since is None:
         # NEVER READ: only an order placed after the oldest of those sends can have bought a copy of one.
-        since = min(filter(None, (store_clock.parse(record.get("at")) for record in records)), default=None)
+        pass
     taken = ledger.taken_after(sku, since) if since is not None else 0
     return max(0, int(listing.live) + unchecked - taken), records
 
