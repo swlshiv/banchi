@@ -1,6 +1,7 @@
 // Protects: The motion state machine gives the exact answer on hand-built frame sequences.
 // Governs: D81, D84, D131
 import { expect, test } from '@playwright/test'
+import { readdirSync, readFileSync } from 'node:fs'
 
 import { DEFAULT_PARAMS, MotionMachine } from '../src/motion'
 import type { MotionEvent } from '../src/motion'
@@ -503,6 +504,19 @@ test('an exposure step on the bare stand is refused as uniform and becomes the b
   expect(machine.diag.uniform).toBe(1)
   expect(machine.diag.fires).toBe(0)
   expect(machine.diag.dBase).toBeLessThan(1)
+
+  /* A BIGGER STEP MOVES `d` PAST A LANDING'S AND IS STILL NO LANDING: 1.4x of the plate is 60 in one frame
+     against a bar of 22. A card is a landing on its first frame, with the light steady or stepping with it. */
+  const card = (gain: number) => still(PLATE, 1).map((v, i) => (i % 3 === 0 ? 40 : 170 + v - PLATE) * gain)
+  const lands = (frame: Float32Array): { past: boolean; landings: number } => {
+    const rig = new MotionMachine()
+    run(rig, Array<number>(ARM_FRAMES).fill(PLATE))
+    rig.step(ARM_FRAMES * F, frame)
+    return { past: rig.diag.d > rig.diag.presenceFloor * DEFAULT_PARAMS.landK, landings: rig.diag.landings }
+  }
+  expect(lands(still(PLATE * 1.4, 1)), 'an exposure step on the still plate is a landing').toEqual({ past: true, landings: 0 })
+  expect(lands(card(1)), 'a card is no landing on its first frame').toEqual({ past: true, landings: 1 })
+  expect(lands(card(1.4)), 'a card that arrives as the light steps is no landing on its first frame').toEqual({ past: true, landings: 1 })
 })
 
 test('a card is not a scaled plate — it fires with the step present, and a hand is still refused after it', () => {
@@ -676,4 +690,113 @@ test('a step that clips more than three quarters of the plate is DECLINED, and t
   feed(Array.from({ length: 6 }, (_, i) => plate(i + 10).map((v) => Math.min(255, v * STEP))))
   expect(events).toEqual(['suppressed:no-card', 'fire'])
   expect(machine.diag.uniform).toBe(0)
+})
+
+/* ---- A SHAKE IS NOT A CARD: the machine over every kept rig trace ----
+ * A push that moves no card shakes the card on the stand. The two traces with a dispenser log hold three that the
+ * machine photographed again. Each trace is replayed from what it records: every frame's time and `d`, and the
+ * watch region's pixels at each verdict. A frame between two verdicts is one of those two pictures plus a
+ * checkerboard that gives the recorded `d`: the earlier picture up to the last moving frame, the later from there. */
+const TRACE_DIR = new URL('../../harness/traces/', import.meta.url)
+/** The three shakes, by trace and verdict time (ms): the only verdicts of the twelve traces that are no card. */
+const SHAKES: Record<string, number[]> = {
+  'motion-trace-2026-12-28T00-22-31-998Z.json': [58257.6],
+  'motion-trace-2026-12-28T00-29-29-014Z.json': [76806.9, 80440.4],
+}
+const MOVING_D = 4
+
+type Recorded = { t: number; event: string; frame: string }
+type Trace = { frames: number[][]; events: Recorded[]; keyframes: Array<{ frame: string }> }
+type Row = readonly [t: number, d: number]
+
+const load = (name: string): Trace => JSON.parse(readFileSync(new URL(name, TRACE_DIR), 'utf8')) as Trace
+const pixels = (frame: string) => Float32Array.from(Buffer.from(frame, 'base64'))
+const rowsOf = (trace: Trace): Row[] => trace.frames.map((r) => [r[0] as number, r[1] as number])
+
+function replay(rows: Row[], verdicts: Array<{ t: number; frame: string }>, start: string): Array<{ t: number; event: string }> {
+  const machine = new MotionMachine()
+  const out: Array<{ t: number; event: string }> = []
+  let picture = pixels(start)
+  let offset = 0
+  let from = 0
+  const feed = (t: number, of: Float32Array) => {
+    const cells = new Float32Array(of.length)
+    for (let i = 0; i < of.length; i += 1) cells[i] = (of[i] as number) + (i % 2 === 0 ? -offset : offset)
+    const event = machine.step(t, cells)
+    if (event !== null) out.push({ t, event })
+  }
+  for (const verdict of [...verdicts, null]) {
+    const end = verdict === null ? rows.length - 1 : rows.findIndex((r) => r[0] >= verdict.t)
+    let landed = from
+    for (let i = from; i <= end; i += 1) if ((rows[i] as Row)[1] > MOVING_D) landed = i
+    const next = verdict === null ? picture : pixels(verdict.frame)
+    for (let i = from; i <= end; i += 1) {
+      const [t, d] = rows[i] as Row
+      const of = verdict !== null && i >= landed ? next : picture
+      if (d <= MOVING_D) offset = i % 2 === 0 ? d / 2 : -d / 2
+      else if (verdict !== null && i === landed) offset = 0
+      else offset = offset > 0 ? offset - d : offset + d
+      feed(t, of)
+    }
+    picture = next
+    from = end + 1
+  }
+  return out
+}
+
+const near = (a: number, b: number) => Math.abs(a - b) <= 250
+const named = (event: string) => (event.startsWith('fire') ? 'fire' : /shake/i.test(event) ? 'shake' : event)
+
+test('no real card of the twelve kept traces is refused as a shake, and each of the three shakes is', () => {
+  const names = readdirSync(TRACE_DIR).filter((n) => n.endsWith('.json')).sort()
+  expect(names).toHaveLength(12)
+  const lost: string[] = []
+  const shakes: string[] = []
+  for (const name of names) {
+    const trace = load(name)
+    const seen = replay(rowsOf(trace), trace.events, (trace.keyframes[0] as { frame: string }).frame)
+    const known = SHAKES[name] ?? []
+    const cards = trace.events.filter((e) => e.event.startsWith('fire') && !known.includes(e.t))
+    for (const s of seen) if (named(s.event) === 'shake' && cards.some((c) => near(c.t, s.t))) lost.push(`${name} ${s.t}`)
+    // the two new traces were recorded by this machine, so the replay reaches every card they photographed
+    if (known.length > 0) {
+      for (const c of cards) if (!seen.some((s) => named(s.event) === 'fire' && near(s.t, c.t))) lost.push(`${name} ${c.t}`)
+    }
+    for (const at of known) shakes.push(`${at} ${seen.filter((s) => near(s.t, at)).map((s) => named(s.event)).join('+')}`)
+  }
+  expect(lost, 'a real card was lost').toEqual([])
+  expect(shakes, 'a shake was photographed, or passed with no verdict of its own').toEqual([
+    '58257.6 shake',
+    '76806.9 shake',
+    '80440.4 shake',
+  ])
+})
+
+test('the movement tells a shake from a second copy of the same card: the same picture, both ways', () => {
+  const trace = load('motion-trace-2026-12-28T00-22-31-998Z.json')
+  const rows = rowsOf(trace)
+  const before = trace.events.filter((e) => e.t < 58257.6)
+  const last = before[before.length - 1] as Recorded
+  const picture = (trace.events.find((e) => e.t === 58257.6) as Recorded).frame
+  const upTo = rows.filter((r) => r[0] <= last.t)
+  /* After 600 ms of the last picture lying still, the movement that preceded the recorded verdict at `at`. */
+  const verdictAfter = (at: number): string[] => {
+    const verdict = trace.events.findIndex((e) => Math.abs(e.t - at) < 5)
+    const since = (trace.events[verdict - 1] as Recorded).t
+    const moved = rows.filter((r) => r[0] > since && r[0] <= (trace.events[verdict] as Recorded).t)
+    const still: Row[] = Array.from({ length: 14 }, (_, i) => [last.t + (i + 1) * 40, 1.5])
+    const shifted: Row[] = moved.map((r) => [last.t + 600 + (r[0] - since), r[1]])
+    const then = (shifted[shifted.length - 1] as Row)[0]
+    const after: Row[] = Array.from({ length: 10 }, (_, i) => [then + (i + 1) * 40, 1.5])
+    const seen = replay(
+      [...upTo, ...still, ...shifted, ...after],
+      [...before, { t: then, event: 'fire', frame: picture }],
+      (trace.keyframes[0] as { frame: string }).frame,
+    )
+    return seen.filter((s) => near(s.t, then)).map((s) => named(s.event))
+  }
+  // 52,016 ms is the card of that sitting that landed with the least movement: peak 29, 105 in all
+  expect(verdictAfter(52016), "a second copy that lands with a card's movement is a card").toEqual(['fire'])
+  // 58,257 ms is the shake: peak 18, 74 in all
+  expect(verdictAfter(58257.6), "the same picture after a shake's movement is the card already photographed").toEqual(['shake'])
 })

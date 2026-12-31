@@ -111,6 +111,13 @@
   overflow-wrap: anywhere;
 }
 .bn-cardline-name.is-unknown { color: var(--bn-ink-3); font-weight: 400; font-style: italic; }
+/* `list`: a card in a list of names. The name keeps the list's own letters and wraps whole, so two printings or two
+   conditions of one card never read alike. */
+.bn-cardline.bn-cardline-list { display: grid; }
+.bn-cardline-list .bn-cardline-name { max-width: 100%; white-space: normal; overflow: visible; font: inherit; color: inherit; }
+.bn-cardline-list .bn-cardline-facts { display: flex; color: var(--bn-ink-2); }
+/* A list that hangs from a press inside a line of small words reads in a list's letters, not the line's. */
+.bn-drop-list { color: var(--bn-ink); font-size: var(--bn-fs-md); font-weight: var(--bn-w-text); }
 .bn-cardline-facts {
   display: inline-flex;
   flex-wrap: wrap;

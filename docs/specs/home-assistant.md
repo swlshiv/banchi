@@ -82,7 +82,7 @@ One writer stays one writer (D88, D138). The Green never writes `store.sqlite`.
 - **Solves.** DEBT67, the one-copy store. The `price_history` loss. D89's no-undo reclaim.
 - **Cost.** Small. One replication process on the Mac and one SFTP or SSH target on the Green (the
   `core_ssh` add-on exists). Litestream needs WAL mode and a `busy_timeout`, and the store already uses WAL (D88).
-- **Risk.** The store holds buyer names and addresses (D295 scrubs them for the demo). Ruling 5 allows it
+- **Risk.** The store holds buyer names and addresses (the demo blanks the addresses). Ruling 5 allows it
   on the Green. Keep it in the banchi add-on's own `/data` anyway, so no other add-on reads it by accident.
   HA backups are off, so the Green copy is a second copy, not a backed-up one.
 - **Touches.** D88, D89 (reclaim becomes a move), DEBT67, `make status` (a "last copied" line).
@@ -119,7 +119,7 @@ One writer stays one writer (D88, D138). The Green never writes `store.sqlite`.
   path is `pmset repeat wakeorpoweron` on the Mac, with HA as the one scheduler for everything on the
   Green. Missed-run handling (catch up on the next wake) goes into both scheduled scripts.
 - **Cost.** Small.
-- **Touches.** `scripts/launchagent.py`, D295 (demo mirror), D176.
+- **Touches.** `scripts/launchagent.py`, the demo mirror, D176.
 
 ### R4. Standby read copy
 

@@ -895,6 +895,9 @@ export type JoinAgainRun = {
  *  section change, and the screen has to say that: it is the one operation in the product that
  *  renumbers, permitted only because the physical cards really do slide forward in a
  *  contiguous stack. */
+/** A divider that a delete of the box's newest card moved down: its old key and its new one. */
+export type DividerMove = { from: string; to: string }
+
 export type RemoveResult = {
   deleted: string
   box: number
@@ -912,6 +915,7 @@ export type RemoveResult = {
    *  than recomputed on the client: a remove changes it exactly as an undo does, and
    *  neither event refreshes `GET /boxes` on its own (R1c/R1d, D58). */
   on_hand: number
+  dividers_moved?: DividerMove[]
 }
 
 /** What `POST /inventory/<box>/<index>/move` answers — D83's third door.
@@ -1295,7 +1299,7 @@ export type OwedTakeOff = MasterTakeOff & {
 
 /** One held card still for sale (`GET /pipeline/sends/owed`): the next send takes its copies off.
  *  `copies` is the store's last reading of what is live; the send sizes the take-off off its own. */
-export type HeldTakeOff = { sku: string; name: string; copies: number }
+export type HeldTakeOff = { sku: string; name: string; copies: number; set?: string; number?: string; condition?: string }
 
 /** What `POST /inventory/<box>/<index>/take-off` answers: the card's state, and the receipt when a row went. */
 export type MasterTakeOffAnswer = { take_off: MasterTakeOff; send?: SendSummary }
@@ -2877,6 +2881,9 @@ export type PricingRestoreResult = {
 export type PricingWorklist = {
   /** The loaded runs, each with its `in_review`; that is absent where the store could not be read. */
   runs: RunSummary[]
+  /** Cards of the loaded runs that Review holds, each counted once, since runs share cards. Absent where the store
+   *  could not be read, and on a recorded demo bundle that predates it. */
+  in_review?: number
   /** EVERY joined run and what it still owes — the picker's list, not the worklist's. The
    *  picker has to draw runs that are not loaded (that is what makes it a picker) and say
    *  which are worth loading, so this is deliberately wider than `runs` above. */
@@ -2918,6 +2925,9 @@ export type LiveListing = {
    *  stock photo for the reading's set and the export row's game and number, `null` on a miss. */
   name: string | null
   set_name: string | null
+  /** The live export row's own, which tell two printings or conditions of one card apart. Absent on a recorded bundle. */
+  number?: string | null
+  condition?: string | null
   market: string | null
   low: string | null
   image_url: string | null
@@ -5134,7 +5144,7 @@ export type SendSummary = {
    *  card offers it again at the figure TCGplayer shows now (`price` is the one the button named).
    *  A listing row (new copies) is left out the same way and holds `copies`: it needs the run to go again. */
   prices_left: (
-    | { sku: string; name: string; why: 'already' | 'not_live' | 'adds_copies' | 'held' | 'no_file' | 'no_game' }
+    | { sku: string; name: string; why: 'already' | 'not_live' | 'adds_copies' | 'held' | 'no_file' | 'no_game'; price?: string | null }
     | {
         sku: string
         name: string
@@ -5180,6 +5190,8 @@ export type SendSummary = {
   /** Copies this press took off TCGplayer (a negative row), for cards the owner holds or for one
    *  master-set pull. 0 when none. */
   taken_off: number
+  /** Of `taken_off`, the copies no live read has settled or found still for sale. An answer without it reads as all of them. */
+  taken_off_outstanding?: number
   /** The cards those copies are of, by name, where the receipt holds one. */
   taken_off_names?: readonly string[]
   /** True when the take-off is a master-set pull's: its card was retired, and is not held. */

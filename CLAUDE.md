@@ -109,7 +109,7 @@ whole repo:
 - **Opsec.** A live unredeemed code card is a bearer instrument. No code-card photo or real code string in a listing, README,
   screenshot, commit or any tracked file. The gitignored `inventory/` is the sanctioned place.
   `scripts/githooks/pre-commit` enforces it, armed by `make hooks`.
-  The repo is public. The demo mirror shows buyers by full real name with every address blank (D295, the public demo is the scrubbed real store).
+  The repo is public. The demo mirror shows buyers by full real name with every address blank (`docs/specs/demo.md` §13).
 - **Three shell mistakes are refused before they run** by `scripts/guard-shell.py --hook` on Bash and Write/Edit.
   Claude Code runs every clause.
   The shared layer's guard owns the checkout, stash and reset refusals, so those clauses are gone from this script. The shared push-stray-branch ask (`plain-push-asks`) asks on a bare or `HEAD` stray push; a `-u` push of the branch's own name is silent there.
@@ -137,6 +137,11 @@ whole repo:
 
 ## Working agreement
 
+- **Standing grant: correct a wrongly stored card with no ask** (owner, page item 325). It covers a card on hand whose photo clearly shows another
+  card, set or number than Banchi stores. Look at the photo yourself first, and keep the stored condition and finish unless the photo shows another.
+  Use the app's own Correct press, never the store file. Where that press refuses because the old listing is live, first take that one copy off TCGplayer by the
+  session route in D100 (never delete to lower a price); this grant is the yes that D100 asks for. Never retire the card to get a press. Read each card back, and tell
+  the owner afterwards which cards changed. An unclear photo, a sold card and a paid read are not covered: ask.
 - Screen work: experience is everything (D307, rulings CLAUDE.md carried).
 - An owner's Opus grant goes in `.claude/settings.local.json`. <!-- ste-disable-line STALE003 -->
 - A builder commits and pushes its branch after every pass, even red. Each commit message ends with `Done:` and

@@ -20,7 +20,7 @@ Plan: D329#the-rule (web)
 - Users now:
   - Orders walk: U and the toast Undo (`WALK_LINE`, `app/src/OrdersWalkPane.tsx`).
   - Inventory: U and the toast Undo (`app/src/Inventory.tsx`).
-  - Review: U (`app/src/ReviewQueue.tsx`).
+  - Review: U, a group answer, a reload, a paid read and the store-wide re-check (`app/src/ReviewQueue.tsx`, `app/src/ReviewBand.tsx`). An answer or a close is not queued on screen: the next card is up at once, and its recent answer reads Saving until the store has it (`app/src/reviewSaves.ts`). While a `U` that brings a card back waits or is out, no answer or close is taken, and the screen says what they wait for.
   - Fulfillment: Undo on the receipt and on the Pulled today and Pulled earlier rows (`app/src/Fulfillment.tsx`).
 
 **Ruled by.** The owner, on the bug 9 question: answer at once, and build it as a shared path, not for Orders alone.

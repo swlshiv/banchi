@@ -1020,6 +1020,8 @@ def _summary(
         "held": stamp in held,
         # THE COPIES THIS PRESS TOOK OFF TCGPLAYER for held cards (D100, the owner's ruling).
         "taken_off": sum((record.get("taken_off") or {}).values()),
+        # OF THOSE, WHAT MAY STILL BE FOR SALE: a settled one is off, and a lapsed one is owed again.
+        "taken_off_outstanding": sum(_open_takes(record).values()),
         "taken_off_names": [
             name for sku in (record.get("taken_off") or {}) if (name := (record.get("names") or {}).get(sku))
         ],
@@ -1444,9 +1446,17 @@ def _unjoined_batches(console: str) -> List[dict]:
 def _with_beside(refusal: "PipelineRefusal", console: str) -> "PipelineRefusal":
     """`refusal` with `_beside_words` after its message. The Send card draws a `not_sendable` message in the open and
     its `detail` in the fold, so there the cards the store no longer has go on a line of the detail. Every other
-    code's message is itself the fold's text."""
+    code's message is itself the fold's text. `data.no_file` carries the SKUs of the new prices that have no file, so
+    the screen takes exactly those off its counts and never reads them out of the words. `data.no_game` carries the ones
+    among them that Banchi files no game for, so each list that names a card says its own cause."""
     folded = refusal.code == "not_sendable"
     refusal.args = (f"{refusal.args[0]}{_beside_words(console, gone_too=not folded)}",)
+    unfiled = _unfiled_notes(console)
+    if unfiled:
+        refusal.data = dict(refusal.data or {}, no_file=[str(note.get("sku")) for note in unfiled])
+    gameless = [str(note.get("sku")) for note in unfiled if note.get("why") == sendguard.LEFT_NO_GAME]
+    if gameless:
+        refusal.data = dict(refusal.data or {}, no_game=gameless)
     gone = _gone_names(console) if folded else []
     if gone:
         lines = [(refusal.data or {}).get("detail"), resolve.gone_sentence(gone)]
@@ -1750,7 +1760,8 @@ def _nothing_held_refusal(console: str, payload: dict, offered: bool, trimmed: l
 
 
 def _held_take_offs(snapshot, receipts) -> Tuple[List[dict], List[dict]]:
-    """`(takes, unfiled)`, each `[{sku, name, copies}]`: the held SKUs with copies live, by the
+    """`(takes, unfiled)`, each `[{sku, name, copies, set, number, condition}]` (the last three where the store's SKU list
+    holds the SKU): the held SKUs with copies live, by the
     store's reckoning (D100). `takes` are the ones the next press takes off, for the send card's
     count and for a press with no run. `unfiled` are of a Product Line Banchi files no list for,
     so no send takes them off (`cli/cmd_emit.py:_takeoffs`) and the card says so. A SKU the
@@ -1786,7 +1797,9 @@ def _held_take_offs(snapshot, receipts) -> Tuple[List[dict], List[dict]]:
         listed = snapshot.skus.entries.get(sku)
         filed = listed is None or games.game_for_product_line(listed.product_line) is not None
         name = names.get(sku) or (listed.product_name if listed is not None else None) or sku
-        (takes if filed else unfiled).append({"sku": sku, "name": name, "copies": copies})
+        # THE LINE THAT NAMES IT BEFORE THE PRESS tells two printings or conditions of one card apart.
+        facts = {} if listed is None else {"set": listed.set_name, "number": listed.number, "condition": listed.condition}
+        (takes if filed else unfiled).append({"sku": sku, "name": name, "copies": copies, **facts})
     return takes, unfiled
 
 
@@ -2410,9 +2423,10 @@ def _send(
     moved = [row for row in moved if row["sku"] not in held]
     # NO PRICE WAIT (removed in round 4). A mark-down's `reprice apply --write` writes its new
     # price into the price file, so a listing row carries the new price, never the old one.
-    # WHAT THE PRESS MAY SAVE ONCE IT IS LIVE: each kept suggestion, and the answer it would replace.
+    # WHAT THE PRESS MAY SAVE ONCE IT IS LIVE: each kept suggestion and typed price, and the answer it would replace.
     kept = {row["sku"]: row["price"] for row in payload["prices"] if row.get("source") == postings.SUGGESTED}
-    answers = _saved_answers(kept)
+    typed = {row["sku"]: row["price"] for row in payload["prices"] if not row.get("source")}
+    answers = _saved_answers({**typed, **kept})
 
     # 3. THE WRITE, INTO THIS PRESS'S OWN DIRECTORY, BEHIND THE GUARD AND THE CLAIM.
     stamp = _new_stamp()
@@ -2451,6 +2465,7 @@ def _send(
         answer = _write_and_send(payload, directories, download, record, live_path, live_before, offered, judged_at, shown)
         notes = _suggestion_notes(record)
         if not download and record.get("phase") == PHASE_DONE:
+            _keep_typed_prices(typed, answers, record)
             _forget_sent_ticks(record, _keep_suggested_prices(kept, answers, record))
         return dict(answer, **notes)
     except Exception as caught:  # noqa: BLE001 — every failure after the receipt ends known
@@ -2494,24 +2509,52 @@ def _keep_suggested_prices(kept: Dict[str, str], before: Optional[dict], record:
 
     IT IS MARKED AS A SUGGESTION (`corpus.Answer.source`), never a price the owner typed. A price he typed at
     the same figure stays his."""
-    went = set(record.get("prices") or {}) | set(record.get("copies") or {})
-    went |= {str(note.get("sku")) for note in record.get("prices_left") or [] if note.get("why") == sendguard.LEFT_ALREADY}
-    went &= set(kept)
+    went = _went(record) & set(kept)
+    if went and before is not None:
+        _save_sent({sku: kept[sku] for sku in went}, before, postings.SUGGESTED)
+    return sorted(went)
+
+
+def _keep_typed_prices(typed: Dict[str, str], before: Optional[dict], record: dict) -> None:
+    """A TYPED PRICE THAT WENT LIVE IS SAVED, where a copy of the card is still in a box: a later send of its batch
+    would else write the old saved price, or the rule's, over it. The screen saves a price only for a card of the
+    batches it has loaded, so a price on any other card reaches the store here. A listing with no copy in a box saves
+    nothing."""
+    went = _went(record) & set(typed)
     if not went or before is None:
-        return sorted(went)
+        return
+    try:
+        inventory = Store().read().inventory
+        went = {sku for sku in went if inventory.copies_on_hand(sku)}
+    except Exception as exc:  # noqa: BLE001 — the send is already made, so no failure here may fail it
+        files.log_cause("saving the typed prices", exc)
+        return
+    if went:
+        _save_sent({sku: typed[sku] for sku in went}, before, None)
+
+
+def _went(record: dict) -> Set[str]:
+    """The SKUs whose price a published send put at TCGplayer, or found there already."""
+    already = {str(note.get("sku")) for note in record.get("prices_left") or [] if note.get("why") == sendguard.LEFT_ALREADY}
+    return set(record.get("prices") or {}) | set(record.get("copies") or {}) | already
+
+
+def _save_sent(prices: Dict[str, str], before: dict, source: Optional[str]) -> None:
+    """Saves each sent price as its card's answer, marked with `source`. A hold is never written over, nor an answer
+    somebody saved while the press ran, nor a price the owner typed at the same figure. A failure to save never fails
+    a send that is already made."""
     try:
         with files.exclusive(files.inventory_dir()):
             previous, book = corpus.Corpus.read(), corpus.Corpus.read()
-            for sku in sorted(went):
+            for sku, price in sorted(prices.items()):
                 held = book.answers.get(sku)
-                typed = held is not None and held.source is None and (held.channel, held.value) == ("price", kept[sku])
-                if held == before.get(sku) and not typed and not (held is not None and held.is_hold):
-                    book.answers[sku] = corpus.Answer(value=kept[sku], source=postings.SUGGESTED)
+                his = held is not None and held.source is None and held.value == price
+                if held == before.get(sku) and not his and not (held is not None and held.is_hold):
+                    book.answers[sku] = corpus.Answer(value=price, source=source)
             corpus.stamp_answers(previous, book, master.now())
             book.write()
     except Exception as exc:  # noqa: BLE001 — the send is already made, so no failure here may fail it
-        files.log_cause("saving the kept suggestions", exc)
-    return sorted(went)
+        files.log_cause("saving the sent prices", exc)
 
 
 def _forget_sent_ticks(record: dict, went: Sequence[str] = ()) -> None:
@@ -3843,6 +3886,12 @@ def _price_check(
     }
 
 
+def _open_takes(record: dict) -> Dict[str, int]:
+    """SKU -> copies of each take-off on this receipt that no live read has settled or lapsed."""
+    closed = set(record.get("take_settled") or []) | set(record.get("take_lapsed") or [])
+    return {sku: int(n) for sku, n in (record.get("taken_off") or {}).items() if sku not in closed}
+
+
 def _outstanding_takes(receipts: Optional[Sequence[Tuple[str, dict]]] = None) -> set:
     """The SKUs with a take-off outstanding: written (a press or a download) and neither settled
     by a live read nor lapsed as never landed. A failed press wrote nothing that can land.
@@ -3851,9 +3900,7 @@ def _outstanding_takes(receipts: Optional[Sequence[Tuple[str, dict]]] = None) ->
     for _stamp, record in _receipts() if receipts is None else receipts:
         if record.get("failure") or record.get("taken_back_at"):
             continue
-        for sku in record.get("taken_off") or {}:
-            if sku not in (record.get("take_settled") or []) and sku not in (record.get("take_lapsed") or []):
-                out.add(sku)
+        out.update(_open_takes(record))
     return out
 
 

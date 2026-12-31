@@ -139,6 +139,8 @@ MOTION_MIRROR = {
     "uniformMinShare": "UNIFORM_MIN_SHARE",
     "uniformToe": "UNIFORM_TOE",
     "uniformShoulder": "UNIFORM_SHOULDER",
+    "landK": "LAND_K",
+    "shakeSame": "SHAKE_SAME",
 }
 
 # Parameters the offline scorer deliberately does not carry, each with the reason. The list

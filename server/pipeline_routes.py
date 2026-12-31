@@ -4826,7 +4826,7 @@ def _live_wire(
     the sales a box delete keeps. A store that would not open answers no rows.
 
     Each row also carries the card's `name`, `set_name`, `market` and `low`, off that same `readings`
-    row, and `image_url`: the resolver's answer for the reading's set and the export row's game and
+    row, the export row's `number` and `condition`, and `image_url`: the resolver's answer for the reading's set and the export row's game and
     number (`None` with no `images`, as on the unsent rows).
 
     `market_listed`, the market on the day it went live, is the price archive's bucket that holds
@@ -4866,13 +4866,15 @@ def _live_wire(
         kept = snapshot.inventory.listings.get(sku)
         sold = _day_of(last_sold.get(sku))
         first_seen = _day_of(getattr(kept, "first_seen_live", None))
-        line, number = cells.get(sku, ("", ""))
+        line, number, condition = cells.get(sku, ("", "", ""))
         set_name = reading.set_name if reading else None
         listings.append(
             {
                 "sku": sku,
                 "name": reading.name if reading else None,
                 "set_name": set_name,
+                "number": number,
+                "condition": condition,
                 "image_url": stock_image_url(
                     images, game_registry.game_for_product_line(line), set_name, number,
                     product_name=reading.name if reading else None,
@@ -5494,11 +5496,17 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
 
     # EACH LOADED BATCH SAYS HOW MANY OF ITS CARDS REVIEW HOLDS NOW. `counts.queued_main` is what its last
     # join queued, and a claim change or an answer since moves this and not that. Unknown with no store.
+    # `in_review_loaded` counts each card once: batches share cards, so their figures do not add up.
+    in_review_loaded: Optional[int] = None
     if snapshot is not None:
         waiting = _held_by_review(snapshot.inventory, owed)
+        held_in_loaded: Set[str] = set()
         for row in summaries:
             directory = Path(row["path"])
-            row["in_review"] = len(waiting & _run_card_ids(directory, _manifest(directory))) if waiting else 0
+            mine = waiting & _run_card_ids(directory, _manifest(directory)) if waiting else set()
+            row["in_review"] = len(mine)
+            held_in_loaded |= mine
+        in_review_loaded = len(held_in_loaded)
 
     # EACH NEW COPY'S GROUP, THE ENGINE'S OWN: `suggest.review` for a listing that is not live.
     groups = worklist.new_copy_groups(
@@ -5535,6 +5543,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
 
     return {
         "runs": summaries,
+        **({} if in_review_loaded is None else {"in_review": in_review_loaded}),
         "skus": list(merged.values()),
         # NO PER-RUN `decisions` AND NO PER-RUN `defaults` (D86, amended 2026-09-02). Both
         # were served for a screen that seeded and wrote one document per run; the answer is
@@ -7161,12 +7170,15 @@ def _newest_live_listing() -> Tuple[Optional[str], Dict[str, Tuple[Optional[str]
         except ValueError:
             header_ok = False
         listing: Dict[str, Tuple[Optional[str], Optional[int]]] = {}
-        cells: Dict[str, Tuple[str, str]] = {}
+        cells: Dict[str, Tuple[str, str, str]] = {}
         for row in rows:
             sku = tcgcsv.sku_cell(row)
             if not sku:
                 continue
-            cells.setdefault(sku, (row.get(tcgcsv.PRODUCT_LINE_COLUMN, ""), row.get(tcgcsv.NUMBER_COLUMN, "")))
+            cells.setdefault(
+                sku,
+                (row.get(tcgcsv.PRODUCT_LINE_COLUMN, ""), row.get(tcgcsv.NUMBER_COLUMN, ""), row.get(tcgcsv.CONDITION_COLUMN, "")),
+            )
             try:
                 price = tcgcsv.parse_price(str(row.get(tcgcsv.PRICE_COLUMN) or ""))
             except ArithmeticError:

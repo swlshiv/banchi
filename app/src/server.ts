@@ -34,6 +34,7 @@ import type {
   CatalogLookup,
   ReviewAnswer,
   CardAim,
+  DividerMove,
   ClarifyFact,
   LeftCard,
   SaleResult,
@@ -1670,13 +1671,14 @@ export async function updateCard(
  * the grounds that the card is still physically in your hand — the remedy for a wrong undo
  * is to photograph it again.
  */
-export async function undoCapture(at: CardAim): Promise<{ deleted: string; on_hand: number }> {
+export async function undoCapture(at: CardAim): Promise<{ deleted: string; on_hand: number; dividers_moved?: DividerMove[] }> {
   const aim = `?cid=${encodeURIComponent(at.cid)}`
   return (await request(cardPath('inventory', at.box, at.index, aim), { method: 'DELETE' })) as {
     deleted: string
     // D58's counted number for the box, after this undo — see `RemoveResult.on_hand`'s own
     // note (R1c/R1d).
     on_hand: number
+    dividers_moved?: DividerMove[]
   }
 }
 

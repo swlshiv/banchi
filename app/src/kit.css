@@ -1941,7 +1941,7 @@ img.bn-crop[data-cropped='true'] {
 .bn-toast .bn-said { margin-top: var(--bn-2); color: inherit; }
 .bn-toast .bn-said > summary,
 .bn-toast .bn-said > summary:hover { color: inherit; }
-.bn-toast .bn-notice-said-body { max-height: 30vh; overflow-y: auto; }
+.bn-toast .bn-notice-said-body { max-height: min(30vh, var(--bn-toast-words, 30vh)); overflow-y: auto; }
 .bn-toast-action[data-busy='true'] { color: transparent; pointer-events: none; }
 .bn-toast-action[data-busy='true']::after {
   content: '';
