@@ -518,11 +518,11 @@ test.describe('#/product — the per-product view', () => {
   for (const width of [1440, 820]) {
     test(`the history of one card says its name once, in plain words, with one caveat and no green date, at ${width}`, async ({ page }) => {
       await setViewport(page, { width, height: 900 })
-      /* The two long ranges, so a sentence under each chart would stand twice. */
+      /* The long ranges, so a sentence under each chart would stand more than once, and two of them are weekly. */
       await page.route(/\/pipeline\/products\/[^/]+\/history$/, (route) => {
         const payload = historyPayload()
         const month = payload.ranges[0]!
-        return json(route, { ...payload, ranges: [{ ...month, range: 'quarter', width_days: 3 }, { ...month, range: 'semiannual', width_days: 7 }] })
+        return json(route, { ...payload, ranges: [{ ...month, range: 'quarter', width_days: 3 }, { ...month, range: 'semiannual', width_days: 7 }, { ...month, range: 'annual', width_days: 7 }] })
       })
       await page.route(/\/pipeline\/price-facts/, (route) =>
         json(route, {
@@ -535,11 +535,12 @@ test.describe('#/product — the per-product view', () => {
       await expect(page.locator('.bn-page').first()).toBeVisible()
       await openSheetFor(page, SKU)
       const sheet = page.locator('[role="dialog"]')
-      await expect(sheet.locator('.producthistory-range'), 'scope: both long ranges are drawn').toHaveCount(2)
+      await expect(sheet.locator('.producthistory-range'), 'scope: the long ranges are drawn').toHaveCount(3)
       await expect(sheet.locator('.producthistory-realized'), 'scope: the sales comparison has answered').toContainText('What You Got')
 
       await expect.soft(sheet.getByText('Vilemaw', { exact: true }), 'the card’s name stands more than once').toHaveCount(1)
-      await expect.soft(sheet, 'a range is named by its machine word').not.toContainText(/quarter|semiannual/)
+      await expect.soft(sheet, 'a range is named by its machine word').not.toContainText(/quarter|semiannual|annual/)
+      await expect.soft(sheet.locator('.producthistory-range h3'), 'two weekly charts are headed alike').toHaveText(['3-Day', 'Weekly, 6 Months', 'Weekly, 1 Year'])
       await expect.soft(sheet, 'the screen speaks of buckets as aggregates').not.toContainText(/market bucket|aggregate/i)
       expect.soft(await sheet.locator('.producthistory-range p').count(), 'sentences repeated under the charts').toBeLessThanOrEqual(1)
       await expect.soft(sheet, 'the best day is not "29 sold Nov 29"').toContainText('29 sold Nov 29')
@@ -820,6 +821,21 @@ test.describe('#/product — the per-product view', () => {
       await expect(rightDate(weekly.locator('svg.producthistory-chart')), 'the weekly chart ends on a day the history does not reach').toHaveText(c.ends)
     })
   }
+
+  test('a weekly chart that has grown past its window is headed by the months drawn', async ({ page }) => {
+    const points = [priced('2025-06-01', '14.00'), priced('2026-08-01', '15.00')]
+    await page.route(HISTORY_URL, (route) =>
+      json(route, {
+        ...historyPayload(),
+        history_begins: '2025-06-01',
+        ranges: [{ range: 'annual', width_days: 7, buckets: 2, from: '2025-06-01', to: '2026-08-01', latest_market: '15.00', points }],
+      }),
+    )
+    await page.goto(VIEW_ROUTE)
+    const range = page.locator('main.producthistory .producthistory-range')
+    await expect(range.locator('.producthistory-span'), 'scope: the chart starts where the saved history does').toContainText('Jun 1, 2025')
+    await expect(range.locator('h3'), 'the heading names the window, not the months drawn').toHaveText('Weekly, 14 Months')
+  })
 
   /* A range with no price in it names the newest one only where that is older than the range itself. */
   for (const c of [
