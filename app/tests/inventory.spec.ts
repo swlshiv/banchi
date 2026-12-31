@@ -2067,7 +2067,7 @@ test('B2 — a sold card reached by a deep link stays drawn for the rest of this
  *    landmark, a slot number, and the row after an UNDO are all recomputed by the server, so a
  *    stale answer to the press's own re-read is the last word. The three cases that assert
  *    those take `movesOnSale`, and the same probe turns each of them red without it. */
-function sellableStore(): {
+function sellableStore(from: Cards = CARDS): {
   store: Store
   sell: (key: string) => void
   depart: (key: string) => void
@@ -2075,9 +2075,9 @@ function sellableStore(): {
   unsell: (key: string) => void
 } {
   const cards: Cards = Object.fromEntries(
-    Object.entries(CARDS).map(([key, held]) => [key, { ...held }]),
+    Object.entries(from).map(([key, held]) => [key, { ...held }]),
   )
-  const was = new Map(Object.entries(CARDS).map(([key, held]) => [key, held.state]))
+  const was = new Map(Object.entries(from).map(([key, held]) => [key, held.state]))
   return {
     store: { cards, search: (query) => searchAnswer(query, cards) },
     sell: (key) => {
@@ -14063,7 +14063,20 @@ test('a stacked search reads the walk only once box 7 has landed, however long t
   expect(await walkOrder(page), 'the walk had landed on box 7 before its rows were read').toEqual(['#38', '#39', '#40'])
 })
 
-test('and the re-rank is what moves it — the same sale, with the order taken again', async ({ page }) => {
+/* The pixels between a long name and the Actions press: what the title row holds that is not the name. */
+const roomBesideName = (page: Page) =>
+  page.locator('.browse-hero-titlerow').evaluate((row) => {
+    const name = row.querySelector('.browse-hero-name')!
+    const text = name.firstChild!
+    const was = text.nodeValue
+    text.nodeValue = 'Demolitionist '.repeat(30)
+    const room = row.querySelector('[aria-label="Actions"]')!.getBoundingClientRect().left - name.getBoundingClientRect().right
+    text.nodeValue = was
+    return room
+  })
+
+for (const width of [1440, 1024, 820]) test(`and the re-rank is what moves it — the same sale, with the order taken again, at ${width}`, async ({ page }) => {
+  await setViewport(page, { width, height: 900 })
   const { store, depart } = stackedStore()
   await open(page, STACKED_BOXES, store, () => PRICING, movesOnSale((undo) => { if (!undo) depart('7/38') }), {
     route: '/#/inventory?box=2',
@@ -14072,6 +14085,11 @@ test('and the re-rank is what moves it — the same sale, with the order taken a
   /* The rail first, and the walk's landing, in `searchStacked`: the rail moves the walk when it lands. */
   const before = await searchStacked(page)
   const labels = page.locator('.card-locations-row .card-locations-identity')
+
+  /* A long name takes the whole title row but the Actions press and the gap before it: no press holds room there,
+     seen or unseen. */
+  await expect(page.locator('.browse-hero-rerank'), 'scope: the order is current').toHaveCount(0)
+  expect.soft(await roomBesideName(page), 'pixels held beside the name while the order is current').toBeLessThanOrEqual(16)
 
   await copyRow(page, 'Box 7, Section 1, Card 38').getByRole('button', { name: /^Mark Sold/ }).click()
   await expect(page.locator('.browse-hero-rerank')).toBeVisible()
@@ -14085,6 +14103,27 @@ test('and the re-rank is what moves it — the same sale, with the order taken a
 
   /* THE PRESS SAYS WHAT IT DOES: a bare arrow ring after a sale reads as a reload. */
   await expect.soft(page.locator('.browse-hero-rerank'), 'the re-sort press shows no word').toHaveText(/sort|rank/i, { useInnerText: true })
+
+  expect.soft(await roomBesideName(page), 'pixels held beside the name while the order is stale').toBeLessThanOrEqual(16)
+  /* And it stands under the On Hand count, clear of the title row and of every figure. */
+  const placed = await page.locator('.browse-hero-rerank').evaluate((press) => {
+    const at = press.getBoundingClientRect()
+    const crosses = (el: Element) => {
+      const box = el.getBoundingClientRect()
+      return at.left < box.right - 1 && at.right > box.left + 1 && at.top < box.bottom - 1 && at.bottom > box.top + 1
+    }
+    const count = document.querySelector('.browse-hero-fig .browse-hero-fig-value')!.getBoundingClientRect()
+    return {
+      belowTitle: at.top - document.querySelector('.browse-hero-titlerow')!.getBoundingClientRect().bottom,
+      belowCount: at.top - count.bottom,
+      offCount: Math.abs(at.left - count.left),
+      over: [...document.querySelectorAll('.browse-hero-titlerow, .browse-hero-fig-label, .browse-hero-fig-value')].filter(crosses).map((el) => el.className),
+    }
+  })
+  expect.soft(placed.belowTitle, 'Re-Sort stands in the title row').toBeGreaterThanOrEqual(0)
+  expect.soft(placed.belowCount, 'Re-Sort does not stand under the On Hand count').toBeGreaterThanOrEqual(-1)
+  expect.soft(placed.offCount, 'Re-Sort stands apart from the On Hand column').toBeLessThanOrEqual(16)
+  expect.soft(placed.over, 'Re-Sort lies over these').toEqual([])
 
   /* THE PRESS THE OWNER CHOOSES, and the only thing in this screen that reshuffles the list. */
   await page.locator('.browse-hero-rerank').click()
@@ -17281,6 +17320,25 @@ const contrastBetween = (a: readonly number[], b: readonly number[]) => {
   return (high! + 0.05) / (low! + 0.05)
 }
 
+test('the box list ends above the sale’s message, at 820', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 900 })
+  const { store, sell } = sellableStore(MANY)
+  await open(page, BOXES, store, () => PRICING, movesOnSale((undo) => { if (!undo) sell('2/1') }))
+  await expandAll(page)
+  await copyRow(page, CARD_1).getByRole('button', { name: /^Mark Sold/ }).click()
+  const said = receiptToast(page)
+  await expect(said, 'control: the sale’s message stands').toContainText(/sold/i)
+  await settled(page)
+  await settleAnimations(page)
+  await afterPaint(page)
+  const list = page.locator('.browse-list')
+  expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight), 'scope: the box list is full to its foot').toBe(true)
+  const at = (await list.boundingBox())!
+  const message = (await said.first().boundingBox())!
+  expect(message.x < at.x + at.width && message.x + message.width > at.x, 'scope: the message stands on the list’s side').toBe(true)
+  expect(at.y + at.height - message.y, 'pixels of the box list under the sale’s message').toBeLessThanOrEqual(0)
+})
+
 /** A walk of one card with its Actions press, in Light. */
 for (const width of [1440, 820]) {
   test(`the card’s Actions press is drawn at text contrast, at ${width}`, async ({ page }) => {
@@ -17424,5 +17482,7 @@ for (const width of [1440, 820]) {
     await afterPaint(page)
     await expect(undo, 'scope: the sold row’s Undo stands at the window’s foot').toBeInViewport({ ratio: 0.9 })
     expect(await covered(page, [['the row’s Undo', undo], ['the row’s ruler', row.locator('.position-bar')]]), 'the sale’s message covers these').toEqual([])
+    /* At its usual width, so its words do not wrap to a narrow column. */
+    expect((await receiptToast(page).first().boundingBox())!.width, 'the sale’s message is narrowed').toBeGreaterThanOrEqual(340)
   })
 }
