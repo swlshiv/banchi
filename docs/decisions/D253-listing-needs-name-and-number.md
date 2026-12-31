@@ -66,7 +66,7 @@ finish. The finish claim never moves the number's rows before the name's rows. W
 carries a rarity claim, a row that agrees with that claim or the set hint leads, whichever
 reading found it.
 
-**A disputed name and a rarity mismatch also get the rows of the read name.** The exact-name lookup misses a card whose name holds the read one as a half, or spells it nearly. Those rows follow the offer, marked as found by name, by D35's match and order without the free reader's picks. They are guesses: they move no reason, queue or price, and they never make a group (D29).
+**A disputed name and a rarity mismatch also get the rows of the read name.** The exact-name lookup misses a card whose name holds the read one as a half, or spells it nearly. Those rows follow the offer, marked as found by name, by D35's match and order without the free reader's picks. A row of the exact read name is never added this way, so a finish the ladder ruled out stays out. They are guesses: they move no reason, queue or price, and they never make a group (D29).
 
 **What is not settled, and why it matters here.** D162's 209-of-209 measurement covers two
 shapes only. One is a card the ladder had already resolved to a row. The other is a

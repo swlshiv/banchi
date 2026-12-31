@@ -3146,8 +3146,9 @@ def _guessed_rows(
     question. Each is a guess: nothing is listed on it, and it never makes a group (D29).
 
     A card with no listing gets the rows of each of the free reader's picks, then the rows of the
-    read name. The other two questions get the rows of the read name alone. A photograph of an empty
-    slot is offered nothing, and so is a blank read name whose picks all score low."""
+    read name. The other two questions get the name's guesses alone, and never a row of the read name
+    itself: which of those they offer is already decided (`join_batch`). A photograph of an empty slot
+    is offered nothing, and so is a blank read name whose picks all score low."""
     if reason not in _GUESS_BY_NAME_REASONS:
         return ()
     top = card.second_look
@@ -3166,6 +3167,9 @@ def _guessed_rows(
             out += rows
             seen += rows
     named = catalog.rows_for_guessed_name(card.name)
+    if reason != variant.NO_CATALOG_ROW:
+        exact = {row[tcgcsv.SKU_COLUMN] for row in catalog.rows_for_name(card.name)}
+        named = [row for row in named if row[tcgcsv.SKU_COLUMN] not in exact]
     # The rarity claim narrows the name's rows only where that leaves a row.
     if card.rarity_claim:
         named = variant.rarity_filter(named, card.rarity_claim) or named
