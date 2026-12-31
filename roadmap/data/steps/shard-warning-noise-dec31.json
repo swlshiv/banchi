@@ -1,0 +1,13 @@
+{
+  "id": "shard-warning-noise-dec31",
+  "title": "Stop the shard-table warning from firing on run-to-run noise",
+  "status": "todo",
+  "repo": "swlshiv/banchi",
+  "phase": "Guards to build",
+  "owner": "triage",
+  "blockedBy": [],
+  "why": "It warned on both merge queue runs since it landed (1.16x and 1.17x, limit 1.15x). Done when runs 52961032962 and 52964773376 no longer warn and the table from before swlshiv/banchi#1506 still does.",
+  "source": "mail c8d95e6df64b from the CI lane, 2026-12-31",
+  "note": "",
+  "updatedAt": "2026-12-31T06:55:47-06:00"
+}
