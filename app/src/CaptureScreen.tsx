@@ -5727,7 +5727,7 @@ export function CaptureScreen() {
       ),
     [camera.videoRef],
   )
-  const captureTrigger = triggerMode === 'motion' ? machineTrigger : keyTrigger
+  const captureTrigger = triggerMode === 'motion' || document.querySelector('.capture-dealer-said')?.textContent?.startsWith('Out of cards') ? machineTrigger : keyTrigger
   const undoTrigger = useMemo(() => manualTrigger(UNDO_KEY), [])
   /* On the same primitive as the shutter and the undo, and never on the motion seam. A
    * divider is a physical act somebody performs with their hands; there is nothing for a
