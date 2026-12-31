@@ -90,7 +90,7 @@ def send(
             headers=dict(request.header_items()),
             timeout=timeout,
             idempotent=idempotent,
-            follow_redirects=False,
+            follow_redirects=True,
             max_bytes=max_bytes,
             budget=budget,
         )
