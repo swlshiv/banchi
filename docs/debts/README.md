@@ -50,6 +50,7 @@ DEBT23 A sale fixture that moves after the press is only wrong sometimes, so no 
 DEBT26 The Intelligent Mail barcode encoder is written, correct against the Postal Service's own examples, and parked on a branch
 DEBT27 `Fulfillment.tsx`'s store-wide `GET /inventory` browse is argued and left
 DEBT30 The copies panel flash guard is shelved by owner ruling
+DEBT31 The path guard never reads code, so a decision cited by path in a comment goes unchecked
 DEBT32 The archive sweep is scheduled, and only runs on a day the Mac is on
 DEBT33 An answered queue entry can never resurface, even when it is wrong
 DEBT34 Categories and products never expire, on a membership claim this store cannot re-check on its own
