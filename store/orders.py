@@ -182,9 +182,9 @@ CLOSE_NOT_SHIPPING = "not_shipping"            # refunded, cancelled — nothing
 CLOSE_ORDER_NOT_SHIPPING = "order_not_shipping"
 CLOSE_REASONS = (CLOSE_SHIPPED_ELSEWHERE, CLOSE_NOT_SHIPPING, CLOSE_ORDER_NOT_SHIPPING)
 
-# THE TERMINAL-STATUS VOCABULARY, D63 amended 2026-09-13 on the owner's two rulings: a
-# Canceled order is never open, and an order the feed reports Shipped or Delivered closes on
-# that word. HAND-AUTHORED AND CLOSED, exactly like `FILL_REASONS` and `CLOSE_REASONS` above
+# THE TERMINAL-STATUS VOCABULARY (D63): the words that close an order by themselves, a cancel and a
+# completion. A shipped order stays open until it is stood down or completed.
+# HAND-AUTHORED AND CLOSED, exactly like `FILL_REASONS` and `CLOSE_REASONS` above
 # — see `scripts/docs-audit.py:check_terminal_statuses`, which pins this set against its own
 # claim in `docs/decisions/D063-…md`, in both directions, because `make docs-audit` answers
 # from the tree alone (`make lan-check`'s reasoning: no live store is ever read by it) and so
@@ -201,10 +201,13 @@ CLOSE_REASONS = (CLOSE_SHIPPED_ELSEWHERE, CLOSE_NOT_SHIPPING, CLOSE_ORDER_NOT_SH
 TERMINAL_STATUSES = frozenset(
     {
         "canceled",
-        "shipped - in transit",
-        "shipped - delivered",
+        "completed - paid",
     }
 )
+
+# THE WORDS THAT SAY AN ORDER SHIPPED AND LEAVE IT OPEN, closed and compared as `TERMINAL_STATUSES`
+# is. `has_gone_out` reads them.
+SHIPPED_STATUSES = frozenset({"shipped - in transit", "shipped - delivered"})
 
 
 def is_canceled_status(status: Optional[str]) -> bool:
@@ -215,8 +218,7 @@ def is_canceled_status(status: Optional[str]) -> bool:
 
 # THE STATUSES THE FEED USES FOR AN ORDER THAT HAS NOT SHIPPED, HAND-AUTHORED AND CLOSED, compared
 # casefolded and stripped like `TERMINAL_STATUSES`. Only `Ready to Ship`, which is live work.
-# `Completed - Paid` is deliberately absent (D63 ruling 3): a payment that cleared says nothing about
-# whether the card shipped. A word outside this set is UNKNOWN, and an unknown word counts as shipped
+# A word outside this set is UNKNOWN, and an unknown word counts as shipped
 # (`is_shipped_status`), because "cannot tell" must not read as "nothing shipped".
 PRE_SHIP_STATUSES = frozenset({"ready to ship"})
 
@@ -234,33 +236,29 @@ def is_shipped_status(status: Optional[str]) -> bool:
 
 
 def is_terminal_status(status: Optional[str]) -> bool:
-    """Whether the feed's own word says this order is finished — a TERMINAL OVERRIDE.
+    """Whether the feed's own word closes this order by itself — a TERMINAL OVERRIDE.
 
     `Ledger.unfulfilled` REMAINS THE ANSWER to "does this order still owe copies", computed
-    from this ledger's own two maps and never from `status` — that is D63's original ruling
-    and it is unchanged. What this function adds sits ON TOP of it: a status this store
-    RECOGNISES as terminal closes the order regardless of what `unfulfilled` would otherwise
-    say, because a marketplace that reports a card shipped or an order cancelled has answered
-    a question no pull record here can contradict.
+    from this ledger's own two maps and never from `status`. What this function adds sits ON
+    TOP of it: a cancel or a completion closes the order regardless of what `unfulfilled` would
+    otherwise say. A shipped order is not closed: whether to stop tracking its copies is a press
+    (`Ledger.close_line`), never a reading of the word.
 
-    `None` AND ANY UNRECOGNISED STRING ANSWER `False`. This is the fail-safe the two rulings
-    above would defeat if it read as a guess instead of a lookup: `store/orders.py`'s header
-    already argues at length that a closed vocabulary compared against an open-ended feed
-    string refuses a marketplace that learns a new word, and D113's own history is exactly
-    that mistake made once — `BacklogPrompt` shipped as `status !== 'Ready to Ship'`, which
-    would have swept a live order into a bulk close on sight of any string it had never seen.
-    Recognising a SHORT, MEASURED set and falling through on everything else means an
-    unrecognised status leaves the order OPEN — visible to a human, exactly where it already
-    was — rather than silently vanishing from the screen the operator is reading.
-
-    Ruling 3 — `Completed - Paid` — IS DELIBERATELY NOT IN THIS SET. That status is not
-    terminal by this function's own reasoning: TCGplayer's payment having cleared says
-    nothing about whether the card has shipped, so an order sitting at `Completed - Paid`
-    stays open exactly as it did before this function existed. The owner's ruling that those
-    513 orders are a one-time backlog is a RECONCILE, not a status this pipeline can read as
-    closed on an ongoing basis, and that is separate work this function does not do.
+    `None` AND ANY UNRECOGNISED STRING ANSWER `False`. A closed vocabulary compared against an
+    open-ended feed string must never treat "never seen it" as "finished": an unrecognised status
+    leaves the order OPEN, in front of a person, rather than silently gone from the screen.
     """
     return str(status or "").strip().casefold() in TERMINAL_STATUSES
+
+
+def has_gone_out(status: Optional[str]) -> bool:
+    """Whether the feed's own word says this order's cards went out: a shipped order, open or not,
+    and a completed one (the closing word that is no cancel). A card of such an order with no pull
+    here may have left its box, and a sale made before the word is built on. An unrecognised status
+    answers `False`, unlike `is_shipped_status`, which fails the other way for a canceled sale."""
+    if is_canceled_status(status):
+        return False
+    return is_terminal_status(status) or str(status or "").strip().casefold() in SHIPPED_STATUSES
 
 
 # The separator between the feed and the order's own number. The KEY is
@@ -1616,18 +1614,18 @@ class Ledger:
         return self.open_quantities().get(str(sku).strip(), 0)
 
     def open_quantities(self) -> Dict[str, int]:
-        """SKU -> the copies open orders still owe: the sales TCGplayer has made that a card in a
-        box does not yet show (`server/send_routes._sku_snapshot` subtracts them from the shelf).
-        A terminal status owes nothing here (`order_sales` reads the shipped ones), a
-        stood-down line owes nothing, and a pulled copy is already sold (`outstanding` counts it
-        off), so no copy is counted twice.
+        """SKU -> the copies orders still owe whose cards have not gone out: the sales TCGplayer has
+        made that a card in a box does not yet show (`server/send_routes._sku_snapshot` subtracts
+        them from the shelf). A canceled order owes nothing here, nor does a shipped or completed one
+        (`order_sales` reads those), a stood-down line owes nothing, and a pulled copy is already
+        sold (`outstanding` counts it off), so no copy is counted twice.
 
         ONE PASS OVER THE ORDERS FOR EVERY SKU: a caller that judges many SKUs asks once."""
         # THE PULLS ARE READ WHOLE, ONCE: asked order by order, each open order costs a statement.
         list(self.fulfilment)
         owed: Dict[str, int] = {}
         for key, record in self.orders.items():
-            if is_terminal_status(record.status):
+            if is_canceled_status(record.status) or has_gone_out(record.status):
                 continue
             for sku in {str(line.sku).strip() for line in record.lines}:
                 if not self.recorded(key, sku).closed:
@@ -1686,7 +1684,7 @@ class Ledger:
             if latest is not None and latest < since:
                 continue
             row = self.recorded(key, wanted)
-            live = not is_terminal_status(record.status)
+            live = not has_gone_out(record.status)
             outstanding = max(0, quantity - int(row.fulfilled))
             rows.append(
                 {
@@ -1733,14 +1731,14 @@ class Ledger:
         """Every SKU a shipped order still owes copies of: the only SKUs on which `order_sales` can
         give a `named` copy.
 
-        SHIPPED IS A TERMINAL STATUS THAT IS NOT A CANCEL, the part `open_quantities` leaves out, so
-        no order is in both."""
+        SHIPPED IS AN ORDER WHOSE CARDS HAVE GONE OUT (`has_gone_out`), the part `open_quantities`
+        leaves out, so no order is in both."""
         # THE PULLS ARE READ WHOLE, ONCE: asked order by order, each shipped order costs a statement.
         list(self.fulfilment)
         return {
             str(line.sku).strip()
             for key, record in self.orders.items()
-            if is_terminal_status(record.status) and not is_canceled_status(record.status)
+            if has_gone_out(record.status)
             for line in record.lines
             if self.outstanding(key, line.sku) > 0 and not self.recorded(key, line.sku).closed
         }

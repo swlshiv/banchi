@@ -564,7 +564,7 @@ export type InventoryCard = {
    *  `"sku"` with no new SKU; `CardHero.tsx:ListingCorrection` is where it lives, beside the
    *  D252 correction and inside the same reserved slot (D313).
    *
-   *  `bound_by` is one of `join`, `answer`, `group_answer`, `correction`, `confirm`,
+   *  `bound_by` is one of `join`, `print`, `answer`, `group_answer`, `correction`, `confirm`,
    *  `migration` — the act that last wrote the binding. `bound_at` is when.
    *
    *  Null on every card written before this change (a pre-migration record on a server that
@@ -4056,8 +4056,8 @@ export type OrderRow = {
    *  _order_row` emits `order_store.is_terminal_status(record.status)` unconditionally, never
    *  the `status` string itself (D91). Distinct from `open`, which is the LEDGER's answer to
    *  "does this still owe copies": a `terminal` order can still owe copies when TCGplayer
-   *  reports it shipped before every line was pulled here, which is exactly the case `open`
-   *  alone cannot tell a screen about. */
+   *  reports it completed before every line was pulled here, which is exactly the case `open`
+   *  alone cannot tell a screen about. A shipped order is not `terminal` (`isShipped`). */
   terminal: boolean
   lines: OrderLineWire[]
   progress: OrderLineProgress[]

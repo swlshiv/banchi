@@ -113,6 +113,11 @@ FREE_READER_DISAGREES = "free_reader_disagrees"
 READERS_DISAGREE = "readers_disagree"
 SECOND_LOOK_UNSURE = "second_look_unsure"
 
+# The set and number printed on the card, read on this Mac (`identify/printread.py`), name another
+# card than the one about to be stored (`pipeline/join.py` `join_batch`). The printed card is offered
+# first.
+PRINT_DISAGREES = "print_disagrees"
+
 # A card whose human-cleared cache answer the card's own parser cannot read. `./banchi identify`
 # opens it directly (`cli/cmd_identify.py`), never `route()`: the card is not paid for and the
 # cleared answer is not used, so a person looks at the photograph. Same shape as
@@ -152,6 +157,7 @@ ROUTING_REASONS = (
     FREE_READER_DISAGREES,
     READERS_DISAGREE,
     SECOND_LOOK_UNSURE,
+    PRINT_DISAGREES,
     CLEARED_ANSWER_UNREADABLE,
     CLAIM_CHANGED,
     GAME_CHANGED,
