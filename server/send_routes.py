@@ -1857,14 +1857,15 @@ def _named_prices(payload: dict) -> List[dict]:
     named = payload.get("prices")
     if named is None:
         return []
-    if not isinstance(named, list) or len(named) > pipeline_routes.MAX_QUANTITIES:
+    if not isinstance(named, list) or len(named) > pipeline_routes.MAX_CLEAR_SKUS:
         raise PipelineRefusal(
             HTTPStatus.BAD_REQUEST,
             "prices_invalid",
-            f"`prices` must be a list of at most {pipeline_routes.MAX_QUANTITIES} "
+            f"`prices` must be a list of at most {pipeline_routes.MAX_CLEAR_SKUS} "
             f"{{sku, price, was}} objects.",
         )
     out: List[dict] = []
+    seen: Set[str] = set()
     for row in named:
         sku = str((row or {}).get("sku") or "") if isinstance(row, dict) else ""
         try:
@@ -1880,12 +1881,13 @@ def _named_prices(payload: dict) -> List[dict]:
                 "Each named price needs a TCGplayer id and a price above zero.",
             )
         # A SKU NAMED TWICE HAS NO ONE PRICE: a dict built from the list would keep the last row.
-        if any(done["sku"] == sku for done in out):
+        if sku in seen:
             raise PipelineRefusal(
                 HTTPStatus.BAD_REQUEST,
                 "prices_invalid",
                 f"{sku} is named twice in the named prices. Each card gets one price.",
             )
+        seen.add(sku)
         source = row.get("source")
         if source not in (None, "", postings.SUGGESTED):
             raise PipelineRefusal(
@@ -1919,11 +1921,11 @@ def _named_moves(payload: dict) -> List[dict]:
     named = payload.get("moves")
     if named is None:
         return []
-    if not isinstance(named, list) or len(named) > pipeline_routes.MAX_QUANTITIES:
+    if not isinstance(named, list) or len(named) > pipeline_routes.MAX_CLEAR_SKUS:
         raise PipelineRefusal(
             HTTPStatus.BAD_REQUEST,
             "moves_invalid",
-            f"`moves` must be a list of at most {pipeline_routes.MAX_QUANTITIES} {{sku, price}} "
+            f"`moves` must be a list of at most {pipeline_routes.MAX_CLEAR_SKUS} {{sku, price}} "
             f"objects.",
         )
     out: List[dict] = []

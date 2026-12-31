@@ -8291,11 +8291,10 @@ def do_pricing_corpus_write(payload: dict) -> dict:
     }
 
 
-#: The most SKUs one clear or one restore may name. The corpus is hundreds of answers — the
-#: owner's largest ever is 430 — and a worklist scope is a subset of it, so a request naming
-#: ten thousand is not a press from this screen. `MAX_QUANTITIES` bounds the emit route for the
-#: same reason and this is deliberately the same order of magnitude.
-MAX_CLEAR_SKUS = 5000
+#: The most SKUs one press may name: a clear, a restore, a tick press, and a send's named prices
+#: and moves. The screen draws every card it has and each of these is one press with one Undo, so
+#: the cap stands far past any list it can draw. It only bounds a request that no screen sends.
+MAX_CLEAR_SKUS = 100_000
 
 
 def _clear_revision_guard(payload: dict) -> None:
