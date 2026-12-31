@@ -3576,7 +3576,7 @@ export function Pricing() {
          heading as it stands, since a send changes its next step. So does a row under a heading whose held card a send has put in
          Review, which may count no held copy: its line also says another thing. Any other keeps the heading of its load. */
       const heldRead = (row.held_for_read_copies ?? 0) > 0
-      const queued = toQueueAtLoad?.has(row.sku) === true && row.held_to_queue === false && (whyAtLoad?.get(row.sku) ?? null) !== null
+      const queued = row.held_to_queue === false && (whyAtLoad?.get(row.sku) ?? null) !== null
       const why =
         heldRead && keptAtLoad.has(row.sku) ? null
         : !heldRead && !queued && whyAtLoad?.has(row.sku) ? (whyAtLoad.get(row.sku) ?? null)

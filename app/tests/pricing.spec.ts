@@ -17157,6 +17157,57 @@ test('one price: a disputed card keeps Send on until the refused send puts it in
   await expect(sendByClass(page), 'with the card in Review, there is nothing to send').toBeDisabled()
 })
 
+/* A HELD ROW CAN ALSO HAVE COPIES THAT WAIT FOR SOMETHING ELSE. It then counts no held copy and draws its own line under the heading,
+ * and the refused send must still move it under the heading that says to answer it. A row whose card the send did not queue keeps the
+ * heading of its load (D313), as the bought row does here when its orders stop holding its copies. */
+test('one price: a held row that counts no held copy takes the Answer heading after the refused send', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const heading = (step: string) => `Held back: a name read from a photo does not match its card. ${step}`
+  const press = heading('Press Send to put each held card in Review.')
+  const answer = heading('Answer each held card in Review.')
+  const held = '1 copy held back: the name read from the photo does not match this card.'
+  const join = '1 copy waits for Join Again and will not be sent until then. Open Past Runs on Review and press Join Again under Match.'
+  const allBought = 'Every copy that could be sent is bought by an order'
+  const wire = await open(page, {
+    skus: (seen) => {
+      const queued = sendPosts(seen).length > 0
+      const line = `${held} ${queued ? 'Answer it in Review.' : 'Press Send to put it in Review.'} ${join}`
+      const why = queued ? answer : press
+      const row = sku({ add_to_quantity: 0, at_cap: true, on_hand: 3, nothing_to_add: why, held_for_read: line, held_for_read_copies: 0 })
+      const bought = atCap('9000006', 'Ahri', '3.40', {
+        on_hand: 3,
+        nothing_to_add: queued ? null : allBought,
+        bought: queued ? 0 : 2,
+        bought_orders: queued ? [] : [unpulledOrder('ORDER-1', 'Ada Birch', ['Ahri'], 2)],
+        listing: { pushed: 0, staged: 0, live: 1, sold_here: 0 },
+      })
+      /* The server sends `held_to_queue` on every row. */
+      return [
+        { ...row, held_to_queue: !queued },
+        { ...bought, held_to_queue: false },
+      ]
+    },
+    live: [listing('9000006', 'Ahri', 'at_rule', '3.40', '3.40')],
+    send: () => ({ status: 409, code: 'nothing_to_send' }),
+  })
+  const under = (head: string) => page.getByRole('region', { name: head, exact: true }).locator('.pricing-name')
+  const heads = page.locator('.pricing-group-head')
+  const heldRow = page.locator('.pricing-row', { hasText: 'Articuno' })
+  const boughtRow = page.locator('.pricing-row', { hasText: 'Ahri' })
+  await expect(under(press), 'precondition: the held row stands under the Press Send heading').toHaveText([/Articuno/])
+  await expect(heldRow, 'precondition: a row that counts no held copy draws its own line').toContainText(`${held} Press Send to put it in Review. ${join}`)
+  await expect(under(allBought), 'precondition: the bought row stands under the bought heading').toHaveText([/Ahri/])
+  await expect(boughtRow, 'precondition: the bought row counts its bought copies').toContainText('2 bought, not pulled')
+
+  await sendByClass(page).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  await expect(heldRow, 'the row says to answer it').toContainText(`${held} Answer it in Review. ${join}`)
+  await expect(under(answer), 'the held row stands under the Answer heading').toHaveText([/Articuno/])
+  await expect(heads.filter({ hasText: 'Press Send' }), 'no heading keeps the old step').toHaveCount(0)
+  await expect(boughtRow, 'control: the bought row reads the orders again').not.toContainText('2 bought, not pulled')
+  await expect(under(allBought), 'control: a row whose card the send did not queue keeps its heading').toHaveText([/Ahri/])
+})
+
 /* A KEPT-OFF CARD IS UNDER NO "ANSWER IT IN REVIEW" HEADING: no answer there sends it. A held card that is not kept off keeps that heading. */
 test('one price: a kept-off card held for a read is under no held-for-read heading', async ({ page }) => {
   const heading = (card: string) => `Held back: the name on ${card} does not match. Answer each held card in Review.`
