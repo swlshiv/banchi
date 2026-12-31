@@ -212,6 +212,11 @@ export function DataSpecimens() {
       <Specimen name="Links">
         <ProductLink sku="8607411">Charizard ex</ProductLink>
         <OrderLink orderKey="tcgplayer:09-03-26_00012">09-03-26_00012</OrderLink>
+        {/* A number whole, and the same number where the room holds its end alone. */}
+        <OrderLink orderKey="tcgplayer:A2FFC195-5EC4A7-8D2B1" number="A2FFC195-5EC4A7-8D2B1" />
+        <span style={{ width: 'var(--bn-9)' }}>
+          <OrderLink orderKey="tcgplayer:A2FFC195-5EC4A7-8D2B1" number="A2FFC195-5EC4A7-8D2B1" />
+        </span>
         <WayFact>
           1 bought, not pulled yet{' '}
           <WayLink href="#/orders" label="Open the Order">
