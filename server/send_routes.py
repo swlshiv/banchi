@@ -5195,6 +5195,8 @@ def do_master_take_off(box: int, index: int, payload: dict) -> dict:
     be corrected away. The size is then live less what stays: the copies on hand, less `leaving`,
     less those open orders hold. The button that pressed it named a listing (`sku`) and a number
     (`copies`): the press takes nothing off another listing, and never more copies than named.
+    At 0 or below it answers `matches` only where the store's `live` now lets the correction
+    through, and refuses `take_off_uncounted` where the live read left that figure as it was.
     """
     card = Store().read().inventory.aimed_card(box, index, payload.get("cid"))
     leaving, copies = payload.get("leaving"), payload.get("copies")
@@ -5239,6 +5241,24 @@ def _offer_changed() -> PipelineRefusal:
     )
 
 
+def _uncounted(sku: str) -> PipelineRefusal:
+    """The correction judges by the store's `live`, and the live read left it above what stays: the
+    listing was sent from here too recently for the read to count, or the read has no count for it.
+    Answering `matches` would send the person back to the same refusal and the same button."""
+    sent = store_clock.parse(cmd_reprice.published_recently().get(sku))
+    if sent is not None:
+        said = (
+            f"Banchi sent this listing to TCGplayer in the last {cmd_reprice.PUBLISH_LAG_S // 60} minutes, so "
+            f"TCGplayer's count is not current yet. Nothing was sent. Try again after {clock(sent + _lag())}."
+        )
+    else:
+        said = (
+            "TCGplayer's live list has no current count for this listing, so Banchi cannot tell how many copies "
+            "are live. Nothing was sent. If TCGplayer no longer has the listing, Banchi cannot make this change yet."
+        )
+    return PipelineRefusal(HTTPStatus.CONFLICT, "take_off_uncounted", said)
+
+
 def _room_take(state: str, sku: str, taken: int = 0) -> dict:
     """A `leaving` press's answer, in the shape `_master_state` gives a master-set one."""
     return {
@@ -5276,6 +5296,9 @@ def _master_take_off(
     size = min(held, held - on_hand - cmd_emit._sold_since(inventory, sku, as_of))
     if size <= 0:
         if leaving is not None:
+            entry = inventory.listings.get(sku)
+            if entry is not None and entry.live > on_hand:
+                raise _uncounted(sku)
             return {"take_off": _room_take(TAKE_MATCHES, sku)}
         _, card = _master_card(box, index)
         return {"take_off": dict(_master_state(snapshot, card), state=TAKE_MATCHES, press=False, excess=0)}

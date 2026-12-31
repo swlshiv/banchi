@@ -11714,7 +11714,8 @@ def do_review_group_answer(payload: dict) -> dict:
                              that screen. Every failing position is named WITH ITS OWN CODE
                              in the message, so one 409 still reports per position. Reload
                              and re-filter. `data.stale` says whether a reload can help: it
-                             is false where every refusal is a listing in no export.
+                             is false where every refusal is a listing in no export or a
+                             copy still live, and neither is said under the reload sentence.
       group_listing_disputed  identity-follows-sku.md §8.1, review round: one or more
                              members are `listing_disputed` entries. The card is already
                              HELD and the same chosen sku means "confirm" or "correct"
@@ -11850,7 +11851,6 @@ def do_review_group_answer(payload: dict) -> dict:
                 # A refusal that already names the card's place is said once, as it stands.
                 placed = join.said_place(snapshot.inventory, box, index) in str(exc)
                 named_parts.append(str(exc) if placed else f"{join.place_within_box(view, box, index)}: {exc}")
-            named_parts.extend(str(exc) for exc in live.values())
             for box, count in sorted(absent.items()):
                 named_parts.append(
                     f"{count} of the cards you named {'is' if count == 1 else 'are'} not in "
@@ -11868,6 +11868,9 @@ def do_review_group_answer(payload: dict) -> dict:
                 said.append(
                     f"{noun} for {'; '.join(unlisted)} {verb} in no export on this Mac. {_sku_unknown_remedy(len(unlisted), unlisted_runs)}"
                 )
+            # A live copy is no stale screen: its sentence names its own next act, so it stands outside
+            # the reload sentence and outside `stale`.
+            said.extend(str(exc) for exc in live.values())
             # One take-off for each listing that has one, so no sentence names a button that is not there.
             offers = [offer for exc in live.values() if exc.data for offer in exc.data["take_offs"]]
             raise BadRequest(

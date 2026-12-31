@@ -902,7 +902,8 @@ function saidOfUndo(failure: Failure, message: string): string {
   return typeof words === 'string' && words !== '' ? message.replace(words, 'now') : message
 }
 
-/** A refused group says in `data.stale` whether a reload can help it: a listing that is not on file is no reason to. */
+/** A refused group says in `data.stale` whether a reload can help it: a listing that is not on file, or a copy still
+ *  live, is no reason to. */
 function saidStale(failure: Failure): { stale?: boolean } {
   const stale = (failure.data as { stale?: unknown } | undefined)?.stale
   return typeof stale === 'boolean' ? { stale } : {}

@@ -70,6 +70,8 @@ export function TakeOffLine({
   const [checkAfter, setCheckAfter] = useState<string | null>(null)
   /* A correction's button that the server says no longer fits: it takes no second press. */
   const [changed, setChanged] = useState(false)
+  /* A correction's press where TCGplayer gave no current count: the server's sentence says why. */
+  const [uncounted, setUncounted] = useState<string | null>(null)
   /* The copies TCGplayer lists above what is on hand: what the store reckoned at the pull. */
   const listed = Math.max(1, start.excess)
   const off = taken > 0 ? taken : listed
@@ -101,6 +103,7 @@ export function TakeOffLine({
     setTaken(outcome.taken)
     setCheckAfter(outcome.checkAfter)
     setChanged(outcome.failure?.code === 'take_off_changed' || outcome.failure?.code === 'take_off_not_needed')
+    setUncounted(outcome.failure?.code === 'take_off_uncounted' ? outcome.failure.message : null)
     setBusy(false)
     holdToast(toastId.current, false)
     /* A correction waits on the live check. This read schedules it from any screen (`liveCheck.ts`). */
@@ -120,7 +123,7 @@ export function TakeOffLine({
 
   return (
     <ToastLine
-      current={changed ? 'changed' : shown}
+      current={changed ? 'changed' : uncounted !== null ? 'uncounted' : shown}
       states={{
         offer: {
           text: correcting
@@ -166,6 +169,7 @@ export function TakeOffLine({
             icon: 'alert' as const,
             text: `This listing has changed since this button was shown, so nothing was sent. ${again} to see what it needs now.`,
           },
+          uncounted: { tone: 'warn' as const, icon: 'alert' as const, text: uncounted, press: pressWith('Try again') },
         }),
         onway: { tone: 'info', icon: 'info', text: 'The take-off is on its way to TCGplayer. Pricing shows it until it is done.' },
         nosession: {
