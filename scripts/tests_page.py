@@ -63,7 +63,7 @@ AREAS: Tuple[Tuple[str, str], ...] = (
     ("Shell, kit and layout", r"nav|theme|stability|request-budget|leave-judge|scaffold|page-edge|status-busy|phone|wide|cursor|icon-button|kit-button|button-stack|filters|filter-standard|kit-data|gallery|brand|^match|did-you-mean|tab-title|write-line|t6_"),
     ("Text and money checks", r"machine-words|money|text-shape|text-checks|copy-"),
     ("Public demo", r"demo-"),
-    ("Code cards", r"t8_"),
+    ("Code cards", r"^codes\.|t8_"),
     ("Store, identity and prices", r"cid-|holdings|identity-|sku|readings|price|archive|submission|repair-born|catalog-index|stockimages|pipeline-trends|pricehistory|cardladder|slab"),
     ("Repository guards and tooling", r"route-reach|map-check|claim-|githooks|guard-shell|hand-search|janitor|merge-|reap-|serve-|silent-write|subagent|sync-|verdict|session-teardown|worktree-create|cloud-setup|ports-machine|tests-for|browser-scope|session-cookie|token-literal"),
 )
