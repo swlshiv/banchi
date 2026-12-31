@@ -4155,7 +4155,7 @@ test.describe('the Review summary band', () => {
           await expect(recheck, 'with no run link, the sheet still says the steps').toContainText(steps)
           return
         }
-        await expect(recheck).toContainText('To price them, open each run below, open its Match step and press Fetch from TCGplayer.')
+        await expect(recheck).toContainText(`To price them, open each of the ${held.length} runs below, open its Match step and press Fetch from TCGplayer.`)
         await expect.soft(recheck, 'the line above the links holds the steps alone').not.toContainText('To price it, open Runs')
         const links = recheck.getByRole('link')
         await expect(links).toHaveCount(2)
@@ -4283,6 +4283,8 @@ test.describe('the Review summary band', () => {
         { ok: false, exit_code: 1, wrote: false, console: 'ANOTHER REFUSAL', no_export: { total: 37, runs, stopped: false } },
         one([]),
         one([{ ...runs[0]!, left: 1 }]),
+        /* two runs of one game, each for its own sets */
+        { ok: false, exit_code: 1, wrote: false, console: 'ONE GAME', no_export: { total: 37, runs: runs.map((row) => ({ ...row, game_display: 'Pokémon' })), stopped: true } },
       ]
       let asked = 0
       await page.route(/\/queues\/refresh$/, (route) => route.fulfill(json(answers[Math.min(asked++, answers.length - 1)])))
@@ -4294,7 +4296,7 @@ test.describe('the Review summary band', () => {
 
       await open.click()
       await expect(notice, 'the sheet itself says how many cards have no export and stay').toBeVisible()
-      await expect.soft(notice, 'and what to press').toContainText('open each run below, open its Match step and press Fetch from TCGplayer.')
+      await expect.soft(notice, 'and what to press').toContainText(`open each of the ${runs.length} runs below, open its Match step and press Fetch from TCGplayer.`)
       await expect.soft(notice, 'the cards that no run holds are counted').toContainText('2 of them are in no run.')
       await expect.soft(links, 'each run that holds those cards is linked').toHaveCount(2)
       await expect.soft(links.nth(0)).toHaveAttribute('href', '#/runs?run=2026-09-25-box3-01')
@@ -4329,6 +4331,12 @@ test.describe('the Review summary band', () => {
       await recheck.getByRole('button', { name: 'Close' }).click()
       await open.click()
       await expect.soft(single, 'one card in one run').toContainText('To get one, open the run below, open its Match step')
+
+      await recheck.getByRole('button', { name: 'Close' }).click()
+      await open.click()
+      await expect.soft(notice, 'two runs of one game are said as one game').toContainText(
+        `card list for their game, so it could not check them. To get them, open each of the ${runs.length} runs below`,
+      )
     })
 
     test('the health line says matching now while a worker runs', async ({ page }) => {

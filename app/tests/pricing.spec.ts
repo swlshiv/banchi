@@ -1874,6 +1874,8 @@ test(`a join the server ${how} offers the batch itself`, async ({ page }) => {
   await expect(again, 'the send refusal offers the join').toBeVisible()
   await again.click()
   await expect(refusal.getByText(`Nothing was sent, and Banchi could not join the batch from Aug 30, 2026 for ${OWED_CARDS}.`, { exact: true })).toBeVisible()
+  /* A join that recorded nothing answers its own sentence, and it is read with nothing opened. */
+  if (answer === 'unrecorded') await expect(refusal.getByText('Cards were added while this matched.'), 'the join does not say why it was not recorded').toBeVisible()
   await refusal.getByText('What the server said', { exact: true }).click()
   await expect(refusal.getByText('No export is saved for Pokemon.', { exact: true }), 'what the server said holds the cause, above the closing line').toBeVisible()
   await expect(refusal.getByText('join_first'), 'and not the send refusal that came before it').toHaveCount(0)

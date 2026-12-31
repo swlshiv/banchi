@@ -1337,14 +1337,15 @@ test('a long line over the run’s title leaves the stage pill beside it at 820'
 
 /* A run's day is the US Central day of its own stamp, the day a refused answer in Review names. Its name may hold
  * another one (a UTC day), which does not stand over the stamp. The age is counted from the day said.
+ * The head reads the day, then the clock time, then the age.
  * Each `said` is the whole line in the suite's zone, at 18:00 on Aug 26 unless `now` says otherwise. */
 for (const at of [
-  { when: 'on the stamp’s own day', day: '2026-08-24', stamp: '2026-08-24T12:00:00-05:00', said: 'Aug 24, 2 days ago', named: 'Aug 24', time: /12:00\s?PM/ },
-  { when: 'a day after its stamp', day: '2026-08-24', stamp: '2026-08-23T12:00:00-05:00', said: 'Aug 23, 3 days ago', named: 'Aug 23', time: /12:00\s?PM/ },
-  { when: 'tomorrow, as a UTC day is in the evening', day: '2026-08-27', stamp: '2026-08-26T17:00:00-05:00', said: 'Aug 26, 1 hour ago', named: 'Aug 26', time: /(?<!\d)5:00\s?PM/ },
-  { when: 'six days back and its stamp seven', day: '2026-08-20', stamp: '2026-08-19T12:00:00-05:00', said: 'Aug 19, 2026', named: 'Aug 19', time: /12:00\s?PM/ },
-  { when: 'seven days back and its stamp six', day: '2026-08-19', stamp: '2026-08-20T12:00:00-05:00', said: 'Aug 20, 6 days ago', named: 'Aug 20', time: /12:00\s?PM/ },
-  { when: 'Dec 15 and its stamp 6:16 PM Central on Dec 14', day: '2026-12-15', stamp: '2026-12-15T00:16:00+00:00', said: 'Dec 14, 2026', named: 'Dec 14', time: /(?<!\d)6:16\s?PM/, now: '2026-12-26T12:00:00-06:00' },
+  { when: 'on the stamp’s own day', day: '2026-08-24', stamp: '2026-08-24T12:00:00-05:00', said: 'Aug 24, 12:00 PM, 2 days ago', named: 'Aug 24', time: /12:00\s?PM/ },
+  { when: 'a day after its stamp', day: '2026-08-24', stamp: '2026-08-23T12:00:00-05:00', said: 'Aug 23, 12:00 PM, 3 days ago', named: 'Aug 23', time: /12:00\s?PM/ },
+  { when: 'tomorrow, as a UTC day is in the evening', day: '2026-08-27', stamp: '2026-08-26T17:00:00-05:00', said: 'Aug 26, 5:00 PM, 1 hour ago', named: 'Aug 26', time: /(?<!\d)5:00\s?PM/ },
+  { when: 'six days back and its stamp seven', day: '2026-08-20', stamp: '2026-08-19T12:00:00-05:00', said: 'Aug 19, 2026, 12:00 PM', named: 'Aug 19', time: /12:00\s?PM/ },
+  { when: 'seven days back and its stamp six', day: '2026-08-19', stamp: '2026-08-20T12:00:00-05:00', said: 'Aug 20, 12:00 PM, 6 days ago', named: 'Aug 20', time: /12:00\s?PM/ },
+  { when: 'Dec 15 and its stamp 6:16 PM Central on Dec 14', day: '2026-12-15', stamp: '2026-12-15T00:16:00+00:00', said: 'Dec 14, 2026, 6:16 PM', named: 'Dec 14', time: /(?<!\d)6:16\s?PM/, now: '2026-12-26T12:00:00-06:00' },
 ]) {
   test(`a row and a head of Past Runs say the run’s Central day, the name ${at.when}`, async ({ page }) => {
     await page.clock.setFixedTime(new Date(at.now ?? '2026-08-26T18:00:00-05:00'))
@@ -5586,14 +5587,17 @@ for (const at of [
   })
 }
 
-/* One outage is one sentence: a step press it refuses is not said again beside the list's banner. */
+/* One outage is one sentence. A press it refuses says it beside that press, also with the list's banner scrolled out of
+ * view, and the banner is the copy that goes. It keeps its room, so no row of the list moves. */
 for (const press of [
   { name: 'Preview', what: 'that gets no answer', route: /\/pipeline\/runs\/[^/]+\/join$/, drawn: '.runs-step .runs-trouble', said: 'once' },
   { name: 'Fetch from TCGplayer', what: 'that gets no answer', route: /\/pipeline\/runs\/[^/]+\/export$/, drawn: '.runs-step .run-result-refused', said: 'once' },
   { name: 'Preview', what: 'refused for another reason', route: /\/pipeline\/runs\/[^/]+\/join$/, drawn: '.runs-step .runs-trouble', said: 'itself' },
 ]) {
-  test(`with the server down, a ${press.name} ${press.what} is said ${press.said === 'once' ? 'once beside the list banner' : 'beside the list banner'}`, async ({ page }) => {
+  test(`with the server down, a ${press.name} ${press.what} is said ${press.said === 'once' ? 'once, beside the press' : 'beside the list banner'}`, async ({ page }) => {
     await page.clock.install()
+    /* Short, so the press can be reached only with the top of the list off the screen. */
+    await setViewport(page, { width: 1440, height: 500 })
     await open(page)
     await openRun(page)
     const server = await restartable(page)
@@ -5607,13 +5611,23 @@ for (const press of [
     await page.clock.fastForward(21_000)
     await expect(listBanner, 'the list says the outage').toBeVisible()
 
-    await page.getByRole('button', { name: press.name }).click()
+    const button = page.getByRole('button', { name: press.name })
+    await button.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await expect(listBanner, 'control: the list banner is scrolled out of view').not.toBeInViewport()
+    const rowInList = () =>
+      page.locator('.runs-master').evaluate((list) => list.querySelector('.run-row')!.getBoundingClientRect().top - list.getBoundingClientRect().top)
+    const rowAt = await rowInList()
+
+    await button.click()
     const inStep = page.locator(press.drawn)
     await expect(inStep, 'the step holds its refusal').toHaveCount(1)
+    await expect(inStep, 'the press shows no answer beside it').toBeVisible()
+    await expect(inStep, 'the answer is out of view').toBeInViewport()
     if (press.said === 'itself') {
-      await expect(inStep, 'a sentence the list does not say is hidden').toBeVisible()
+      await expect(listBanner, 'the list stopped saying its own sentence').toBeVisible()
     } else {
-      await expect(inStep, 'one sentence is on screen twice').toBeHidden()
+      await expect(listBanner, 'one sentence is on screen twice').toBeHidden()
+      expect(await rowInList(), 'the banner left no room, so the rows of the list moved').toBe(rowAt)
 
       /* Under 700px of sheet the open run covers the list, so the step's copy is the only one there. */
       const narrow = await page.addStyleTag({ content: '.review-runs-sheet { width: 640px !important; }' })
@@ -5621,8 +5635,12 @@ for (const press of [
       await expect(inStep, 'a run that covers the list does not say what became of the press').toBeVisible()
       await narrow.evaluate((style) => (style as unknown as Element).remove())
 
-      await listBanner.getByRole('button', { name: 'Dismiss' }).click()
-      await expect(inStep, 'dismissing the sentence left its copy in the step').toHaveCount(0)
+      /* A fetch's answer has no Dismiss of its own. */
+      if (press.name === 'Preview') {
+        await inStep.getByRole('button', { name: 'Dismiss' }).click()
+        await expect(inStep).toHaveCount(0)
+        await expect(listBanner, 'dismissing the sentence left its copy on the list').toHaveCount(0)
+      }
     }
 
     /* The server is back before the case ends, so the shell's own offline banner is gone too. */
@@ -5632,18 +5650,39 @@ for (const press of [
 }
 
 /* `POST .../export` when TCGplayer cannot be reached: `server/tcg_export.py`'s own refusal. */
-test('a fetch that cannot reach TCGplayer keeps the network error behind What the server said', async ({ page }) => {
-  const raw = 'Could not reach store.tcgplayer.com: [Errno 8] nodename nor servname provided, or not known.'
-  const wire = await open(page)
-  await routeFetch(page, wire, { status: 502, body: { error: { code: 'tcg_unreachable', message: raw } } })
-  await openRun(page)
-  await fetchButton(page).click()
-  const panel = page.locator('.runs-detail-panel')
-  await expect(panel.locator('.bn-notice').filter({ hasText: /TCGplayer|Errno/ }).first(), 'the refusal is drawn').toBeVisible()
-  await expect(panel.getByText(raw).filter({ visible: true }), 'the network error is in plain view').toHaveCount(0)
-  await expect(panel).toContainText(/TCGplayer (could not be reached|did not answer)/i)
-  await expectRawBehindFold(page, '.runs-detail-panel', raw)
-})
+/* The match step says once that TCGplayer did not answer, with one next step, however many of its asks failed. */
+for (const at of [
+  { under: '', match: false, sets: false, step: /press Fetch from TCGplayer/ },
+  { under: ' under a stopped match', match: true, sets: true, step: /press Try again/ },
+  { under: ' under a set check that got no answer', match: false, sets: true, step: /press Fetch from TCGplayer/ },
+]) {
+  test(`a fetch that cannot reach TCGplayer keeps the network error behind What the server said${at.under}`, async ({ page }) => {
+    const raw = 'Could not reach store.tcgplayer.com: [Errno 8] nodename nor servname provided, or not known.'
+    const stopped = at.match ? { match_problem: { code: 'tcg_unreachable', message: raw, step: 'fetch' } } : {}
+    const wire = await open(page, { runs: [runRow(stopped)], detail: stopped })
+    if (at.sets) {
+      await page.route(/\/pipeline\/runs\/[^/]+\/scope/, (route) =>
+        route.fulfill({ json: { run: '2026-08-24-box9-01', games: [], scopes: ['category', 'sets'], asked: null, reason: 'tcg_unreachable', message: raw } }),
+      )
+    }
+    await routeFetch(page, wire, { status: 502, body: { error: { code: 'tcg_unreachable', message: raw } } })
+    const scoped = page.waitForResponse(/\/pipeline\/runs\/[^/]+\/scope/)
+    await openRun(page)
+    await scoped
+    const panel = page.locator('.runs-detail-panel')
+    const outage = panel.getByText(/TCGplayer (could not be reached|did not answer)/i).filter({ visible: true })
+    if (at.sets) await expect(outage, 'before any press, the outage is not said exactly once').toHaveCount(1)
+    await fetchButton(page).click()
+    const refused = panel.locator('.run-result-refused')
+    await expect(refused, 'the refusal is drawn').toContainText(/the export was not fetched/i)
+    await expect(panel.getByText(raw).filter({ visible: true }), 'the network error is in plain view').toHaveCount(0)
+    await expect(outage, 'the step does not say the outage exactly once').toHaveCount(1)
+    const next = panel.getByText(/Check the connection, then press/).filter({ visible: true })
+    await expect(next, 'the step does not give exactly one next step').toHaveCount(1)
+    await expect(next).toContainText(at.step)
+    await expectRawBehindFold(page, '.runs-detail-panel', raw)
+  })
+}
 
 /* ---------------------------------------- the runs list after the composer's Start
 
