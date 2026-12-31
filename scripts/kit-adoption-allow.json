@@ -612,7 +612,6 @@
         ".browse-hero-sub { color }",
         ".browse-hero-sub { font-size }",
         ".browse-list:focus-visible { outline }",
-        ".browse-list:focus-visible { outline-offset }",
         ".browse-list[aria-busy='true'], .browse-card[aria-busy='true'] { opacity }",
         ".browse-machine { color }",
         ".browse-machine { font-family }",
@@ -3950,7 +3949,7 @@
         "UnreadLine"
       ],
       "R3-svg": [
-        "ProductChart svg {`${RANGE_LABEL[range.range] ?? range.range} market buckets,"
+        "ProductChart svg {`${RANGE_LABEL[range.range] ?? range.range} market prices,"
       ],
       "R3-table": [
         "HistoryBody table .bn-table",

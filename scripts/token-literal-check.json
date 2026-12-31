@@ -58,7 +58,6 @@
         ".browse-boxcell-bar { border-radius: 3px }"
       ],
       "ring": [
-        ".browse-list:focus-visible { outline-offset: -2px }",
         ".browse-list:focus-visible { outline: 2px solid var(--bn-accent) }",
         ".browse-row:focus-visible { outline-offset: -2px }",
         ".browse-row:focus-visible { outline: 2px solid var(--bn-accent) }"
