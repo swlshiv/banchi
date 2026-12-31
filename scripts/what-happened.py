@@ -43,7 +43,7 @@ _FIELD = re.compile(r'([\w-]+)=("(?:[^"\\]|\\.)*"|\S+)')
 #: to end as an exception's does.
 _ERROR = re.compile(
     r'Traceback \(most recent|^Exception in thread|\bunhandled \w+|^[\w.]*(?:Error|Exception): |'
-    r'^(?:[^:"]|:(?! ))+: _?[A-Z]\w*:(?: |$)|^[^"]*: _?[A-Z]\w*(?:Error|Exception): |HTTP/1\.\d" 5\d\d '
+    r'^[^:"]+: _?[A-Z]\w*:(?: |$)|^[^"]*: _?[A-Z]\w*(?:Error|Exception): |HTTP/1\.\d" 5\d\d '
 )
 #: The words the jobs, the supervisor and the server use for a thing that did not happen. Not read in a
 #: request line, which its status judges: its path and query hold the person's own words. A job that
