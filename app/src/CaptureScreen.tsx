@@ -5714,7 +5714,8 @@ export function CaptureScreen() {
         DEFAULT_PARAMS,
         (t, d, dBase, luma, event, cells, moving) => {
           if (event !== null) setNoCardDealt(event === 'suppressed:no-card' && dealingRef.current)
-          if (event === 'suppressed:no-card') setStandChanged(false)
+          // Both verdicts make this picture the armed stand, or find it unchanged.
+          if (event === 'suppressed:no-card' || event === 'suppressed:uniform') setStandChanged(false)
           watchedRef.current(d, event, moving)
           traceRef.current?.record(t, d, dBase, luma, event, cells)
         },

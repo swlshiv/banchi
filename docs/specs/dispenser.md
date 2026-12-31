@@ -175,8 +175,8 @@ card's photo is taken.
   card the empty picture.
 - No line covers a card that lay there at arm time and still lies there at Start: it reads as the empty stand,
   and the machine has no other picture to compare with. A run that brings no card then ends with no photo of it,
-  and the status line says "Out of cards after 0. If a card is on the stand, take it off, then press
-  Re-baseline."
+  and the status line says "Out of cards after 0. Card on the stand? Pause motion, take it off, resume, then
+  start." Motion is paused first: a card taken off while motion is armed is photographed as the empty stand.
 - One full-width kit `Button` `size="lg"` under the shutter in `.capture-controls`. Labels:
   "Connect dispenser", "Connecting", "Start dispenser", "Stop dispenser".
 - One reserved status line in a kit `Slot`, always present (D313, nothing moves). Lines:

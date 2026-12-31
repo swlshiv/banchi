@@ -101,7 +101,7 @@ A different card fires however gently it lands. A landing is also what tells the
 arrived, whatever the settle then says. A settle read as unchanged, no card or stalled tells it that a
 card may be there (`docs/specs/dispenser.md`).
 
-`scripts/score-trace.py summary` applies the rule to every recorded fire. On the twelve traces it
+`scripts/score-trace.py summary` applies the rule to every recorded fire. On the thirteen traces it
 refuses the three shakes, and one frame of the bare stand in the 03:25 session. It refuses no card.
 
 ### The measurement only admits frames it already called still

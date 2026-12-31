@@ -200,7 +200,8 @@ export function createDealer({
       case 'stopped': {
         if (!ended) return `Stopped after ${count(cards, 'card')}`
         // A card that lay there when motion was armed hides every push, so a run of none says what to do about it.
-        const remedy = cards === 0 ? '. If a card is on the stand, take it off, then press Re-baseline.' : ''
+        // Motion is paused first: a card taken off while motion is armed is photographed as the empty stand.
+        const remedy = cards === 0 ? '. Card on the stand? Pause motion, take it off, resume, then start.' : ''
         return `Out of cards after ${cards}${remedy}`
       }
       default: return SAID_FAULT
