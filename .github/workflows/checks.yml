@@ -950,6 +950,9 @@ jobs:
     needs: [scope, design-check, browser-scope, already-passed, ci-static]
     if: ${{ needs.scope.outputs.pr_full != 'false' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # the shards' timings, for `shard-drift`
     steps:
       - name: Does the record gate pass
         id: gate
@@ -990,6 +993,20 @@ jobs:
           name: design-check-pass-${{ steps.tree.outputs.tree }}
           path: design-check-pass.txt
           retention-days: 30
+
+      # A WARNING WHEN THE SHARD TIMES TABLE IS FAR OFF, never a red run, so the step swallows its own
+      # failure. Its gate is the pass record's: a green run of the full suite.
+      - name: Say when the shard times table is far off
+        if: steps.gate.outputs.record == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          times="$RUNNER_TEMP/shard-times"
+          {
+            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -p 'design-check-times-*' -D "$times" &&
+              python3 scripts/browser-scope.py shard-drift "$times"/design-check-times-*/design-check.json
+          } || echo "the shard times table is not checked"
 
   # THE NIGHTLY ALARM. Runs only after a schedule, or a dispatch that asks for it, and only
   # when a job failed. One open issue titled as below collects every repeat as a comment, so

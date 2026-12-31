@@ -91,6 +91,10 @@ regardless — D136's pass record is the only thing that skips the matrix on mai
         file whose `status` is not `passed` gives no time and reads as a missing shard. What
         a run lacks is printed, and a spec with no whole time keeps its old one. Previews. Never feed it a long-sitting run's artifact: the
         300-capture case skews the freeze file's time.
+    scripts/browser-scope.py shard-drift FILE ...
+        One run's `design-check-times-N/design-check.json` files. Prints a `::warning::` line, also in the
+        step summary, when the table's plan has a slowest shard over 1.15 times the best on the measured
+        times. A partial run says nothing. Writes no table and exits 0. `design-check-passed` runs it.
     scripts/browser-scope.py list
     scripts/browser-scope.py selftest
 
@@ -1561,7 +1565,9 @@ def _run_times(runs: Dict[str, Dict[int, Dict[str, float]]], specs: Sequence[str
     return {name: statistics.median(values) for name, values in seen.items()}
 
 
-def shard_refresh(files: Sequence[str], write: bool) -> int:
+def _read_reports(files: Sequence[str]) -> tuple:
+    """`(runs, loose)`: `fileSeconds` of each file, by run and shard for a `design-check-times-N/`
+    folder, else loose."""
     runs: Dict[str, Dict[int, Dict[str, float]]] = {}
     loose: List[Dict[str, float]] = []
     for f in files:
@@ -1578,6 +1584,11 @@ def shard_refresh(files: Sequence[str], write: bool) -> int:
             runs.setdefault(str(folder.parent), {})[int(shard.group(1))] = secs
         else:
             loose.append(secs)
+    return runs, loose
+
+
+def shard_refresh(files: Sequence[str], write: bool) -> int:
+    runs, loose = _read_reports(files)
     if runs and loose:
         print("some files are in `design-check-times-N/` folders and some are not; give one layout")
         return 1
@@ -1604,6 +1615,53 @@ def shard_refresh(files: Sequence[str], write: bool) -> int:
         SPEC_TIMES.write_text(json.dumps(table, indent=2) + "\n", encoding="utf-8")
     print(f"{len(table)} specs, {sum(table.values()):.0f}s total; "
           f"{'written' if write else 'preview, --write saves'}")
+    return 0
+
+
+#: How much slower the table's slowest shard may be than the slowest shard of a plan made from
+#: what the run measured, before the run says so.
+DRIFT_LIMIT = 1.15
+#: The specs a warning names, the largest time differences first.
+DRIFT_NAMED = 3
+
+
+def drift_warning(specs: Sequence[str], table: Dict[str, float], measured: Dict[str, float],
+                  shards: int) -> str:
+    """"" when the shards planned from `table` are close to the best on `measured` times, else the
+    warning. "" too for a partial run (a timed spec that `measured` lacks) and for no shard count."""
+    if not shards or any(Path(s).name in table and Path(s).name not in measured for s in specs):
+        return ""
+    cost = spec_cost(specs, measured)
+    planned = max((sum(cost[s] for s in p.specs) / (p.part[1] if p.part else 1)
+                   for p in plan_shards(specs, shards, table)), default=0.0)
+    best = max((p.load for p in plan_shards(specs, shards, measured)), default=0.0)
+    if planned <= DRIFT_LIMIT * best:
+        return ""
+    was = spec_cost(specs, table)
+    worst = sorted(specs, key=lambda s: (-abs(cost[s] - was[s]), s))[:DRIFT_NAMED]
+    named = ", ".join(f"{Path(s).name} {was[s]:.0f}s to {cost[s]:.0f}s" for s in worst)
+    return (f"scripts/browser-spec-times.json is far off: its slowest shard takes {planned:.0f}s "
+            f"and {best:.0f}s is possible. Worst: {named}. Refresh it with "
+            "`scripts/browser-scope.py shard-refresh --write` on this run's design-check-times files.")
+
+
+def shard_drift(files: Sequence[str]) -> int:
+    """Warns about one run's times in the log and the step summary. Writes no table, exits 0."""
+    try:
+        runs, _ = _read_reports(files)
+        if not runs:
+            print("no `design-check-times-N/design-check.json`, so the table is not checked")
+            return 0
+        specs = all_specs()
+        said = drift_warning(specs, load_spec_times(), _run_times(runs, specs), matrix_shards())
+        if said:
+            print(f"::warning::{said}")
+            summary = os.environ.get("GITHUB_STEP_SUMMARY")
+            if summary:
+                with open(summary, "a", encoding="utf-8") as handle:
+                    handle.write(said + "\n")
+    except (OSError, ValueError) as error:
+        print(f"shard-drift could not read the run: {error}")
     return 0
 
 
@@ -1719,6 +1777,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     refresh = sub.add_parser("shard-refresh", help="re-time from design-check.json files")
     refresh.add_argument("files", nargs="+")
     refresh.add_argument("--write", action="store_true")
+    drift = sub.add_parser("shard-drift", help="warn when the times table is far off")
+    drift.add_argument("files", nargs="*")
     sub.add_parser("list", help="the scope, with each entry's reason")
     sub.add_parser("selftest", help="prove the matcher and the narrowing")
     args = parser.parse_args(argv)
@@ -1752,6 +1812,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
     if args.command == "shard-refresh":
         return shard_refresh(args.files, args.write)
+    if args.command == "shard-drift":
+        return shard_drift(args.files)
     if args.command == "history":
         return history(args.count)
     if args.command == "selftest":
