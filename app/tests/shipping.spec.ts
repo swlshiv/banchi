@@ -1152,6 +1152,7 @@ for (const width of [1440, 820]) {
         }
         /* Read at once, as below. */
         expect.soft(await standing.count(), 'two fills do not leave one toast').toBe(1)
+        await expect.soft(standing, 'the toast miscounts the orders with none').toContainText('2 of 2 parcel orders carry one; 0 do not.')
       },
       { first, name: WRONG_HYPHENS },
     )
@@ -1403,23 +1404,59 @@ test('an order canceled after the download is still warned on after a file witho
   await expect.soft(ship.locator('.shipping-left-out'), 'the count left out').toHaveText('1 canceled order left out')
 })
 
-test('a cancel the screen has not read when the next file is saved is warned on after the re-read', async ({ page }) => {
-  const cancel = await openParcels(page, threeKinds())
-  const asked = await serveFile(page, savedFile(VALUE_ORDER, WEIGHT_ORDER))
-  await readExport(page)
-  // Two saved files hold the order, so the words may name no single one.
-  await download(page, asked)
-  await download(page, asked)
-  const ship = page.locator('.shipping-ship')
-  await expect(ship, 'warned before any cancel').not.toContainText('Do not import')
+for (const width of [1440, 820]) {
+  test(`a cancel the screen has not read when the next file is saved is warned on after the re-read, and moves no lane head, at ${width}`, async ({
+    page,
+  }) => {
+    await setViewport(page, { width, height: 900 })
+    const cancel = await openParcels(page, threeKinds())
+    const asked = await serveFile(page, savedFile(VALUE_ORDER, WEIGHT_ORDER))
+    await readExport(page)
+    // Two saved files hold the order, so the words may name no single one.
+    for (let file = 0; file < 2; file += 1) {
+      /* Each download reads the ledger again, and that read must end before the cancel. */
+      const read = page.waitForResponse(/\/orders$/)
+      await download(page, asked)
+      await read
+    }
+    const ship = page.locator('.shipping-ship')
+    await expect(ship, 'warned before any cancel').not.toContainText('Do not import')
 
-  cancel(VALUE_ORDER)
-  await download(page, await serveFile(page, savedFile(WEIGHT_ORDER)))
+    const heads = async (): Promise<BoxRect[]> => {
+      await settleMotion(page)
+      return Promise.all((await page.locator('.shipping-chip').all()).map((head) => head.boundingBox()))
+    }
+    /* The last download's own read of the ledger is held, so its press is over when the cancel arrives. */
+    let answer = () => {}
+    const held = new Promise<void>((done) => (answer = done))
+    await page.route(/\/orders$/, async (route) => {
+      await held
+      await route.fallback()
+    })
+    cancel(VALUE_ORDER)
+    await download(page, await serveFile(page, savedFile(WEIGHT_ORDER)))
+    await expect(ship, 'control: the cancel is not read yet').not.toContainText('Do not import')
+    const before = await heads()
+    expect(before, 'control: the three lane heads are drawn').toHaveLength(3)
+    answer()
 
-  await expect.soft(ship.locator('.shipping-download-count'), 'the ledger was not read again').toHaveText('1 order')
-  await expect.soft(ship, 'the import card').toContainText(NEW_FILE)
-  await expect.soft(page.locator('.shipping-row').filter({ hasText: VALUE_ORDER }), 'the row').toContainText('In a file you saved')
-})
+    await expect.soft(ship.locator('.shipping-download-count'), 'the ledger was not read again').toHaveText('1 order')
+    await expect.soft(ship, 'the import card').toContainText(NEW_FILE)
+    await expect.soft(page.locator('.shipping-row').filter({ hasText: VALUE_ORDER }), 'the row').toContainText('In a file you saved')
+
+    const after = await heads()
+    expect
+      .soft(
+        after.filter((head, at) => !sameBox(before[at] as BoxRect, head)),
+        `a lane head moved with no press: ${JSON.stringify(before)} -> ${JSON.stringify(after)}`,
+      )
+      .toEqual([])
+    const warning = await page.getByRole('status').filter({ hasText: 'Do not import' }).boundingBox()
+    expect
+      .soft((warning?.y ?? 0) + (warning?.height ?? 0), 'the warning covers a lane head')
+      .toBeLessThanOrEqual(Math.min(...after.map((head) => head?.y ?? 0)))
+  })
+}
 
 /** Reload the page and read the same export again, which the server now answers with
  *  `VALUE_ORDER` canceled. */
@@ -1708,11 +1745,14 @@ test('a location on a row outside the parcel file is not called none found', asy
   const rows = threeKinds().rows.map((one) => (one.order === UNJUDGED_ORDER ? { ...one, stamp: 'Box 3' } : one))
   await fill(page, { rows, stamps: NO_PARCEL_STAMP })
   const ship = page.locator('.shipping-ship')
+  const note = ship.locator('.shipping-stamp-note')
 
-  await expect
-    .soft(page.locator('.bn-toasts .bn-toast'), 'the fill posts no toast, or its count does not name the parcel orders')
-    .toContainText('0 of 2 parcel orders carry one; 2 do not.')
-  await expect.soft(ship, 'the card does not count the parcel file').toContainText('0 of 2 carry a pick location, 2 do not.')
+  await expect.soft(note, 'the card does not count the parcel file').toContainText('0 of 2 carry a pick location, 2 do not.')
+  /* Read at once: a toast leaves by itself after five seconds, and a retry would wait it out. */
+  expect
+    .soft(await page.locator('.bn-toasts .bn-toast:not([data-leaving])').count(), 'a fill with no parcel order stamped posts a toast')
+    .toBe(0)
+  await expect.soft(note.locator(WARNING_GLYPH), 'no warning mark beside the sentence').toBeVisible()
   await expect.soft(ship, 'the card says none were found').not.toContainText('No pick locations found')
   await expect.soft(ship.getByRole('button', { name: 'Refill', exact: true }), 'the press did not turn to Refill').toBeVisible()
 })
@@ -1726,20 +1766,24 @@ test('every stamped parcel order canceled after the fill does not turn the card 
   await fill(page, { rows, stamps: { ledger_orders: 2, matched: 1, stamped: 1, unstamped: 1 } })
   const ship = page.locator('.shipping-ship')
   await expect(ship, 'control: the fill is counted').toContainText('1 of 2 carry a pick location')
+  await expect.soft(ship, 'the card, for one order with none').toContainText('1 of 2 carry a pick location, 1 does not.')
+  await expect
+    .soft(page.locator('.bn-toasts .bn-toast'), 'the toast, for one order with none')
+    .toContainText('1 of 2 parcel orders carry one; 1 does not.')
 
   cancel(VALUE_ORDER)
   await download(page, asked)
   await expect(ship.locator('.shipping-left-out'), 'control: the card saw the cancel').toContainText('1 canceled order left out')
 
-  await expect.soft(ship, 'the card does not count the order still going').toContainText('0 of 1 carry a pick location, 1 do not.')
+  await expect.soft(ship, 'the card does not count the order still going').toContainText('0 of 1 carry a pick location, 1 does not.')
   await expect.soft(ship, 'the card says none were found').not.toContainText('No pick locations found')
   await expect.soft(ship.getByRole('button', { name: 'Refill', exact: true }), 'the press lost the name Refill').toBeVisible()
   await expect.soft(ship.getByRole('button', { name: 'Locations', exact: true }), 'the press is renamed with no press').toHaveCount(0)
 })
 
 for (const { over, says } of [
-  { over: [VALUE_ORDER], says: '1 needs more than a label’s 3.' },
-  { over: [VALUE_ORDER, WEIGHT_ORDER], says: '2 need more than a label’s 3.' },
+  { over: [VALUE_ORDER], says: '1 needs more than 3 locations.' },
+  { over: [VALUE_ORDER, WEIGHT_ORDER], says: '2 need more than 3 locations.' },
 ]) {
   test(`parcel orders over a label’s 3 are named as the reason, ${over.length} of them, and never none found`, async ({
     page,
