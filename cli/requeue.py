@@ -297,7 +297,7 @@ class RefreshPlan:
                 path = game_join.catalog.read_in.get(tcgcsv.sku_cell(match.row))
                 by_file.setdefault(path, []).append(match.row)
             for path, rows in by_file.items():
-                at, name = cmd_join._skus_stamp(game_join.source if path is None else runs.describe_source(path))
+                at, name = cmd_join._skus_stamp(game_join.source)
                 skus_walk.apply_rows(rows, at=at, source=name, skus=writable.skus, events=writable.inventory.events)
         disputed = cmd_join._bind_matched(
             writable, SimpleNamespace(joins=self.joins, join_reads=self.join_reads)

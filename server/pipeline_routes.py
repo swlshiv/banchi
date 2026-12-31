@@ -6743,7 +6743,7 @@ def do_queue_refresh(payload: dict) -> dict:
                 {**_summary(files.runs_dir() / run, names), "game_display": " and ".join(sorted(games)), "left": sum(games.values())}
                 for run, games in sorted(held.items(), key=lambda row: (sorted(row[1]), row[0]))
             ],
-            "again": again,
+            "again": True,
             "games": sorted({game_of(cards[key]) for key in keys if key in cards}),
         }
 
