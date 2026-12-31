@@ -9696,7 +9696,7 @@ def _sent_copy_listing(
     for sale under the old SKU are fewer than may be live: the copies on hand that can back it, less
     those `leaving`, less those open orders hold. What may be live (`server/send_routes.may_be_live`)
     is the last reading, whatever its age, and each copy sent and not read since, less what orders
-    placed after that reading took. Where enough stay, a copy counts as sent only where its
+    placed after that reading took off what stays. Where enough stay, a copy counts as sent only where its
     SKU has fewer copies unsent than are `leaving` (D147): nothing says which copy went, so while
     enough are unsent the act takes those. `leaving` is more than one only for an act that moves
     several copies off one SKU. An unreadable count raises.
@@ -9717,7 +9717,7 @@ def _sent_copy_listing(
     if unsent and moving <= 0:
         return None
     stay = len(pool.keys) - moving - snapshot.ledger.open_quantity(card.sku)
-    live, receipts = send_routes.may_be_live(str(card.sku), entry, snapshot.send_claims, snapshot.ledger)
+    live, receipts = send_routes.may_be_live(str(card.sku), entry, snapshot)
     take_down = min(live, live - stay)
     if take_down > 0:
         raise _still_live(snapshot, key, card, take_down, leaving, receipts, then=then)
@@ -9771,6 +9771,14 @@ def _still_live(
             f" A new read of TCGplayer decides. On the Runs screen press Refresh, and in the sheet that "
             f"opens press Fetch your live listings, then Match the store. Then {then}. If it still waits, "
             f"take {copies} down on TCGplayer and do the same again."
+        )
+    # NOTHING RECORDS WHOSE CARD A HAND MARK WAS, so an open order still holds its copy beside the mark.
+    # A pull for the order records it, and then the sale counts once.
+    if not unchecked and snapshot.ledger.open_quantity(card.sku):
+        said += (
+            f" An open order still holds a copy of this listing. If a card you already marked sold was for "
+            f"that order, do this instead: on Inventory press Bring this card back on it, pull it for the "
+            f"order, then {then}."
         )
     return BadRequest(HTTPStatus.CONFLICT, "old_sku_still_live", said, data=data)
 
@@ -10960,9 +10968,10 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
 
     THREE LIMITS. A downloaded file uploaded after its second check puts copies live that nothing
     counts. A sale that no order shows yet, already off `live` by a newer read, holds no card here.
-    A shipped order whose card is not marked pulled still counts that card as staying.
+    A shipped order whose card is neither pulled nor marked sold still counts that card as staying.
 
-    A HAND MARK LOWERS NOTHING that may be live (D100, D115): the card may have sold somewhere else.
+    A HAND MARK BY ITSELF LOWERS NOTHING that may be live (D100): the card may have sold somewhere
+    else. Where an order's copy takes the mark (`Ledger.order_sales`), that order's sale counts.
 
     THE NEW SKU GETS NO LISTING WRITE. Choosing a catalog row is not pushing one — that stays
     `emit`'s job (D54) — so nothing here touches the new SKU's `pushed`/`staged`/`live`.

@@ -3868,13 +3868,18 @@ def waiting_take_off_says(sku: str, then: str) -> Optional[str]:
     return f"{where} Open Pricing{after}, so Banchi can check TCGplayer. Once it has, {then}."
 
 
-def may_be_live(sku: str, listing, claims, ledger) -> Tuple[int, List[dict]]:
+def may_be_live(sku: str, listing, store) -> Tuple[int, List[dict]]:
     """The copies of `sku` that may be live now, which a correction must leave cards for, and the
     receipts of the sends not read since. It is the last reading's `live` and `unchecked_sent`, less
-    what orders placed after the latest reading took (`Ledger.taken_after`), floored at 0 after the
-    sum. A card marked sold by hand lowers nothing: the mark does not lower TCGplayer's figure
-    (D100), and a sale made there shows at the next reading."""
-    unchecked, records = unchecked_sent(sku, listing, claims)
+    what orders placed after the latest reading took, floored at 0 after the sum.
+
+    AN ORDER TAKES OFF ONLY WHAT NO LONGER STAYS (`Ledger.order_sales`, the send's own reading): each
+    card pulled for it, each copy it owes before its cards go out, and each copy that a card marked
+    sold stands for. A copy filled by hand, shipped or stood down with no such card takes nothing
+    off, since its card still reads as on the shelf. A mark that no order's copy takes lowers nothing
+    either: the mark does not lower TCGplayer's quantity (D100), and a sale made there shows at the
+    next reading."""
+    unchecked, records = unchecked_sent(sku, listing, store.send_claims)
     # A READING THAT LEAVES THE FIGURE AS IT WAS moves no `live_as_of`, so the later time counts.
     since = max(
         filter(None, map(store_clock.parse, (listing.live_as_of, pipeline_routes._live_read_at(sku)))),
@@ -3883,7 +3888,14 @@ def may_be_live(sku: str, listing, claims, ledger) -> Tuple[int, List[dict]]:
     if since is None:
         # NEVER READ: only an order placed after the oldest of those sends can have bought a copy of one.
         since = min(filter(None, (store_clock.parse(record.get("at")) for record in records)), default=None)
-    taken = ledger.taken_after(sku, since) if since is not None else 0
+    taken = 0
+    if since is not None:
+        # ONLY AN ORDER SURELY PLACED AFTER THE READING is not in its figure already.
+        taken = sum(
+            len(sale.pulled) + sale.owed + sale.marked
+            for sale in Reading([], store).order_sales(sku, since)
+            if (store_clock.earliest_moment(sale.order.placed_at) or since) > since
+        )
     return max(0, int(listing.live) + unchecked - taken), records
 
 
@@ -5372,7 +5384,7 @@ def _master_take_off(
         if leaving is not None:
             entry = inventory.listings.get(sku)
             # The correction's own test: a stay below zero asks no more of what may be live than zero does.
-            if entry is not None and may_be_live(sku, entry, snapshot.send_claims, snapshot.ledger)[0] > max(on_hand, 0):
+            if entry is not None and may_be_live(sku, entry, snapshot)[0] > max(on_hand, 0):
                 raise _uncounted(sku)
             return {"take_off": _room_take(TAKE_MATCHES, sku)}
         _, card = _master_card(box, index)
