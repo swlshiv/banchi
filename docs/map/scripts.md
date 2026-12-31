@@ -54,7 +54,6 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
 - `scripts/demo-histories.py` — `make demo-histories`: records every demo card's price history, all four ranges, from infinite-api into a NEW dated directory under `fixtures/demo-price-history/`, on the owner's Mac only, with the browser User-Agent the owner allows there (D216) and never from CI.
   - Decisions: `D278`, `D216`, `D219`
 - `scripts/demo-hold.py` — The demo workflow's hold.
-  - Decisions: none
 - `scripts/demo-mirror-daily-photos-selftest.py` — `make demo-mirror-daily-photos-selftest`: the weekly mirror ships every photograph its bundle names.
   - Decisions: `D172`, `D193`
 - `scripts/demo-mirror-daily.py` — The weekly demo refresh on the owner's Mac (the owner can also run `make demo-mirror` by hand).
@@ -150,7 +149,6 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
 - `scripts/launch-config.py` — Writes `.claude/launch.json` for THIS checkout's dev port, which is what the Browser pane opens. <!-- ste-disable-line STALE003 -->
   - Decisions: `D261`, `D18`, `D43`
 - `scripts/launchagent.py` — The shared launchd install and remove for a daily or weekly job on the owner's Mac, main tree only.
-  - Decisions: none
 - `scripts/layout-transition-allow.json` — The layout properties allowed to transition, by file, selector and property, each with its reason.
 - `scripts/machine-words-allow.json` — The shrinking offender list for the no-mechanism-on-screen row, file to word to lane.
   - Decisions: `D196`, `D284`

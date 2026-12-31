@@ -25,7 +25,7 @@ WHAT COULD GO WRONG WITHOUT EACH PIECE, PROVED BELOW.
       wrongly reuses another store's cached routes, or a copy with an unchanged mtime never
       resumes at all
 
-REVIEW ROUND 2 ADDED ONE MORE, FOUND BY THE REVIEWER, NOT BY THIS FILE:
+ONE MORE FAILURE, THROUGH THE SERVER PROCESS:
   (f) a stateful POST (`POST /shipping/batches`, whose id lives only in the SERVER
       PROCESS's own memory, `server/shipping_routes.py:_BATCHES`) is cached the moment it
       succeeds, before its dependent GET does -> a kill in between strands that GET

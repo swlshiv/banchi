@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the public demo as a mirror of the owner's real store, with every address blank.
 
-THE OWNER'S RULING (docs/specs/demo.md §13): peers browse the app
+WHAT IS PUBLISHED (docs/specs/demo.md §13): peers browse the app
 as if in the owner's store, on a public link. A full mirror, the photograph payload capped at
 512 MB, buyers' full real names, and no address ever: every address field is blank. This
 replaces the invented store (`demo-seed.py`) as what the published page shows.
