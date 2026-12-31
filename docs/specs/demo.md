@@ -166,7 +166,9 @@ override assumes `/`, so every asset reference 404s under a subpath. That failur
 `make demo-static DEMO_BASE="/${GITHUB_REPOSITORY#*/}/"`. A repository rename then cannot leave a
 stale path in the artifact. The Makefile's `DEMO_BASE ?= /$(DEMO_REPO)/` is a fallback for a
 hand-run build and may go stale. `make demo-preview` serves `dist-demo/` through `vite preview`
-with the same `--base`, so a link that resolves in preview resolves published.
+with the same `--base`, so a link that resolves in preview resolves published. Each checkout
+previews on its own port (`server/ports.py` `preview_port`; 4173 in the primary checkout).
+`DEMO_PORT=<n>` picks one by hand.
 
 ## 8. What a published page cannot do, refused by name
 

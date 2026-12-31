@@ -1910,9 +1910,14 @@ demo-static: demo-mirror-install
 # Serve the built demo exactly as a static host would, base path and all. `vite preview`
 # honours the same `base`, so a link that works here works published — which is the only
 # way to catch a base-path mistake before somebody else does.
+# The port is this checkout's own (`server/ports.py` `preview_port`): 4173 in the primary
+# checkout, 4200-4499 elsewhere. DEMO_PORT=<n> picks one by hand. A taken port fails.
 demo-preview:
 	$(NPM_GUARD)
-	@cd app && DEMO_BASE=$(DEMO_BASE) npx vite preview --outDir ../dist-demo --port 4173 --strictPort
+	$(PORT_CLAIM)
+	@port="$(DEMO_PORT)"; \
+	[ -n "$$port" ] || port=$$(python3 -c 'from server import ports; print(ports.preview_port())') || exit 1; \
+	cd app && DEMO_BASE=$(DEMO_BASE) npx vite preview --outDir ../dist-demo --port "$$port" --strictPort
 
 # `demo-freshness`, which compared app/demo/bundle.json against the wire it was recorded
 # against, and `demo-determinism`, which compared two `make demo` runs' recorded CONTENT
