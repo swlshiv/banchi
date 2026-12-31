@@ -4364,7 +4364,7 @@ function QueueRefresh({
             >
               Banchi holds no TCGplayer card list for {unreadGames}, so it
               could not check {unread.total === 1 ? 'it' : 'them'}. To get {unread.runs.length > 1 ? 'them' : 'one'},{' '}
-              {unread.runs.length === 0 ? `open Runs, open a run of ${unreadGames}` : openLinks(unread.runs)}, open its
+              {unread.runs.length === 0 ? `open Runs, open a run of their game` : openLinks(unread.runs)}, open its
               Match step and press Fetch from TCGplayer.
               {unread.again === true ? ' Then re-check again, because some of these cards are in other runs.' : ''}
               {unlinked(unread.total, unread.runs)}
