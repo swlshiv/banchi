@@ -2419,6 +2419,17 @@ resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
 say("t7-after")
 """
 
+# A one-shot job: one line to its own log, then its own exit code.
+_JOB_LINE = r"""
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from store import records
+
+records.append(Path(sys.argv[2]), "2026-12-29T23:10:00 t7 verdict")
+sys.exit(7)
+"""
+
 
 def check_a_log_that_cannot_be_written(checks: Checks) -> None:
     checks.note("")
@@ -2495,6 +2506,18 @@ def check_a_log_that_cannot_be_written(checks: Checks) -> None:
             checks.ok(
                 any(re.match(r"\[?\d{4}-\d\d-\d\d[T ][\d:.]+Z?\]? t7-after$", ln) for ln in lines),
                 f"{who}: the line after the loss starts on its own line, with its time", said)
+
+        # A job ends before a later write could count its loss, so the failed write itself says it.
+        job_log = copy.parent / "job.log"
+        job_log.mkdir()  # a folder where the job's log stands: no line can be added to it
+        ran = subprocess.run(
+            [sys.executable, "-c", _JOB_LINE, str(copy), str(job_log)], cwd=copy, env=env,
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+    told = [ln for ln in ran.stderr.splitlines() if "was not written" in ln]
+    checks.equal(ran.returncode, 7, "a job whose log cannot be written keeps its own exit code")
+    checks.ok(
+        len(told) == 1 and f"{job_log} was not written: [Errno 21]" in told[0],
+        "and it says so once on its standard error, with the log and why", f"{told[:3]} {ran.stderr[-600:]}")
 
 
 def check_the_supervisor_leaves_the_capture_log(checks: Checks) -> None:
@@ -2967,6 +2990,13 @@ def check_what_happened_names_every_record(checks: Checks) -> None:
             (machine / f"{name}.log").write_text(f"2026-12-29T23:10:00 verdict of {name}\n", "utf-8")
         (copy / ".git" / "banchi-refusals.log").write_text("guard-command-text\n", "utf-8")
         _, said = _what_happened(copy, env, "2026-12-29", "23:10")
+        # The same question, with three `.out` files and the five consoles all written the morning after.
+        later = [machine / f"{name}.out" for name in ("price-refresh-daily", "demo-mirror-daily", "serve")]
+        for path in later[1:]:
+            path.write_text("unprinted-body\n", "utf-8")
+        for path in later + [path for path in [*planted, *older] if path.name == "console.log"]:
+            os.utime(path, (_utc(30, 14, 0).timestamp(),) * 2)
+        _, morning = _what_happened(copy, env, "2026-12-29", "23:10")
     wrong = []
     for path, count in planted.items():
         # By its stem, so the entry may name the record or the file.
@@ -2984,6 +3014,14 @@ def check_what_happened_names_every_record(checks: Checks) -> None:
     checks.ok(
         rescues.count("rescue-") == 3 and "more file" not in rescues,
         "(control) and a record of three files names all three, and counts no more", rescues or said[-900:])
+    outs = next((ln for ln in morning.splitlines() if ".out, written" in ln), "")
+    checks.ok(
+        outs.count(".out, written") == 3 and "more file" not in outs,
+        "three files written after the window are all named", outs or morning[-900:])
+    consoles = next((ln for ln in morning.splitlines() if "console.log" in ln), "")
+    checks.ok(
+        consoles.count("console.log, written") == 3 and consoles.endswith(", and 2 more files"),
+        "of five files written after the window, three are named and 2 more are counted", consoles or morning[-900:])
     checks.ok(
         "verdict of price-refresh-daily" in said and "verdict of demo-mirror-daily" in said,
         "a daily job's verdict shows at its local time", said[-900:])
