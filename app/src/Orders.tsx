@@ -57,7 +57,7 @@ import { PositionLabel } from './PositionLabel'
 import { RailFrame } from './RailFrame'
 import { sayPlace, placeSaid, placeWithoutCardOf, saysNoSpot, PLACE_UNKNOWN } from './position'
 import { isCanceled } from './revenueMath'
-import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, heldBackCopiesOf, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, soldCopiesOf, hasCopiesToShip, unshippingLines, statusOrdersOf, isShippedOnly, walksOnlyGoneOut, isShipped, hasGoneOut, lineReason, isShortReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, isStoodDown, worstStatus, ownsAWalkableBody, walkableOf, copiesBySku, totalCopies, withShorts, liveLinesOf, openOrdersWanting, STATUS_RANK, type BuyerGroup, type CopyCounts, type Status } from './orderBuyers'
+import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, heldBackCopiesOf, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, soldCopiesOf, hasCopiesToShip, unshippingLines, statusOrdersOf, isShippedOnly, walksOnlyGoneOut, isShipped, isGoneAtFeed, openAllGone, hasGoneOut, lineReason, isShortReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, isStoodDown, worstStatus, ownsAWalkableBody, walkableOf, copiesBySku, totalCopies, withShorts, liveLinesOf, openOrdersWanting, STATUS_RANK, type BuyerGroup, type CopyCounts, type Status } from './orderBuyers'
 import {
   applyTake,
   buyerLabel,
@@ -1148,6 +1148,15 @@ function joinPhrases(parts: string[]): string {
  *  several lines are offered the same copies (`copiesBySku`). */
 const pickOf = (line: ResolvedLine): number => Math.max(0, line.owed - line.outstanding)
 
+/** An open order of this buyer has a line with a copy on hand to pull. */
+const hasPick = (group: BuyerGroup, answers: ReadonlyMap<string, ResolvedOrder>): boolean =>
+  group.open.some((order) => (answers.get(order.key)?.lines ?? []).some((line) => pickOf(line) > 0))
+
+/** The buyers seen, within one view, as one who can be pulled (`pickable`) or with an order still to send
+ *  (`waiting`). `sig` names the view. */
+type Pins = { readonly sig: string | null; readonly pickable: ReadonlySet<string>; readonly waiting: ReadonlySet<string> }
+const NO_PINS: Pins = { sig: null, pickable: new Set(), waiting: new Set() }
+
 const HEADLINE_LABELS = ['copies owed', 'buyers', 'to pick', 'not in boxes'] as const
 
 function HeadlineStats({ values }: { readonly values: readonly ReactNode[] }) {
@@ -1673,7 +1682,7 @@ function putBackCopiesOf(payload: OrdersPayload | null): { readonly skus: string
  *  one buyer holds it. A bare number two buyers share opens neither and the screen says so
  *  (`isSharedOrderNumber`), because a guess would open the wrong buyer.
  *
- *  A link that names an order, buyer or search opens with Show empty and Hide unpullable off,
+ *  A link that names an order, buyer or search opens with Show empty and no buyer held back,
  *  so the row it names is listed, done or open (read once at mount, `restAtMount`).
  *
  *  This screen does not write it: the selection is a BUYER, so what it mirrors back is
@@ -3386,9 +3395,10 @@ export function Orders() {
  *  bargain: automate the lookup, never the decision.
  *
  *  A SHIPPED ORDER STAYS OPEN until it is stood down or completed (D63), and this is the one
- *  press that takes every open shipped order, one with a copy marked sold too. The old-orders
- *  panel below skips a part-sold order and goes by date (D203), and Pricing's press names only
- *  orders whose cards are on a send. A shipped order with no open line is not counted.
+ *  press that takes every open shipped order, one with a copy marked sold too, and an order under
+ *  a completed word the store does not close by itself. The old-orders panel below skips a
+ *  part-sold order and goes by date (D203), and Pricing's press names only orders whose cards are
+ *  on a send. An order with no open line is not counted.
  *
  *  The sentence names the status strings it found. */
 function BacklogPrompt({
@@ -3403,10 +3413,10 @@ function BacklogPrompt({
   /** A failed press of this panel, said above its button, and in the panel's place once the panel is gone. */
   readonly answer: ReactNode
 }) {
-  /* IT MATCHES THE POSITIVE AND FAILS CLOSED (`isShipped`, D113). A live order swept into a bulk close is
+  /* IT MATCHES THE POSITIVE AND FAILS CLOSED (`isGoneAtFeed`, D113). A live order swept into a bulk close is
      the one outcome this control must never produce, so a status it does not recognize, and none at all,
      are left open and visible. */
-  const candidates = useMemo(() => open.filter((row) => isShipped(row.status)), [open])
+  const candidates = useMemo(() => open.filter((row) => isGoneAtFeed(row.status)), [open])
   const statuses = useMemo(
     () => [...new Set(candidates.map((row) => row.status))].sort(),
     [candidates],
@@ -4084,20 +4094,17 @@ function PullStage({
   const [query, setQuery] = useViewParam('q')
   const [sort, setSort] = useSortParam<OrderSortKey>(SORT_AT_REST, { options: SORT_OPTIONS })
   const [hideUnknown, setHideUnknown] = useViewFlag('unknown', false)
-  /* THE LANDING VIEW IS THE PULLABLES (owner's ruling, 2026-09-28): a buyer with at least one card
-     on hand to pull. It is a hide toggle ON AT REST, the way Inventory's Hide sold is (D132), so
-     it is one click to widen, it is named in the "N of M" line, and its badge counts only a move
-     away from rest. A link that names its own view (a state, a status, a buyer, an order, a
-     search) opens with the toggle off: the link's answer is never hidden by the default. Read
-     once, at mount, so a pick made later never flips the rest state under the hand. */
+  /* EVERY OPEN BUYER WHO STILL WAITS FOR A CARD SHOWS AT REST, one with nothing on hand too (D270), so "Hide
+     unpullable" is off at rest. A buyer whose open orders are all shipped or completed at TCGplayer is held back,
+     counted on the count line, and shown by its press. Start Walk ticks only buyers with something to pick, and the
+     buyer opened first is one of them. A link that names its own view (a state, a status, a buyer, an order, a
+     search) holds no buyer back. Read once, at mount, so a pick made later never flips the rest state under the
+     hand. */
   const viewQuery = useViewQuery()
-  /* NOT IN THE PUBLISHED DEMO (a stopgap, named): "Walk N" over the pullable buyers ticks a set
-     (39 orders on the mirror) that the recording holds no plan for, and the demo refuses any
-     other ticked set, so the walk drew "Could not read where the copies are". The recording
-     has the walk-all set of every open buyer, so the demo lands with the toggle off. The cause
-     is `scripts/demo-record.py:default_view_walkable_orders`, now fixed; the committed mirror
-     still lacks the plan until the owner's `make demo-mirror` (DEBT60,
-     the pullable set is not recorded), after which this line goes. Module-local, like `OrdersShipStage.tsx`'s own, so an ordinary build folds it. */
+  /* NOT IN THE PUBLISHED DEMO (a stopgap, named, DEBT60): there Start Walk ticks every walkable buyer and no buyer
+     is held back, so the walk asks for the walk-all plan, which `app/tests/demo-coverage.spec.ts` reads. The demo
+     refuses a set its recording holds no plan for. The committed mirror holds the pickable set's plan too, so this
+     can go with that case. Module-local, like `OrdersShipStage.tsx`'s own, so an ordinary build folds it. */
   const IS_DEMO = __BN_DEMO__
   /* THE OLD URL VALUE STILL WORKS: `show=missing` was this facet's value before it was named Flagged. */
   useEffect(() => {
@@ -4105,8 +4112,8 @@ function PullStage({
     if (old.includes('missing')) patchViewQuery({ show: old.map((value) => (value === 'missing' ? FLAGGED_FACET : value)) })
   }, [viewQuery])
   const [restAtMount] = useState(() => !['show', 'status', 'buyer', 'order', 'q', 'unknown'].some((key) => viewQuery.has(key)))
-  const pullableAtRest = restAtMount && !IS_DEMO
-  const [hideUnpullable, setHideUnpullable] = useViewFlag('pullable', pullableAtRest)
+  const [hideUnpullable, setHideUnpullable] = useViewFlag('pullable', false)
+  const [showShipped, setShowShipped] = useViewFlag('shipped', false)
 
   /* THE SECOND TIER'S CACHE: real picks and places, fetched on demand for exactly the orders
    *  this screen is looking at (`POST /orders/picks`, `server/capture_server.py:do_orders`'s
@@ -4318,17 +4325,23 @@ function PullStage({
   const passesSearch = (group: BuyerGroup) =>
     matchQuery(query, { text: [group.name, buyerLabel(group), ...group.orders.map((order) => order.number), ...group.orders.map(shipToOf)] })
   /* A buyer still owed a copy that is on hand. A finished or done buyer has nothing to pull and
-     stays: the default hides open buyers only. */
-  const groupPullable = (group: BuyerGroup) =>
-    group.open.length === 0 ||
-    group.open.some((order) => (answers.get(order.key)?.lines ?? []).some((line) => pickOf(line) > 0))
-  /* MEMBERSHIP IS FROZEN WHEN TAKEN (D181, D313): a sale that takes a buyer's last on-hand card
-     must not drop the buyer from the list under the hand. `pinned` is who was pullable when the
-     view was last set by an explicit input (the same moment `take` below is retaken), and stays
-     shown until the next one. A buyer who BECOMES pullable still shows at once. */
-  const kept = (group: BuyerGroup) => groupPullable(group) || pinned.has(group.key)
+     stays: "Hide unpullable" hides open buyers only. */
+  const groupPullable = (group: BuyerGroup) => group.open.length === 0 || hasPick(group, answers)
+  /* MEMBERSHIP IS FROZEN WHEN TAKEN (D181, D313): a sale that takes a buyer's last on-hand card, or closes the last
+     order still to send, must not drop the buyer from the list under the hand. `pins` is who was pullable, and who had
+     an order to send, when the view was last set by an explicit input (the same moment `take` below is retaken), and
+     they stay until the next one. A buyer who BECOMES either still shows at once. */
+  const [pins, setPins] = useState<Pins>(NO_PINS)
+  const kept = (group: BuyerGroup) => groupPullable(group) || pins.pickable.has(group.key)
   const passesPullable = (group: BuyerGroup) => !hideUnpullable || kept(group)
   const passesHide = (group: BuyerGroup) => passesHideUnknown(group, hideUnknown, answers) && passesPullable(group)
+  /* AT REST: opened by no link, Show still on Open alone, no status picked. A pick that moves from that holds no buyer
+     back. */
+  const restsAt = (picks: readonly ShowValue[]) =>
+    !IS_DEMO && restAtMount && statuses.length === 0 && picks.length === 1 && picks[0] === 'open'
+  const resting = restsAt(shows)
+  const waits = (group: BuyerGroup) => !openAllGone(group) || pins.waiting.has(group.key)
+  const passesGone = (group: BuyerGroup, picks: readonly ShowValue[]) => showShipped || !restsAt(picks) || waits(group)
   /* A shortage two buyers share is neither buyer's own, so their pills stay as they are. "Partly picked" still lists
      them: Home counts their orders (`missingCopies`), and its press opens this list. */
   const sharedShort = useMemo(() => {
@@ -4413,22 +4426,22 @@ function PullStage({
     [drawerPlan, drawerCounts],
   )
 
-  const basisSig = [sort.key, sort.dir, shows.join(','), statuses.join(','), query, hideUnknown, hideUnpullable, drawerPlan !== null].join('\u0000')
-  const [pinSig, setPinSig] = useState<string | null>(null)
-  const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set())
-  /* PINNED ONLY GROWS WITHIN ONE VIEW: a buyer seen pullable is pinned at once (the first read
-     may land after the view was taken), and a sale can only remove pull, never a pin. */
-  const pinsNow = pinSig === basisSig ? pinned : new Set<string>()
+  const basisSig = [sort.key, sort.dir, shows.join(','), statuses.join(','), query, hideUnknown, hideUnpullable, showShipped, drawerPlan !== null].join('\u0000')
+  /* PINNED ONLY GROWS WITHIN ONE VIEW: a buyer seen pullable, or with an order to send, is pinned at once (the first
+     read may land after the view was taken), and a sale can only remove either, never a pin. */
+  const pinsNow = pins.sig === basisSig ? pins : NO_PINS
   /* Only a buyer with open work: one with none passes without a pin, and a pin taken then would
      keep it in the list when an Undo reopens it with nothing on hand. */
-  const toPin = allGroups.filter((group) => group.open.length > 0 && groupPullable(group) && !pinsNow.has(group.key))
-  if (pinSig !== basisSig || toPin.length > 0) {
-    setPinSig(basisSig)
-    setPinned(new Set([...pinsNow, ...toPin.map((group) => group.key)]))
+  const unpinned = (has: (group: BuyerGroup) => boolean, pinned: ReadonlySet<string>) =>
+    allGroups.filter((group) => group.open.length > 0 && !pinned.has(group.key) && has(group)).map((group) => group.key)
+  const newPickable = unpinned(groupPullable, pinsNow.pickable)
+  const newWaiting = unpinned((group) => !openAllGone(group), pinsNow.waiting)
+  if (pins.sig !== basisSig || newPickable.length > 0 || newWaiting.length > 0) {
+    setPins({ sig: basisSig, pickable: new Set([...pinsNow.pickable, ...newPickable]), waiting: new Set([...pinsNow.waiting, ...newWaiting]) })
   }
   const base = allGroups
   const freshShownGroups = sortGroups(
-    base.filter((group) => passesFeed(group) && passesSearch(group) && passesHide(group) && passesShow(group)),
+    base.filter((group) => passesFeed(group) && passesSearch(group) && passesHide(group) && passesShow(group) && passesGone(group, shows)),
     sort,
     readyOf,
     sortInputs,
@@ -4465,6 +4478,17 @@ function PullStage({
   }
   const shownGroups = applyTake(freshShownGroups, take)
 
+  /* THE BUYER OPENED AT REST IS ONE WHO CAN BE PULLED, when there is one. The pick is held for the view (D313): a buyer
+     above who gains a card later does not take the selection. A render that is about to retake reads the fresh order.
+     Nothing is held in a render that has not yet taken a finished buyer (`seenGroups`): the list it draws lacks them. */
+  const [opening, setOpening] = useState<{ readonly sig: string; readonly key: string } | null>(null)
+  const ordered = takeSig === basisSig && take.size > 0 ? shownGroups : freshShownGroups
+  const heldOpening = opening?.sig === basisSig && ordered.some((group) => group.key === opening.key) ? opening.key : null
+  const openingKey = resting ? (heldOpening ?? (ordered.find(groupPullable) ?? ordered[0])?.key ?? null) : (ordered[0]?.key ?? null)
+  if (resting && seenGroups === allGroups && openingKey !== null && (opening?.sig !== basisSig || opening.key !== openingKey)) {
+    setOpening({ sig: basisSig, key: openingKey })
+  }
+
   /* EACH OPTION'S COUNT IS THE ROWS IT WOULD SHOW, under the other facets (FilterChips' rule). */
   const facets: readonly FilterFacet[] = [
     {
@@ -4477,7 +4501,8 @@ function PullStage({
             matchesShow(group, value) &&
             passesFeed(group) &&
             passesSearch(group) &&
-            passesHide(group),
+            passesHide(group) &&
+            passesGone(group, [value]),
         ).length,
       })).filter((option) => (option.value !== 'unresolved' && option.value !== FLAGGED_FACET && option.value !== NONE_LEFT_FACET) || option.count > 0),
     },
@@ -4503,8 +4528,13 @@ function PullStage({
       passesFeed(group) &&
       passesSearch(group) &&
       passesShow(group) &&
+      passesGone(group, shows) &&
       passesHideUnknown(group, hideUnknown, answers),
   ).length
+  /* How many more rows the press on the count line would show. */
+  const shippedCount = resting
+    ? base.filter((group) => !waits(group) && passesFeed(group) && passesSearch(group) && passesHide(group) && passesShow(group)).length
+    : 0
 
   /* ------------------------------------------------------------------- the walk's selection */
 
@@ -4578,12 +4608,18 @@ function PullStage({
 
   /* Keyed by the keys drawn, not by the array's identity: the list is rebuilt every render. */
   const shownSig = shownGroups.map((group) => group.key).join('\n')
-  const tickableKeys = useMemo(
+  /* ONLY A BUYER WITH SOMETHING TO PICK IS TICKED. The demo ticks every walkable buyer (`IS_DEMO`). */
+  const pickSig = shownGroups.filter((group) => IS_DEMO || kept(group)).map((group) => group.key).join('\n')
+  const tickableKeys = useMemo(() => {
+    const pickable = new Set(pickSig.split('\n'))
     /* A ticked buyer whose last order a sale closed keeps the tick while the row is drawn, so the
        walk's head, the bar and the list stay where they are (D313). */
-    () => new Set(shownSig.split('\n').filter((key) => key !== '' && (walkTicked.has(key) || (walkableByGroup.get(key)?.length ?? 0) > 0))),
-    [shownSig, walkableByGroup, walkTicked],
-  )
+    return new Set(
+      shownSig
+        .split('\n')
+        .filter((key) => key !== '' && (walkTicked.has(key) || (pickable.has(key) && (walkableByGroup.get(key)?.length ?? 0) > 0))),
+    )
+  }, [shownSig, pickSig, walkableByGroup, walkTicked])
   /* A TICK DOES NOT SURVIVE A FILTER THAT HIDES ITS ROW, AND FILTERING BACK DOES NOT BRING IT
    * BACK (§12 answer 1, the owner's ruling 2026-09-18): a real prune of the stored set, never a
    * render-time intersection. AND THE WALK SAYS SO (UX-182): the number of buyers a filter took
@@ -4607,14 +4643,14 @@ function PullStage({
   const selected = buyerQ !== '' ? buyerQ : orderQ !== '' ? (groupForOrderKey(groups, orderQ)?.key ?? null) : null
 
   /* THE SELECTION IS ALWAYS A ROW THE LIST DRAWS (UX-235): a filter that hides the selected
-     buyer moves the selection to the first row shown, never to a buyer the list hides. */
+     buyer moves the selection to the opening pick, never to a buyer the list hides. */
   /* A bare order number two buyers share opens neither (a plain notice says so, below). */
   const sharedNumber = buyerQ === '' && orderQ !== '' && isSharedOrderNumber(groups, orderQ)
   const selectedKey = sharedNumber
     ? null
     : selected !== null && shownGroups.some((group) => group.key === selected)
       ? selected
-      : (shownGroups[0]?.key ?? null)
+      : openingKey
   const selectedGroup = allGroups.find((group) => group.key === selectedKey) ?? null
   const manageGroup = allGroups.find((group) => group.key === manageKey) ?? null
 
@@ -4884,13 +4920,18 @@ function PullStage({
       facets={facets}
       value={picked}
       onChange={setPicked}
-      count={{ shown: shownGroups.length, total: base.length, noun: { one: 'buyer', many: 'buyers' } }}
+      count={{
+        shown: shownGroups.length,
+        total: base.length,
+        noun: { one: 'buyer', many: 'buyers' },
+        aside: { count: shippedCount, words: 'already shipped', press: 'Show Shipped', shown: showShipped, onChange: setShowShipped },
+      }}
       search={{ query, onChange: setQuery, placeholder: 'Buyer or order…', label: 'Search Buyers' }}
       sort={{ options: SORT_OPTIONS, value: sort, onChange: setSort, defaultValue: SORT_AT_REST }}
       hide={[
         ...(unpullableCount === 0 && !hideUnpullable
           ? []
-          : [{ checked: hideUnpullable, onChange: setHideUnpullable, label: 'Hide unpullable', count: unpullableCount, defaultChecked: pullableAtRest }]),
+          : [{ checked: hideUnpullable, onChange: setHideUnpullable, label: 'Hide unpullable', count: unpullableCount }]),
         ...(unknownCount === 0 && !hideUnknown ? [] : [{ checked: hideUnknown, onChange: setHideUnknown, label: 'Hide unknown', count: unknownCount }]),
       ]}
       beside={storeControls}
@@ -5853,6 +5894,10 @@ function BuyerRow({
   const figures = figuresOf(group, answers)
   /* An order that shipped says so here in one word of plain text, never a chip (`saysShipped`). */
   const shipped = group.orders.filter(saysShipped).length
+  /* NOTHING ON HAND IS SAID ON THE ROW, in the facet's own word. A buyer walked for shipped orders alone is short of
+     nothing (D63). */
+  const nothingOnHand =
+    figures.owed > 0 && !walksOnlyGoneOut(group) && group.open.every((order) => answers.has(order.key)) && !hasPick(group, answers)
   const ref = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (selected) ref.current?.scrollIntoView({ block: 'nearest' })
@@ -5881,6 +5926,10 @@ function BuyerRow({
         ) : status === 'done' || group.open.length === 0 ? (
           <>
             <b>{figures.sold}</b> sold
+          </>
+        ) : nothingOnHand ? (
+          <>
+            <b>{figures.owed}</b> {groupFacetCopies(group, answers, FLAGGED_FACET).copies >= figures.owed ? 'flagged' : 'short'}
           </>
         ) : (
           /* The number only: the headline's "copies owed" says the unit once (the owner's ruling). */

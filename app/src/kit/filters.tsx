@@ -5,7 +5,7 @@ import { Icon } from './Icon'
 import { Button, FailureNotice, IconButton, Pill } from './index'
 import { Popover, Sheet } from './overlay'
 import { atRest, restPicks } from './viewState'
-import { Count, FilterChips, FilterCount, SortControl, type FilterFacet, type FilterValue, type SortOption, type SortValue } from './data'
+import { Count, FilterChips, FilterCount, SortControl, countText, type FilterFacet, type FilterValue, type SortOption, type SortValue } from './data'
 import { SearchField } from '../SearchField'
 import './filters.css'
 
@@ -92,6 +92,15 @@ export type FilterBarCount = {
    *  line leads with the card, the typed search text drops out of its "filtered by" words
    *  (the card stands for it), and Show All (`onShowAll`) takes Clear's place. */
   readonly card?: { readonly name: string; readonly onShowAll: () => void }
+  /** Rows the resting view leaves out that no facet names. While they are left out, the line says `count` and `words`
+   *  after "N of M" and draws `press`, which shows them. Once `shown`, Clear leaves them out again. */
+  readonly aside?: {
+    readonly count: number
+    readonly words: string
+    readonly press: string
+    readonly shown: boolean
+    readonly onChange: (shown: boolean) => void
+  }
   /** Ask which card (`FilterCount`'s `onAsk`). Pass it only while the search matches several. */
   readonly onAsk?: () => void
   /** The count line's element: the anchor of a panel opened under it. */
@@ -220,11 +229,14 @@ export function FilterBar<K extends string = string>({
     ...(typed === '' ? [] : [`“${typed}”`]),
     ...hides.filter((one) => one.checked && !(one.defaultChecked ?? false) && (one.count ?? 1) > 0).map((one) => one.label),
   ]
-  const clearable = active > 0 || typed !== '' || hideMoved
+  const aside = count.aside
+  const leftOut = aside !== undefined && !aside.shown && aside.count > 0 ? aside : null
+  const clearable = active > 0 || typed !== '' || hideMoved || aside?.shown === true
   const clearAll = () => {
     onChange(Object.fromEntries(facets.map((facet) => [facet.key, restPicks(facet)])))
     if (typed !== '') search?.onChange('')
     for (const one of hidesMoved) one.onChange(one.defaultChecked ?? false)
+    if (aside?.shown === true) aside.onChange(false)
   }
 
   return (
@@ -298,7 +310,7 @@ export function FilterBar<K extends string = string>({
         <FailureNotice failure={search.failure} title="The search did not answer." onRetry={search.onRetry} retryLabel="Try Again" compact />
       )}
 
-      {count.quietAtRest === true && words.length === 0 && count.shown === count.total ? null : (
+      {count.quietAtRest === true && words.length === 0 && leftOut === null && count.shown === count.total ? null : (
         <FilterCount
           shown={count.shown}
           total={count.total}
@@ -308,6 +320,8 @@ export function FilterBar<K extends string = string>({
           card={count.card?.name}
           onShowAll={count.card?.onShowAll}
           onAsk={count.onAsk}
+          also={leftOut === null ? undefined : `${countText(leftOut.count)} ${leftOut.words}`}
+          offer={leftOut === null ? undefined : { label: leftOut.press, onPress: () => leftOut.onChange(true) }}
           lineRef={count.lineRef}
         />
       )}

@@ -141,6 +141,7 @@ export function FilterCount({
   card,
   onShowAll,
   onAsk,
+  offer,
   lineRef,
   className,
 }: {
@@ -149,6 +150,8 @@ export function FilterCount({
   readonly noun?: { readonly one: string; readonly many: string }
   /** A second figure of the same list, said after the first: `1 narrowed`. */
   readonly also?: string
+  /** The press for the rows `also` counts (`Show Shipped`). Drawn before Clear. */
+  readonly offer?: { readonly label: string; readonly onPress: () => void }
   /** The active filters, in words: `['Pokémon', 'Rare']`. */
   readonly filters?: readonly string[]
   readonly onClear?: () => void
@@ -213,6 +216,18 @@ export function FilterCount({
           Show All
         </button>
       ) : null}
+      {offer === undefined ? null : (
+        <button
+          type="button"
+          className="bn-filtercount-clear"
+          onClick={() => {
+            line.current?.focus()
+            offer.onPress()
+          }}
+        >
+          {offer.label}
+        </button>
+      )}
       {card === undefined && narrowed && onClear !== undefined ? (
         <button
           type="button"

@@ -318,7 +318,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/orderBatch.ts` — One batch of the order fetch (every status, unmoved held orders skipped), stored and its buyers named: the step Orders loops and the Send card presses once (`D273`).
   - Decisions: `D193`, `D273`
 - `app/src/orderBuyers.ts` — GROUPS `GET /orders`' flat rows BY PERSON, pure and no wire call of its own (`D193`).
-  - Decisions: `D193`, `D121`, `D304`, `D287`, `D13`, `D63`, `D69`, `D97`, `D285`, `D212`, `D296`
+  - Decisions: `D193`, `D121`, `D304`, `D287`, `D13`, `D63`, `D69`, `D97`, `D285`, `D212`, `D296`, `D113`
 - `app/src/orderPaste.ts` — THE ONE PLACE IN THIS APP THAT DECIDES WHAT LEAVES THE BROWSER ABOUT A PURCHASE (D69, amended by `D193`). It reads a paste in this repo's field names or TCGplayer's.
   - Decisions: `D193`, `D69`, `D13`, `D63`
 - `app/src/orderReasons.ts` — The order-line vocabulary on this side of the wire — the six reasons pipeline/orders.py:LINE_REASONS enumerates, their human labels and their remedies.

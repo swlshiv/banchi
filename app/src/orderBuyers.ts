@@ -226,6 +226,14 @@ export function isShipped(status: string | null): boolean {
   return (status ?? '').trim().toLowerCase().startsWith('shipped')
 }
 
+/** TCGplayer's own word says nothing of this order is left to send: shipped, or completed. The Add Orders sheet's
+ *  stand-down and the list's hold at rest both ask it. A positive match: a word it does not know stays on screen
+ *  (D113). */
+export function isGoneAtFeed(status: string | null): boolean {
+  // eslint-disable-next-line no-restricted-syntax -- fixed wire-status word, not a typed query.
+  return isShipped(status) || (status ?? '').trim().toLowerCase().startsWith('completed')
+}
+
 /** The feed says these cards went out: a shipped order, open or not, or a completed one, which is `terminal` and not
  *  canceled. `store/orders.py` `has_gone_out` is the store's side of this. */
 export function hasGoneOut(order: OrderRow): boolean {
@@ -510,6 +518,11 @@ export function isShippedOnly(group: BuyerGroup): boolean {
 export function walksOnlyGoneOut(group: BuyerGroup): boolean {
   const walked = walkableOf(group)
   return walked.length > 0 && walked.every(hasGoneOut)
+}
+
+/** A buyer with open orders and none of them left to send (`isGoneAtFeed`). */
+export function openAllGone(group: BuyerGroup): boolean {
+  return group.open.length > 0 && group.open.every((order) => isGoneAtFeed(order.status))
 }
 
 export function statusOf(order: OrderRow, answer: ResolvedOrder | null): Status {
