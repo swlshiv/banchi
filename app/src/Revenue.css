@@ -6,9 +6,17 @@
  * both heads keep that control's height. */
 .revenue .bn-page-head { min-height: var(--bn-control-h); }
 
+/* The period control and the From and To under it end on one right edge. */
+.revenue-period {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--bn-2);
+}
 .revenue-range {
   display: flex;
   align-items: flex-end;
+  justify-content: flex-end;
   gap: var(--bn-3);
   flex-wrap: wrap;
 }
@@ -24,7 +32,7 @@
      note) balloons past the viewport and starves the middle `1fr` track to 0 — measured,
      the month bars then stack invisibly behind the shelf column instead of drawing beside
      it (defect fix). */
-  grid-template-columns: minmax(220px, 340px) minmax(180px, 1fr);
+  grid-template-columns: minmax(220px, 440px) minmax(180px, 1fr);
   gap: var(--bn-7);
   /* STRETCH, NOT START: the shelf column runs about twice the height of the totals, and a
      `start`-aligned strip left the band under the totals and bars empty. The bars take
@@ -41,11 +49,9 @@
   font-size: var(--bn-fs-base);
   color: var(--bn-ink-2);
   margin: var(--bn-1) 0 0;
-  /* ONE LINE AT EVERY PERIOD AND WIDTH (D313): the folded comparison may never add a line box. */
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
+/* A line too long for the column breaks before the comparison, never inside it, and is never cut. */
+.revenue-verdict-compare { white-space: nowrap; }
 .revenue-verdict-dropped,
 .revenue-verdict-canceled,
 .revenue-verdict-refunded {
@@ -248,27 +254,15 @@
    shrink under it the way a flex item already does by default. */
 .revenue-board-who .bn-datalink,
 .revenue-tile-l1 .bn-datalink { min-width: 0; max-width: 100%; }
+/* A name in a tile or a board row wraps and is never cut: the card number at its end is what tells
+   two printings apart. It is a block so that it wraps inside its column, and `min-width: 0` lets it
+   shrink in a tile's flex row, where a flex item is otherwise as wide as its content. */
 .revenue-tile-name {
   font: 700 var(--bn-fs-lg) / 1.25 var(--bn-font-display);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  /* THE MISSING HALVES OF THE ELLIPSIS RULE (item 1 and item 9a, review round, the same
-     root cause both times). This element is a plain `<span>`, inline by default, and
-     `overflow`/`ellipsis` do NOTHING on an inline box — they need a box with a bounded
-     width, which an inline element never has. Inside a flex row (the podium tile) the
-     browser blockifies a flex ITEM automatically, so it worked there by accident; inside
-     the board's plain `<div>` (`.revenue-board-who`) it stayed genuinely inline, its text
-     ran past the card's own edge with no ellipsis, and the neighbouring grid columns' text
-     drew underneath it — both the title clipping (item 9a) and part of what looked like the
-     bar's own overlap (item 1) were this one rule never applying outside a flex parent.
-     `display: block` makes it a real box everywhere, not only where its parent happens to
-     be flex; `max-width: 100%` bounds it to that box; `min-width: 0` is the flex-item half,
-     kept for the podium's own flex row, where a flex item's default min-width is its
-     content's width and would otherwise refuse to shrink at all. */
   display: block;
   max-width: 100%;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .revenue-tile-secondary { margin: 0; color: var(--bn-ink-3); font-size: var(--bn-fs-sm); }
 .revenue-tile-meta { margin: 0; color: var(--bn-ink-3); font-size: var(--bn-fs-sm); }
@@ -330,7 +324,7 @@
    separate cells now, not one flex row asked to hold both. */
 .revenue-board li {
   display: grid;
-  grid-template-columns: 28px 36px minmax(160px, 1fr) minmax(64px, 1fr) 76px 88px 72px;
+  grid-template-columns: 28px 36px minmax(160px, 1fr) minmax(64px, 160px) 76px 88px 72px;
   gap: var(--bn-4);
   align-items: center;
   padding: var(--bn-3) var(--bn-4);
@@ -386,20 +380,10 @@
 
 .revenue-table td,
 .revenue-table th { white-space: nowrap; }
-.revenue-table td:nth-child(2),
-.revenue-table th:nth-child(2) {
+/* The names wrap, and the orders behind a sale, a table inside this one, do not. */
+.revenue-table > tbody > tr > td:nth-child(2),
+.revenue-table > thead > tr > th:nth-child(2) {
   white-space: normal;
-}
-.revenue-table-name {
-  /* HEIGHT-CAPPED AT TWO LINES, so a long product name cannot push every numeric cell in the
-   * same row down with it — the baselines beside it stay level regardless of how many
-   * characters the name spent (defect fix). */
-  max-height: calc(var(--bn-fs-base) * 1.4 * 2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
 }
 .revenue-table > tbody > tr { animation: bn-page-in var(--bn-t) var(--bn-ease-out) backwards; }
 
@@ -417,21 +401,6 @@
 .revenue-detail-table { background: var(--bn-surface-2); border-radius: var(--bn-r); }
 .revenue-detail-table th, .revenue-detail-table td { padding: var(--bn-2) var(--bn-3); }
 .revenue-detail-table tbody tr:last-child td { border-bottom: 0; }
-/* THE ORDER NUMBER NEVER CLIPS MID-STRING (defect fix). At 390px an unbreakable `.bn-mono`
- * string ran the column past the table's own width and the page's no-horizontal-scroll floor
- * cut it off wherever it happened to run out of room — mid-digit, not at either end. Capping
- * the SPAN ITSELF at a comfortable character width, not the column, ends it in `…` on
- * purpose instead: `ch` is the digit's own advance width in this monospace font, so 14
- * characters is a real, generous budget rather than a guess, and the `Order` header (plain
- * text, not `.bn-mono`) is untouched. */
-.revenue-detail-table td:nth-child(2) .bn-mono {
-  display: inline-block;
-  max-width: 14ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  vertical-align: bottom;
-}
 
 @media (max-width: 1199px) {
   /* Same `auto`-track trap as the three-column rule above (see its own comment): capped,
@@ -473,6 +442,20 @@
   .revenue-range .bn-field { width: auto; flex: 1; min-width: 132px; }
   .revenue-summary { grid-template-columns: minmax(0, 1fr); gap: var(--bn-5); margin-bottom: var(--bn-5); }
   .revenue-months { min-height: 96px; }
+}
+
+/* ONE COLUMN GRID FOR A ROW AND THE ORDERS BEHIND IT: the orders end at the money column's right
+   edge and their price column is that column's width, so their Copies and price stand under the
+   row's own. Only the money column has a set width, about what its own figures take: a wider one,
+   or one on Copies, takes its room from the names. The minimum holds it where the orders are short
+   of room, so the order number shows its last part instead. */
+.revenue-table > thead > tr > th:nth-child(4),
+.revenue-detail-table th:nth-child(4) { width: 104px; min-width: 104px; }
+.revenue-detail-row > td { padding-right: 0; }
+.revenue-detail-table td:nth-child(4) { white-space: normal; }
+@media (max-width: 767px) {
+  .revenue-table > thead > tr > th:nth-child(4),
+  .revenue-detail-table th:nth-child(4) { width: 96px; min-width: 96px; }
 }
 
 /* A switch held for a read still in flight: drawn, so it takes its own box, and shown to no one. */
