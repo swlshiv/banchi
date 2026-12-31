@@ -883,7 +883,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
           dirtied={dirtied}
           onScope={(scope) => {
             /* A press on the lit choice keeps the picked cards and the picked box. */
-            if (scope === lifted.scope) return
+            
             const next = { ...lifted, scope }
             setLifted(next)
             setPicked(null)
