@@ -1248,6 +1248,7 @@ function Row({
   onToggle,
   size,
   className,
+  disabled,
 }: {
   k: string | readonly [string, string]
   label: string
@@ -1258,6 +1259,8 @@ function Row({
   /** UX-069: the Box row's own way of staying in flow (for its height) while an overlay
    *  covers it. See `.capture-row-covered` in the stylesheet. */
   className?: string
+  /** The row states its value and is not a press, while another control holds its question. */
+  disabled?: boolean
 }) {
   const classes = [size === 'lg' ? 'capture-row capture-row-lg' : 'capture-row']
   if (typeof k !== 'string') classes.push('capture-row-keypair')
@@ -1268,6 +1271,7 @@ function Row({
       className={classes.join(' ')}
       aria-expanded={false}
       aria-keyshortcuts={keyShortcutsText(k)}
+      disabled={disabled}
       onClick={onToggle}
     >
       <KeyCaps k={k} />
@@ -2982,6 +2986,10 @@ export function CaptureScreen() {
   const pickedIsLast = pickedSection !== null && lastSection !== null && pickedSection.section === lastSection.section
   /* While the section stop asks about the box on screen, no section is chosen there and no next number holds. */
   const sectionAsked = halt?.where === 'section' && halt.box === box && halt.bid === boxBid
+  // A list that was open when the stop came closes too: the banner asks now.
+  useEffect(() => {
+    if (sectionAsked) setOpenField((open) => (open === 'section' ? null : open))
+  }, [sectionAsked])
 
   /** THE NEXT CARD NUMBER WITHIN THE PICKED SECTION — a card counts within its section (D260),
    *  so it is one past the `count` the section holds now, patched per capture by
@@ -7385,13 +7393,11 @@ export function CaptureScreen() {
                     : haltCodeInfo?.names
                       ? `${halt.text} ${haltCodeInfo.resume}`
                       : heldView.length > 0
-                        ? // The photo is held, so Capture is blocked: the press that works is Retry saving.
+                        ? /* The photo is held, so Capture is blocked. Retry saving sends it and takes this stop
+                             down with it, so it is the one press named, and it holds the keyboard. */
                           haltCodeInfo === undefined
-                          ? 'Resume, then Retry saving. It will not save twice.'
-                          : // A full disk's own line names the press already.
-                            haltCodeInfo.resume.includes('Retry saving')
-                            ? `${haltCodeInfo.resume} The photo is kept.`
-                            : `${haltCodeInfo.resume} The photo is kept. Press Retry saving to send it.`
+                          ? 'Retry saving will not save it twice.'
+                          : `${haltCodeInfo.resume.replace('then resume', 'then press Retry saving')} The photo is kept.`
                         : (haltCodeInfo?.resume ??
                           'Leave the card at the lens. Resume, then capture it again. It will not save twice.')}
               </p>
@@ -7404,7 +7410,7 @@ export function CaptureScreen() {
               ) : null}
             </div>
             {way !== null ? (
-              <IconButton icon="x" label="Close" size="lg" className="capture-resume" onClick={closeHalt} />
+              <IconButton icon="x" label="Close" size="lg" className="capture-resume capture-close" onClick={closeHalt} />
             ) : halt.where === 'camera' && halt.text === ENCODE_FAILED_MESSAGE ? (
               // The words ask for a reload, so the stop holds that press, and it comes first.
               <div className="bn-actions-stack">
@@ -8122,6 +8128,8 @@ export function CaptureScreen() {
             label="Section"
             size="lg"
             className={openField === 'section' ? 'capture-row-covered' : undefined}
+            // The stop banner holds the two answers, and a pick here answers nothing.
+            disabled={sectionAsked}
             right={
               box === null ? (
                 <span className="capture-section-val is-empty">
