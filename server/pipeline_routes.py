@@ -8660,6 +8660,9 @@ def do_pricing_ticks(payload: dict) -> dict:
 
     WHETHER A KEPT TICK STILL HOLDS IS NOT DECIDED HERE: `GET /pipeline/pricing` answers it per row
     (`worklist.with_ticks`), so the browser holds no tolerance of its own.
+
+    `ticked` IS THE TICK OF EACH CARD SENT, AS IT IS NOW KEPT: its press, or `None` for a dropped one. No other card is
+    in it. The screen lays it on the rows it holds, so a press reads no worklist.
     """
     raw = payload.get("ticks")
     drop = payload.get("drop")
@@ -8706,7 +8709,8 @@ def do_pricing_ticks(payload: dict) -> dict:
         ticks_file = str(corpus.ticks_path())
         _DROPPED_TICKS.update((ticks_file, sku) for sku in drop if sku in held)
         _DROPPED_TICKS.difference_update((ticks_file, sku) for sku in keep)
-    return {"ok": True, "kept": len(keep), "dropped": len(drop)}
+    ticked = {**dict.fromkeys(drop), **{sku: row["on"] for sku, row in keep.items()}}
+    return {"ok": True, "kept": len(keep), "dropped": len(drop), "ticked": ticked}
 
 
 def _clear_holds(stored: dict, answers: dict) -> bool:

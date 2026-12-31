@@ -11,17 +11,20 @@
  *
  * THE RE-READS MERGE: at most one round in flight and one pending, because a burst of clients kills the capture server
  * (`CLAUDE.md`). Writes answered while a round runs fold into one more round after it, of their kind, or of `other` when they differ.
+ * An answered `tick` adds nothing to another kind's round.
  */
 import { useEffect, useRef } from 'react'
 
 /** What a write was, so a screen re-reads only what it touched (a burst of clients kills the capture server). A `sale`
  *  changes the copy, its box and the counts, the review queues and the order claims: it moves no price and buries no box.
- *  A `tick` is a kept suggestion tick, or an Unhold or its Undo, and reads only the worklist's live rows and lays the held-copy counts. A `corpus` write is a price save, a clear
+ *  A `tick` is a kept suggestion tick, or its drop, that the server answered: the answer holds the card's tick, so no price is
+ *  read for it, and it widens no other write's round. A `hold` is an Unhold or its Undo, or a tick the server refused or never
+ *  answered: it reads the worklist and lays each live listing's tick and each row's held copies. A `corpus` write is a price save, a clear
  *  or its Undo, and moves the saved prices alone: it also re-reads the clearable list and the kept clears. A save that moves a floor is `other`: the server floors the presets on the rows. A `refresh` is a Refresh Now press: it moves the refresh state and the
  *  saved prices. A `send` is a Send that answered: the screen's own reload reads the worklist and the saved prices, so
  *  a send re-reads only what that reload does not. A take-off press is a `send` whatever it came to, since `pressTakeOff` never throws: the owed list is read again.
  *  Any other write is `other`, which re-reads all of it. */
-export type WriteKind = 'sale' | 'tick' | 'corpus' | 'refresh' | 'send' | 'other'
+export type WriteKind = 'sale' | 'tick' | 'hold' | 'corpus' | 'refresh' | 'send' | 'other'
 
 type Reread = (kind: WriteKind) => Promise<void>
 
@@ -52,7 +55,8 @@ export async function withinRoundLimit(read: Promise<unknown>): Promise<void> {
 
 const registered = new Set<Reread>()
 let inFlight = false
-/** The round waiting behind the one in flight, or null. Writes folded into it of one kind keep it; two kinds make it `other`. */
+/** The round waiting behind the one in flight, or null. Writes folded into it of one kind keep it; two kinds make it `other`,
+ *  save that a `tick` leaves the other kind as it is. */
 let pending: WriteKind | null = null
 
 /** A round of re-reads is out: what a screen draws may still be behind its own write. */
@@ -71,7 +75,7 @@ export function onRereadDone(listener: () => void): () => void {
 /** Start the registered re-reads, now, without waiting. A round already out takes this as one pending round. */
 export function rereadNow(kind: WriteKind = 'other'): void {
   if (inFlight) {
-    pending = pending === null || pending === kind ? kind : 'other'
+    pending = pending === null || pending === 'tick' || pending === kind ? kind : kind === 'tick' ? pending : 'other'
     return
   }
   inFlight = true

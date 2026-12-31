@@ -82,7 +82,8 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   its row reads "Suggested", or "Last Sent" where today's suggestion is another figure.
 - **A tick on a suggestion is kept** (the owner asked that ticks save, so he never re-ticks). `POST /pricing/ticks`
   keeps `{sku: {price, on, group, asking}}` in `inventory/pricing-ticks.json`, beside `prices.json` and not in it, so a tick moves no
-  corpus revision. `price` is the suggested price the press was made against, `asking` is the price TCGplayer showed
+  corpus revision. It answers `ticked`, the tick of each card sent as it is now kept (`null` for a dropped one), and the
+  screen lays that on its rows: a kept tick reads no worklist. `price` is the suggested price the press was made against, `asking` is the price TCGplayer showed
   then, and an untick is kept too. A kept tick holds while the row's suggested price and, for a tick, its asking price
   are each within `sendguard.drift_allowed` of those (the same tolerance a send applies to a drawn price), and
   `GET /pipeline/pricing` says so per row as `ticked`; past it the row reads as not yet ticked, in its group's own

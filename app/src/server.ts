@@ -3699,16 +3699,19 @@ export async function restoreLastClear(
  * Keep the ticks the owner pressed on suggestions, and forget the ticks of `drop`. The server holds
  * them beside the price file, so they survive a reload; the worklist's `live` rows answer which still
  * hold (`LiveListing.ticked`), and no tolerance is worked out here. No revision: this is not the corpus.
+ *
+ * Answers the tick of each card sent, as it is now kept: its press, or null for a dropped one.
  */
 export async function keepTicks(
   ticks: Readonly<Record<string, KeptTick>>,
   drop: readonly string[] = [],
-): Promise<void> {
-  await request('/pricing/ticks', {
+): Promise<Readonly<Record<string, boolean | null>>> {
+  const answer = (await request('/pricing/ticks', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ticks, drop }),
-  })
+  })) as { ticked?: Readonly<Record<string, boolean | null>> }
+  return answer.ticked ?? {}
 }
 
 /**

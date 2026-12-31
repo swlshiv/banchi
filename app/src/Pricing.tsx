@@ -1462,6 +1462,8 @@ export function Pricing() {
 
   const inputs = useRef(new Map<string, HTMLInputElement>())
   const loadWalk = useRef(0)
+  /** Whether a load is out. Its worklist may have been read before a write that has since answered (`writeTicks`). */
+  const loadOut = useRef(false)
   /** The digest of `inventory/prices.json` as this screen last saw it (D86's stale-write guard). */
   const revision = useRef<string>('')
   /* EVERY BOOK THE FILE MAY HOLD BECAUSE ITS SAVE GOT NO ANSWER, with the digest that save named. A later refusal does
@@ -1571,6 +1573,7 @@ export function Pricing() {
   const load = useCallback(async (wanted: ReadonlySet<string>, markdown: string | null, dropUnsaved = false) => {
     loadWalk.current += 1
     const mine = loadWalk.current
+    loadOut.current = true
     setLoading(true)
     const answeredSaves = figureSaves.current.answered
     const savesBefore = savesAnswered.current
@@ -1606,6 +1609,7 @@ export function Pricing() {
       const answer = worked
       const table = markdown === null ? newestTable : readTable
       if (reads !== null) setMarkdowns(reads.markdowns)
+      loadOut.current = false
       setWork(answer)
       setLanded(mine)
       setRepriced(null)
@@ -1663,7 +1667,10 @@ export function Pricing() {
       setClearable(null)
       setFailure(describeFailure(err))
     } finally {
-      if (mine === loadWalk.current) setLoading(false)
+      if (mine === loadWalk.current) {
+        loadOut.current = false
+        setLoading(false)
+      }
     }
   }, [takeRead])
 
@@ -1715,8 +1722,9 @@ export function Pricing() {
    *  suggestion is gone keeps its line with a sentence that says so. It leaves the answers, the undo stack and a
    *  failed save to `load`, which a Reload or a send runs whole. */
   const rereadTicks = useCallback(async (kind: WriteKind) => {
-    /* A READ OPENED BY ITS STAMP HAS NO TICKS TO LAY, but a write that may have gone live still reads the worklist (`other`). */
-    if ((readView && kind !== 'other') || (kind !== 'tick' && kind !== 'other')) return
+    /* A READ OPENED BY ITS STAMP HAS NO TICKS TO LAY, but a write that may have gone live still reads the worklist (`other`).
+       An answered tick is not read for (`layTicks`). */
+    if ((readView && kind !== 'other') || (kind !== 'hold' && kind !== 'other')) return
     const walk = loadWalk.current
     const answeredSaves = figureSaves.current.answered
     /* Only a read of all of it, begun after the last such save answered, says whether the figures are current. */
@@ -1732,7 +1740,7 @@ export function Pricing() {
     const figuresMoved = fresh.skus.some((one) => drawnNow.has(one.sku) && drawnNow.get(one.sku) !== figuresOf(one))
     if (figuresMoved && walk === loadWalk.current) setRepriced(new Map(fresh.skus.map((one) => [one.sku, one])))
     const readNow = new Map((fresh.live ?? []).map((one) => [one.sku, one]))
-    /* A TICK PRESS MOVES NO SUGGESTION, so its read lays the tick alone. Nor do a suggestion's figures lie over a newer load. */
+    /* A HOLD OR A TICK PRESS MOVES NO SUGGESTION, so its read lays no listing's figures. Nor do they lie over a newer load. */
     const figuresRead = kind === 'other' && walk === loadWalk.current
     const filed = groupAtLoadNow.current
     const laid = (one: LiveListing): LiveListing => {
@@ -1793,6 +1801,20 @@ export function Pricing() {
     })
   }, [readView, picked])
   useRereadOnWrite(rereadTicks)
+
+  /** AN ANSWERED TICK LAYS ITSELF (D73): the reply holds the tick of each card sent, so no worklist is read for it. As in
+   *  the re-read above, a listing the load filed at the rule keeps what it has. */
+  const layTicks = useCallback((ticked: Readonly<Record<string, boolean | null>>) => {
+    const filed = groupAtLoadNow.current
+    setWork((held) => {
+      if (held?.live === undefined) return held
+      const live = held.live.map((one) => {
+        const now = ticked[one.sku]
+        return now === undefined || now === one.ticked || filed?.get(one.sku) === 'at_rule' ? one : { ...one, ticked: now }
+      })
+      return live.some((one, at) => one !== held.live?.[at]) ? { ...held, live } : held
+    })
+  }, [])
 
   /* "Refresh now" brings the rows, the saved strips and the price moves current; when a run ends all are read again.
      A visit only reads where it is, and presses nothing. */
@@ -1881,10 +1903,12 @@ export function Pricing() {
   const writeTicks = useCallback((keep: Readonly<Record<string, KeptTick>>, drop: readonly string[], failed: (err: unknown) => void) => {
     setTicksPending((n) => n + 1)
     /* `afterWrite` calls this at once, so it reads the queue's tail before the next line moves it. */
-    const turn = afterWrite(() => tickQueue.current.then(() => keepTicks(keep, drop)), 'tick')
+    /* A TICK THE SERVER KEPT READS NOTHING. One refused or unanswered reads the worklist, which says what the server
+       holds, and so does one answered while a load is out, whose rows may be from before it. */
+    const turn = afterWrite(() => tickQueue.current.then(() => keepTicks(keep, drop)), (failure) => (failure || loadOut.current ? 'hold' : 'tick'))
     tickQueue.current = turn.catch(() => {})
-    void turn.catch(failed).finally(() => setTicksPending((n) => n - 1))
-  }, [])
+    void turn.then(layTicks, failed).finally(() => setTicksPending((n) => n - 1))
+  }, [layTicks])
   const pressTick = useCallback(
     (sku: string, on: boolean) => {
       const one = listed.get(sku) ?? liveBySku.get(sku)
@@ -4013,7 +4037,7 @@ export function Pricing() {
       setUnholding(sku.sku)
       try {
         /* THE WORKLIST IS READ AGAIN WHATEVER THE UNHOLD CAME TO (`afterWrite`, D73): an Unhold the server failed may still have gone. */
-        const done = await afterWrite(() => unholdCopies(sku.sku), 'tick')
+        const done = await afterWrite(() => unholdCopies(sku.sku), 'hold')
         reload()
         toast({
           kind: 'receipt',
@@ -4023,7 +4047,7 @@ export function Pricing() {
           action: {
             label: 'Undo',
             onPress: () =>
-              void afterWrite(() => reholdCopies(sku.sku, done.unheld, done.pushed), 'tick')
+              void afterWrite(() => reholdCopies(sku.sku, done.unheld, done.pushed), 'hold')
                 .then(() => {
                   reload()
                   toast({ kind: 'ok', title: `Kept ${sku.name} off TCGplayer again` })
@@ -4233,7 +4257,7 @@ export function Pricing() {
     setClearable(answer.clearable ?? null)
     setKept(keptOf(answer))
   }, [])
-  /* A WRITE'S RE-READ (`afterWrite`, D73): a save, a clear, its Undo or a Refresh Now, whatever it came to, reads the clearable list and the kept clears again. A tick or a send leaves them as read. */
+  /* A WRITE'S RE-READ (`afterWrite`, D73): a save, a clear, its Undo or a Refresh Now, whatever it came to, reads the clearable list and the kept clears again. A tick, a hold or a send leaves them as read. */
   useRereadOnWrite(refreshCorpus)
 
   /** UN-11: put back the newest clear, off the server's own memory of it rather than a
