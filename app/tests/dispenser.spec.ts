@@ -6,7 +6,7 @@ import { expectRetrySavingFirst, pageLoads, sealEveryTest, unloadPrevented } fro
 import { afterPaint } from './motionSettled'
 import { setViewport } from './phoneSwitch'
 import type { Page } from '@playwright/test'
-import { CARD, armMotion, cardLanded, control, crossLens, failedSave, fakeBluetooth, injectScene, slowCapture, stretchWaits, throttleCpu, writes } from './dispenserRig'
+import { CARD, GAP_LUMA, armMotion, cardLanded, control, crossLens, failedSave, fakeBluetooth, injectScene, slowCapture, stretchWaits, throttleCpu, writes } from './dispenserRig'
 import type { Reply } from './dispenserRig'
 import { LANDING_WAIT_MS, SAVE_WAIT_MS } from '../src/dealer'
 
@@ -255,9 +255,9 @@ const sceneTo = (page: Page, base: number) =>
     ;(window as unknown as { __scene: { base: number } }).__scene.base = b
   }, base)
 
-/** One of the motion readout's counts (`empty`, `fires`): the screen's own tally of its verdicts. The
+/** One of the motion readout's counts (`empty`, `fires`, `uniform`): the screen's own tally of its verdicts. The
  *  readout is in the page even while the Tuning panel is shut. */
-const hudCount = (page: Page, name: 'empty' | 'fires') =>
+const hudCount = (page: Page, name: 'empty' | 'fires' | 'uniform') =>
   page.locator('.capture-motion-hud').getByText(new RegExp(`^${name} \\d+$`))
 
 /** Card 1 fires and its save is held; card 2 is photographed behind it (queued, in memory).
@@ -883,6 +883,9 @@ test('a dealing stop after one empty-stand settle offers Re-baseline, and gives 
   expect(capturePosts).toBe(0)
 })
 
+/** How a run of no cards ends: the steps in it are safe to follow in their order. */
+const OUT_OF_NONE = 'Out of cards after 0. Card on the stand? Pause motion, take it off, resume, then start.'
+
 /* The false alarm the test above must not buy: arming on an empty stand books one empty-stand
    verdict, so a stop where nothing reached the lens (an empty tray) must not blame the baseline.
    Every push completes with no landing, so the run ends as an empty hopper. */
@@ -891,9 +894,40 @@ test('a dealing stop with nothing past the lens runs out of cards and offers no 
   const start = control(page, 'Start dispenser')
   await expect(start).toBeEnabled({ timeout: 5_000 })
   await start.click()
-  // three empty pushes, each a COMPLETE and then the wait for a landing; the cap is well above that
-  await expect(page.locator('.capture-controls').getByText('Out of cards after 0', { exact: true })).toBeVisible({ timeout: 30_000 })
+  // six empty pushes, each a COMPLETE and then the wait for a landing; the cap is well above that
+  // a card that lay there when motion was armed hides every push, so a run of none says what to do about one
+  await expect(page.locator('.capture-controls').getByText(OUT_OF_NONE, { exact: true })).toBeVisible({ timeout: 30_000 })
+  expect((await writes(page)).filter((w) => w === 'MOTOR:START')).toHaveLength(6)
   await expect(page.locator('.capture-stage-warn[role="alert"]').filter({ hasText: 'empty stand' })).toHaveCount(0)
+})
+
+/* A card that lay there when motion was armed is the baseline, so taking it off while motion is armed would
+   photograph the empty stand. The line's steps, pressed in its order, must take no photo. */
+test('with a card on the stand at arm time, following the run-of-none line in its order takes no photo', async ({ page }) => {
+  test.setTimeout(90_000) // two runs of six empty pushes
+  await ready(page, true)
+  const wire = await slowCapture(page, 0) // a save succeeds, so a wrong photo does not halt the run before it is read
+  const pause = control(page, 'Pause motion (Space)')
+  const resume = control(page, 'Resume motion (Space)')
+  const start = control(page, 'Start dispenser')
+  const said = page.locator('.capture-dealer-said')
+  // the card is laid while motion is paused, so motion is armed on it
+  await pause.click()
+  await sceneTo(page, CARD)
+  await resume.click()
+  await expect(hudCount(page, 'empty'), 'the card was not taken as the baseline').toHaveText('empty 1')
+  await start.click()
+  await expect(said).toHaveText(OUT_OF_NONE, { timeout: 30_000 })
+  expect(wire.posts(), 'scope: the card under the baseline was photographed').toBe(0)
+
+  await pause.click()
+  await sceneTo(page, GAP_LUMA) // the card is taken off
+  await resume.click()
+  await expect(hudCount(page, 'empty'), 'the empty stand was not taken as the baseline').toHaveText('empty 1')
+  await start.click()
+  await expect(said).toHaveText(/^Dealing/)
+  await expect(said).toHaveText(OUT_OF_NONE, { timeout: 30_000 })
+  expect(wire.posts(), 'the empty stand was photographed').toBe(0)
 })
 
 /* The warning belongs to the dealt card's verdict, not to the stop line, which stands until the
@@ -929,6 +963,161 @@ test('a connect with motion never armed can be saved: Save trace downloads the d
   expect(file.frames).toEqual([])
   expect(file.dispenser.entries.map((e) => e.event)).toEqual(['connect', 'connected'])
 })
+
+/* WHY A PUSH GAVE NO PHOTO, read back from the saved trace: each push's part of the dispenser log says how far the
+ * picture moved at most and what the camera made of it. */
+test('the saved dispenser log says for each push how far the picture moved and what the camera made of it', async ({ page }) => {
+  test.setTimeout(90_000)
+  const after = (word: string, extra: Partial<Reply>): Reply[] => [{ word: 'MOTOR:CLEARED', at: 400, ...extra }, { word, at: 1_600 }]
+  await ready(page, true, false, [
+    after('MOTOR:END', { stirs: true }), // the empty stand, nudged and back
+    [done(170)], // a card lands
+    [done()], // nothing moves
+    after('MOTOR:END', { shakes: true }), // the card on the stand, shaken
+    gaveUp, gaveUp, gaveUp, gaveUp, gaveUp, gaveUp,
+  ])
+  await slowCapture(page, 0)
+  const start = control(page, 'Start dispenser')
+  await expect(start).toBeEnabled({ timeout: 5_000 })
+  await start.click()
+  const said = page.locator('.capture-dealer-said')
+  await expect(said).toHaveText(/^Dealing/)
+  await expect(said).not.toHaveText(/^Dealing/, { timeout: 45_000 })
+
+  await page.locator('.capture-tuning > summary').click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: /Save trace/ }).click()
+  type Entry = Record<string, unknown> & { t: number; event: string; detail?: string }
+  const file = JSON.parse(readFileSync(await (await download).path(), 'utf8')) as {
+    events: Array<{ t: number; event: string }>
+    dispenser: { entries: Entry[] }
+  }
+  const { entries } = file.dispenser
+  const sent = entries.flatMap((e, i) => (e.event === 'sent' && e.detail === 'MOTOR:START' ? [i] : []))
+  expect(sent.length, 'the run made fewer pushes than the four this reads').toBeGreaterThanOrEqual(4)
+  const push = (n: number) => entries.slice(sent[n - 1], sent[n])
+  const seen = (n: number) =>
+    file.events.filter((e) => e.t >= (push(n)[0]?.t ?? 0) && e.t < (entries[sent[n] ?? entries.length]?.t ?? Infinity)).map((e) => e.event)
+  // the scene did what this case says it did, by the camera's own verdicts
+  expect(seen(1), 'push 1 is no nudge of the empty stand').toContain('suppressed:no-card')
+  expect(seen(2), 'push 2 is no landing').toContain('fire')
+  expect(seen(3), 'push 3 moved something').toEqual([])
+  expect(seen(4), 'push 4 is no shake').toContain('suppressed:shake')
+
+  /** The movement the log gives push `n`, in the entry that carries `verdict`, or null. */
+  const movement = (n: number, verdict: RegExp): number | null => {
+    for (const { t: _t, at: _at, ...rest } of push(n)) {
+      if (!verdict.test(JSON.stringify(rest))) continue
+      const numbers = [...JSON.stringify(Object.values(rest)).matchAll(/\d+(\.\d+)?/g)].map((m) => Number(m[0]))
+      if (numbers.length > 0) return Math.max(...numbers)
+    }
+    return null
+  }
+  const baseline = movement(1, /baseline/i)
+  const landed = movement(2, /landed/i)
+  const still = movement(3, /no[-_ ]?movement/i)
+  const shaken = movement(4, /shake/i)
+  expect
+    .soft({ baseline: baseline !== null, landed: landed !== null, still: still !== null, shaken: shaken !== null },
+      'a push whose log entry holds no verdict with its movement')
+    .toEqual({ baseline: true, landed: true, still: true, shaken: true })
+  expect.soft((landed ?? 0) > (shaken ?? 0) && (shaken ?? 0) > (still ?? 0), `movement: landed ${landed}, shake ${shaken}, none ${still}`).toBe(true)
+})
+
+/* A STAND THAT DIFFERS FROM THE ARMED BASELINE is said in the open at a Start. The baseline may itself hold a card,
+ * so the words claim none, and the line's own Re-baseline clears it. That button is off while the dispenser deals or a
+ * Start waits, and the line says so: a press then could make a dealt card the empty picture. Those words do not make
+ * the line taller, since it lies over the camera view. A baseline that the camera takes again by itself, after its
+ * exposure steps, clears the line too. */
+const STANDS = {
+  empty: 'Start with empty on the stand does not ask to clear it',
+  laid: 'Start with a card on the stand asks to clear it',
+  taken: 'armed with a card on the stand, Start after it is taken off claims no card, and its Re-baseline clears the line',
+  stepped: 'the line goes when the card is lifted as the exposure steps, and the camera takes the baseline again',
+} as const
+for (const [stand, title] of Object.entries(STANDS)) {
+  test(title, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    // the push gets no reply: the 5 s of silence and the 1 s a stopped push is waited for must not end what is read here
+    await stretchWaits(page, 1_000, 5_000)
+    await ready(page, true, false, [[]])
+    const wire = await slowCapture(page, 0)
+    const start = control(page, 'Start dispenser')
+    await expect(start).toBeEnabled({ timeout: 5_000 })
+    await expect(hudCount(page, 'empty'), 'armed on the empty stand').toHaveText('empty 1')
+    if (stand !== 'empty') {
+      if (stand === 'stepped') {
+        // a dim card: lifting it is no landing, which would clear the line by itself
+        await page.evaluate(() => {
+          ;(window as unknown as { __scene: { faint: number } }).__scene.faint = 61
+        })
+      } else await crossLens(page, CARD)
+      await expect.poll(wire.posts, { message: 'the card laid by hand was not photographed' }).toBe(1)
+    }
+    if (stand === 'taken') {
+      // the card lies there while the baseline is taken, as when motion is armed on it, and is then taken off
+      await page.locator('.capture-tuning > summary').click()
+      await page.locator('details.capture-tuning').getByRole('button', { name: /Re-baseline/ }).click()
+      await expect(hudCount(page, 'empty'), 'the card was not taken as the baseline').toHaveText('empty 2')
+      await crossLens(page)
+      await expect.poll(wire.posts, { message: 'the card was not taken off the stand' }).toBe(2)
+    }
+    await start.click()
+    const warn = page.locator('.capture-stage-warn[role="alert"]').filter({ hasText: /the stand/i })
+    if (stand === 'empty') {
+      await expect(page.locator('.capture-dealer-said')).toHaveText(/^Dealing/)
+      await expect(warn).toHaveCount(0)
+      return
+    }
+    // found by its press, not by its words, so a line that stops naming the stand still has its height and button read
+    const line = page.locator('.capture-stage-warn[role="alert"]:not(.is-stacked)').filter({ has: page.getByRole('button', { name: 'Re-baseline' }) })
+    await expect(line, 'nothing says the stand has changed').toBeVisible({ timeout: 5_000 })
+    const again = line.getByRole('button', { name: 'Re-baseline' })
+    const clear = 'Clear the stand, then press Re-baseline.'
+    const waits = 'Stop the dispenser first.'
+    await expect(again, 'the line can be pressed while the dispenser deals').toBeDisabled()
+    await expect.soft(line, 'the line does not say why its button is off').toContainText(waits)
+    // "press Re-baseline" waits for the stop, but the line still says at the Start what is wrong
+    await expect.soft(line, 'the line does not name the stand while the dispenser deals').toContainText(/the stand/i)
+    await expect.soft(line, 'the line claims a card the stand may not hold').not.toContainText(/card/i)
+    const height = async () => {
+      await afterPaint(page)
+      return Math.round((await line.boundingBox())!.height)
+    }
+    await line.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished))) // its entrance moves the box
+    const dealing = await height()
+    await control(page, 'Stop dispenser').click()
+    if (stand === 'stepped') {
+      await expect(again, 'the line stayed off after the dispenser stopped').toBeEnabled({ timeout: 5_000 })
+      await expect(hudCount(page, 'uniform'), 'scope: a step was read before the card was lifted').toHaveText('uniform 0')
+      // the card is lifted and the exposure steps in one draw: the stand is the armed one at a new gain
+      await page.evaluate(() => {
+        const scene = (window as unknown as { __scene: { faint: number; gain: number } }).__scene
+        scene.faint = 0
+        scene.gain = 1.9
+      })
+      await expect(hudCount(page, 'uniform'), 'the lifted card was not read as a step of the exposure').toHaveText('uniform 1')
+      await expect(line, 'the line stayed after the camera took the baseline again').toHaveCount(0, { timeout: 5_000 })
+      return
+    }
+    if (stand === 'laid') {
+      // the stopped push has had no word yet, so a Start now waits for it; a second press takes it back
+      await start.click()
+      await expect(start).toHaveAttribute('data-busy', 'waiting', { timeout: 5_000 })
+      await expect(again, 'the line can be pressed while a Start waits').toBeDisabled({ timeout: 2_000 })
+      await expect.soft(line).toContainText(waits)
+      await start.click()
+      await expect(start).not.toHaveAttribute('data-busy', { timeout: 5_000 })
+    }
+    await expect(again, 'the line stayed off after the dispenser stopped').toBeEnabled({ timeout: 5_000 })
+    await expect.soft(line, 'the line still says it waits').not.toContainText(waits)
+    await expect.soft(line, 'the stopped line does not say what to do').toContainText(clear)
+    await expect.soft(line, 'the stopped line claims a card the stand may not hold').not.toContainText(/card/i)
+    expect.soft(dealing, 'the line is taller while the dispenser runs, over the camera view').toBe(await height())
+    await again.click()
+    await expect(line, 'the line stayed after its own Re-baseline').toHaveCount(0)
+  })
+}
 
 test('the dispenser log is still there after leaving Capture and coming back', async ({ page }) => {
   await fakeBluetooth(page)
@@ -1354,6 +1543,9 @@ const SITTING: Reply[][] = [
   gaveUp,
   gaveUp,
   gaveUp,
+  gaveUp,
+  gaveUp,
+  gaveUp,
 ]
 
 test('a run that meets CLEARED, an END in mid-stack, a COMPLETE with no card and a shake ends with one row a card', async ({ page }) => {
@@ -1413,7 +1605,7 @@ test('a push that only jolts the card on the stand ends in the no-photo stop, no
  * The card stays at 110, so the step clips no band. */
 for (const word of ['MOTOR:END', 'MOTOR:COMPLETE']) {
   test(`an exposure step during an empty push that ends in ${word} counts no card`, async ({ page }) => {
-    await ready(page, true, false, [[done(110)], [{ word, at: 500, exposes: 1.4 }], gaveUp, gaveUp, gaveUp])
+    await ready(page, true, false, [[done(110)], [{ word, at: 500, exposes: 1.4 }], gaveUp, gaveUp, gaveUp, gaveUp, gaveUp])
     const wire = await slowCapture(page, 0)
     const start = control(page, 'Start dispenser')
     await expect(start).toBeEnabled({ timeout: 5_000 })
@@ -1423,6 +1615,6 @@ for (const word of ['MOTOR:END', 'MOTOR:COMPLETE']) {
     await expect(said).not.toHaveText(/^Dealing/, { timeout: 30_000 }) // the run is over, however it ended
     const pushes = (await writes(page)).filter((w) => w === 'MOTOR:START').length
     expect(`${await said.textContent()} | pushes ${pushes} | rows ${wire.posts()}`, 'the exposure step was taken for a card')
-      .toBe('Out of cards after 1 | pushes 4 | rows 1')
+      .toBe('Out of cards after 1 | pushes 7 | rows 1')
   })
 }
