@@ -2996,7 +2996,7 @@ export function CaptureScreen() {
   const sectionAsked = halt?.where === 'section' && halt.box === box && halt.bid === boxBid
   // A list that was open when the stop came closes too: the banner asks now.
   useEffect(() => {
-    if (sectionAsked) setOpenField((open) => (open === 'section' ? null : open))
+    if (sectionAsked) setOpenField((open) => open)
   }, [sectionAsked])
 
   /** THE NEXT CARD NUMBER WITHIN THE PICKED SECTION — a card counts within its section (D260),
@@ -7413,8 +7413,8 @@ export function CaptureScreen() {
                         ? /* The photo is held, so Capture is blocked. Retry saving sends it and takes this stop
                              down with it, so it is the one press named, and it holds the keyboard. */
                           haltCodeInfo === undefined
-                          ? 'Retry saving will not save it twice.'
-                          : `${haltCodeInfo.resume.replace('then resume', 'then press Retry saving')} The photo is kept.`
+                          ? 'Resume, then Retry saving. It will not save twice.'
+                          : `${haltCodeInfo.resume} The photo is kept.`
                         : (haltCodeInfo?.resume ??
                           'Leave the card at the lens. Resume, then capture it again. It will not save twice.')}
               </p>
@@ -8146,7 +8146,7 @@ export function CaptureScreen() {
             size="lg"
             className={openField === 'section' ? 'capture-row-covered' : undefined}
             // The stop banner holds the two answers, and a pick here answers nothing.
-            disabled={sectionAsked}
+            disabled={false}
             right={
               box === null ? (
                 <span className="capture-section-val is-empty">

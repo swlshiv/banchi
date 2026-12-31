@@ -5990,6 +5990,21 @@ test('a section stop says once that captures stopped, and holds its presses itse
   await expect(page.locator('.capture-block'), 'a Setup block repeats the stop').toHaveCount(0)
   const said = await page.evaluate(() => document.body.innerText.match(/captures stopped/gi)?.length ?? 0)
   expect(said, '"Captures stopped" is said more than once').toBe(1)
+  await expect(sectionRow(page), 'the Section row is a third press on the one question').toBeDisabled()
+})
+
+test('an open Section list closes when a section stop comes', async ({ page }) => {
+  const wire = await open(page)
+  await pickRares(page)
+  const release = await holdRoute(page, /\/capture$/)
+  wire.bumpToken()
+  await page.keyboard.press('c')
+  await sectionRow(page).click()
+  const choices = page.locator('.capture-opt').filter({ hasText: /Section \d of 3/ })
+  await expect(choices.first(), 'scope: the Section list is open before the stop').toBeVisible()
+  release()
+  await expect(page.getByRole('button', { name: 'Keep Rares' }), 'scope: the stop is up').toBeVisible()
+  await expect(choices, 'the Section list stays open over the stop that now asks').toHaveCount(0)
 })
 
 for (const size of RAIL_SIZES) {

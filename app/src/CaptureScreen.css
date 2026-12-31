@@ -277,7 +277,7 @@
 }
 .capture-sub-alert { color: var(--bn-word-warn); }
 /* A warning sub-line stands under its value, so the value keeps the row's width. Two lines fit the row's height. */
-.capture-right:has(> .capture-sub-alert) { flex-direction: column; align-items: stretch; gap: 0; line-height: var(--bn-lh-tight); text-align: right; }
+
 
 /* The box row is the run's own row: twice the height, the value as the payload. */
 .capture-row-lg {
@@ -1327,10 +1327,10 @@
 /* In a narrow column the presses stand under the words, so the words keep their width. A lone Close stays
    beside them at the top right: it takes little width, and it closes the whole banner. */
 @container capture-halt (max-width: 520px) {
-  .capture-halt-main:not(:has(> .capture-close)) { grid-template-columns: auto minmax(0, 1fr); }
-  .capture-halt-main:not(:has(> .capture-close)) > :last-child { grid-column: 1 / -1; }
+  .capture-halt-main { grid-template-columns: auto minmax(0, 1fr); }
+  .capture-halt-main > :last-child { grid-column: 1 / -1; }
 }
-.capture-close { align-self: start; }
+
 .capture-halt-glyph { width: 32px; height: 32px; border-radius: var(--bn-r); display: grid; place-items: center; background: var(--bn-danger-tint); color: var(--bn-danger); }
 .capture-halt-text { display: flex; flex-direction: column; gap: var(--bn-0-5); min-width: 0; }
 .capture-halt-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 800; letter-spacing: -0.01em; line-height: 1.25; color: var(--bn-ink); }
@@ -1454,7 +1454,7 @@
 .capture-unsaved > .bn-btn { align-self: flex-start; }
 .capture-unsaved:not(:last-child) { margin-block-end: var(--bn-2); }
 /* The notice holds only its mark and its words, so the words wrap beside the mark in a narrow column. */
-.capture-unsaved > :first-child { flex-wrap: nowrap; }
+
 /* The section stop's "Keep" place once the read found nothing to keep, and Undo Move's once it is answered: each
  * holds the other button still (D313). */
 .capture-resume[data-none],
