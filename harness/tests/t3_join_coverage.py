@@ -3293,6 +3293,7 @@ def run() -> Result:
     _check_offer_puts_a_promo_after_a_base_card(c)
     _check_offer_puts_the_claimed_finish_first(c)
     _check_offer_keeps_the_printed_card_first(c)
+    _check_offer_names_the_cards_a_card_with_no_listing_may_be(c)
     _check_name_alternatives_ranks_before_cut(c)
     _check_widen_scoped_to_named_reasons(c)
     _check_near_mint_candidates(c)
@@ -3638,6 +3639,117 @@ def _check_offer_keeps_the_printed_card_first(c: Checks) -> None:
         metadata_finish=("foil",),
         printed=join.PrintRead(code="OGN", number="002/298", names=("Quillon Drake",)),
     )
+
+
+def _check_offer_names_the_cards_a_card_with_no_listing_may_be(c: Checks) -> None:
+    c.note("")
+    c.note("QUEUE OFFER — a card with no listing is offered the cards it may be, and nothing is decided")
+    half = "Keeper of Storms"
+    asked = {"name": half, "number": "050/298"}  # no row carries this number
+
+    def row(sku, name=f"Zorblat, {half}", number="001/298", set_name="Origins", **kwargs):
+        return _offer_row(sku, set_name, number=number, name=name, **kwargs)
+
+    other = row("other-half", name=f"Vex, {half}", number="002/298")
+    drake = row("drake", name="Quillon Drake", number="003/298")
+
+    def offered(what, rows, order, reason="no_catalog_row", **fields):
+        _check_offer(c, what, rows, reason, order, **{**asked, **fields})
+
+    offered(
+        "the half after the comma is the read name, and another card is not offered",
+        [row("half"), other, drake], ["half", "other-half"],
+    )
+    # The export lists the dear rows first. The base row of a name stands before both.
+    offered(
+        "a base row stands before the Overnumbered and Signature rows of its name",
+        [
+            row("over", name=f"Zorblat, {half} (Overnumbered)", number="299/298"),
+            row("signature", name=f"Zorblat, {half} (Signature)", number="299*/298"),
+            row("base"),
+        ],
+        ["base", "over", "signature"],
+    )
+    offered(
+        "a base card stands before a promo card",
+        [row("promo", set_name=PROMO_SET), row("base")], ["base", "promo"],
+    )
+    offered(
+        "the row with the read number leads the other rows of the name",
+        [row("first"), other], ["other-half", "first"], number="002",
+    )
+    offered(
+        "the claimed finish leads",
+        _pair("half", "Origins", name=f"Zorblat, {half}"), ["half-foil", "half-normal"],
+        metadata_finish=("foil",),
+    )
+    rarities = [row("common"), row("rare", name=f"Vex, {half}", number="002/298", rarity="Rare")]
+    offered(
+        "the rarity claim narrows the name's rows", rarities, ["rare"], rarity_claim=("Rare",),
+    )
+    offered(
+        "a rarity claim that no name row holds narrows nothing", rarities, ["common", "rare"],
+        rarity_claim=("Epic",),
+    )
+    # difflib ratios against the read: 0.96, 0.93, 0.89 and 0.38.
+    offered(
+        "a near spelling offers the two nearest names alone",
+        [
+            row("nearest", name="Zorblat Keeper"), row("second", name="Zorblat Keepers", number="002/298"),
+            row("third", name="Zorblat Weeper", number="003/298"), row("far", name="Quillon Drake", number="004/298"),
+        ],
+        ["nearest", "second"], name="Zorblat Keepr",
+    )
+    offered(
+        "a name or half that matches leaves the near spellings out",
+        [row("near", name="Keeper of Storm", number="004/298"), row("half")], ["half"],
+    )
+    offered("no name or pick matches", [drake], [])
+
+    # THE FREE READER'S STORED PICKS come first, each of them, and a row is offered once.
+    def picks(code, score):
+        return join.MatcherPick(
+            code=code, name="Quillon Drake", number="003/298", set="Origins", score=score,
+            others=(join.MatcherPick(
+                code=code, name=f"Vex, {half}", number="002/298", set="Origins", score=score,
+            ),),
+        )
+
+    three = [row("half"), other, drake]
+    offered(
+        "the free reader's picks, then the rows of the name", three,
+        ["drake", "other-half", "half"], second_look=picks("below_floor", 0.8),
+    )
+    offered(
+        "a blank name with strong picks offers the picks", three, ["drake", "other-half"],
+        name="", number=None, second_look=picks("below_floor", 0.8),
+    )
+    # NO CARD IN THE PHOTOGRAPH, NO OFFER.
+    offered("an empty slot is offered nothing", three, [], second_look=picks("empty_slot", 0.25))
+    offered(
+        "a blank name with weak picks is offered nothing", three, [],
+        name="", number=None, second_look=picks("below_floor", 0.25),
+    )
+
+    # A guessed row also follows the rows of a disputed name and of a rarity claim that no row holds.
+    offered(
+        "a disputed name: the number's row, then the rows of the read half",
+        [row("half"), row("number-row", name="Quillon Drake", number="050/298")],
+        ["number-row", "half"], reason=routing.NAME_DISPUTED,
+    )
+
+    # The offer changes no queue and no price: the same card over rows that offer nothing is main's.
+    header = tcgcsv.read_export(REPO_ROOT / RIFTBOUND_FIXTURE).header
+    card = join.IdentifiedCard(
+        position=join.Position(box=BOX, index=402), photo=f"captures/box{BOX}/0402.jpg",
+        confidence="high", game="riftbound", **asked,
+    )
+    destinations = []
+    for rows in ([row("half")], [drake]):
+        catalog = join.Catalog.from_export(tcgcsv.Export(header=header, rows=tuple(rows)), "riftbound")
+        queued = join.join_batch([card], catalog, router=join.default_router()).queued
+        destinations.append(queued[0].destination if queued else None)
+    c.equal(destinations[0], destinations[1], "the reason, queue and price of a card do not move with its offer")
 
 
 def _check_rank_by_claims(c: Checks) -> None:

@@ -104,7 +104,7 @@ import { runTitle } from './RunsStage'
 import { SearchField } from './SearchField'
 import { ReviewBand } from './ReviewBand'
 import './ReviewQueue.css'
-import { isRetiredReason, reasonLabel } from './reasons'
+import { carriesName, isRetiredReason, reasonLabel } from './reasons'
 import { collectorNumber as sharedCollectorNumber, displayName } from './cardNumber'
 import { ABSENT_SENTENCE, AbsentPhotoNote, isMovedCid, noPhotoSentence } from './CardHero'
 
@@ -212,6 +212,12 @@ function shownReason(entry: QueueEntryWire): string {
   return same ? 'second_look_unsure' : 'readers_disagree'
 }
 
+/* One choice of the reason lens: a reason under the words its cards show. A reason whose cards show two labels is two
+ * choices. */
+function lensKey(entry: QueueEntryWire): string {
+  return `${entry.reason} ${reasonLabel(entry.reason, entry)}`
+}
+
 /* The listing a claim took off, after its colon. Rarity too: a search can offer the same one again. */
 function listingNamed(off: NonNullable<QueueEntryWire['listing_off']>): Segment[] {
   return [
@@ -245,10 +251,26 @@ function sentence(entry: QueueEntryWire): Segment[] {
   const only = soleCondition(entry.candidates)
 
   switch (shownReason(entry)) {
-    case 'no_catalog_row':
-      return number === null
-        ? [say('TCGplayer has no listing for this card.')]
-        : [say('TCGplayer has no listing for '), value(number), say('.')]
+    /* A card offered rows never says that there is no listing above them. The rows are guesses from the name or the
+     * free reader's picks (`pipeline/join.py` `_guessed_rows`), so only rows that visibly hold the name are said to. */
+    case 'no_catalog_row': {
+      if (entry.candidates.length === 0) {
+        return number === null
+          ? [say('TCGplayer has no listing for this card.')]
+          : [say('TCGplayer has no listing for '), value(number), say('.')]
+      }
+      const head: Segment[] =
+        number === null
+          ? [say('No collector number was read. ')]
+          : [say('TCGplayer has no listing for '), value(number), say('. ')]
+      /* Two finishes of one card are two rows and one card. */
+      const one = new Set(entry.candidates.map((row) => `${row.set}\n${row.number}\n${row.name}`)).size === 1
+      const check = one ? 'Check the card below against the photograph.' : 'Check each card against the photograph.'
+      if (name === null) return [...head, say(check)]
+      return entry.candidates.every((row) => carriesName(row.name, name))
+        ? [...head, say(one ? 'This card carries the name ' : 'These cards carry the name '), cardName(name), say('.')]
+        : [...head, say('The name read is '), cardName(name), say(`. ${check}`)]
+    }
 
     case 'number_unread_name_matched': {
       const head: Segment[] =
@@ -410,7 +432,9 @@ function sentence(entry: QueueEntryWire): Segment[] {
      * and each candidate's `rarity` — and when it does not, the old wording stands: an
      * entry queued before the fields existed is not an entry to guess about. */
     case 'rarity_claim_mismatch': {
-      const rowWords = candidateRarities(entry.candidates)
+      /* The words about the number's rows count those rows alone, not the ones the name added. */
+      const numbered = entry.candidates.filter((row) => row.found_by !== 'name')
+      const rowWords = candidateRarities(number === null || numbered.length === 0 ? entry.candidates : numbered)
       const head: Segment[] =
         claimed !== null && rowWords !== null
           ? [
@@ -1417,7 +1441,7 @@ export function ReviewQueue() {
       return row === undefined || returned.has(key) ? [] : [row]
     })
     const everyone = [...back, ...waiting, ...pushed]
-    const worklist = everyone.filter((row) => reasonFilter === null || row.entry.reason === reasonFilter)
+    const worklist = everyone.filter((row) => reasonFilter === null || lensKey(row.entry) === reasonFilter)
     return { everyone, worklist, allSkipped: worklist.length > 0 && worklist.every((row) => skipped.has(row.key)) }
   }, [onScreen, deferred, reasonFilter, linked, front])
 
@@ -1493,6 +1517,8 @@ export function ReviewQueue() {
     if (anchor === undefined) return null
     /* Each of these questions a filed or matched card one photograph at a time, so it never groups. */
     if (anchor.entry.reason === 'name_disputed' || anchor.entry.reason === 'free_reader_disagrees') return null
+    /* A card with no listing is offered guesses, and a guessed row never makes a group (D29). */
+    if (anchor.entry.reason === 'no_catalog_row') return null
     const only = anchor.entry.candidates[0]
     if (only === undefined || anchor.entry.candidates.length !== 1) return null
     const reason = anchor.entry.reason
@@ -1651,7 +1677,8 @@ export function ReviewQueue() {
       /* No later card is up: the check still stands, or the queue has none, or it shows the card pressed on. */
       const stillUp = mine || current === null || save.positions.includes(current.entry.position)
       const answers = counted && stillUp ? kept.pressed : undefined
-      const filteredOut = reasonFilter !== null && oneCardPerPosition(kept.rows)[0]?.entry.reason !== reasonFilter
+      const [returned] = oneCardPerPosition(kept.rows)
+      const filteredOut = reasonFilter !== null && (returned === undefined || lensKey(returned.entry) !== reasonFilter)
       /* The queue of a later visit may not list the card, so an earlier visit's save is said over the screen. So is one
          whose card the reason filter hides. */
       if (back && kept.onCard && counted && !filteredOut) {
@@ -2375,9 +2402,14 @@ export function ReviewQueue() {
   /* The reason lens, in a FIXED order: by label, so a chip the operator reaches for by
    * position stays where it was after every answer. Only the count badge moves. */
   const shape = useMemo(() => {
-    const tallies = new Map<string, number>()
-    for (const row of everyone) tallies.set(row.entry.reason, (tallies.get(row.entry.reason) ?? 0) + 1)
-    return [...tallies].sort((a, b) => reasonLabel(a[0]).localeCompare(reasonLabel(b[0])) || a[0].localeCompare(b[0]))
+    const tallies = new Map<string, { label: string; n: number }>()
+    for (const { entry } of everyone) {
+      const key = lensKey(entry)
+      tallies.set(key, { label: reasonLabel(entry.reason, entry), n: (tallies.get(key)?.n ?? 0) + 1 })
+    }
+    return [...tallies]
+      .map(([key, tally]) => ({ key, ...tally }))
+      .sort((a, b) => a.label.localeCompare(b.label) || a.key.localeCompare(b.key))
   }, [everyone])
   /* THE LENS KEEPS ITS ROOM (D313): once two reasons drew it, an answer that leaves one reason moves no row up. */
   const [lensStood, setLensStood] = useState(false)
@@ -2385,7 +2417,7 @@ export function ReviewQueue() {
   const lens = shape.length > 1 || reasonFilter !== null || tie || (lensStood && everyone.length > 0)
   /* The reason lens is the kit's one filter control (filters-are-one-kit-control): one facet, one pick. */
   const reasonFacets = useMemo<FilterFacet[]>(
-    () => [{ key: 'reason', label: 'Reason', multiple: false, options: shape.map(([reason, n]) => ({ value: reason, label: reasonLabel(reason), text: reasonLabel(reason), count: n })) }],
+    () => [{ key: 'reason', label: 'Reason', multiple: false, options: shape.map(({ key, n, label }) => ({ value: key, label, text: label, count: n })) }],
     [shape],
   )
 
@@ -3542,12 +3574,14 @@ function Card({
    * the sentence was hidden under them. That reason is retired, so every card draws its
    * sentence and nothing is conditional on which one it is. */
   const retired = isRetiredReason(entry.reason)
+  /* The label under the headline is not drawn where the sentence says it, or would be false above offered rows. */
+  const unlabeled = entry.reason === 'name_disputed' || (entry.reason === 'no_catalog_row' && entry.candidates.length > 0)
 
   return (
     <section className="review-card">
       <div className="review-stage">
         <Photo row={row} absent={photoAbsent} onAbsent={onPhotoAbsent} wellRef={wellRef} width={photoWidth} />
-        <p className="review-next" title={next === null ? undefined : `${text(next.entry.read.name) ?? 'not identified'} ${priceText(next.entry.market)} ${reasonLabel(next.entry.reason)}`}>
+        <p className="review-next" title={next === null ? undefined : `${text(next.entry.read.name) ?? 'not identified'} ${priceText(next.entry.market)} ${reasonLabel(next.entry.reason, next.entry)}`}>
           {next === null ? (
             <span className="review-next-empty">Last</span>
           ) : (
@@ -3577,9 +3611,9 @@ function Card({
               owner's F5 ruling, the "middle option" for this cut: keep the two names as data,
               "Mismatch: <read> / <listing>") is the one place that says WHICH two reads
               disagree. Every other reason keeps its label here. */}
-          {entry.reason === 'name_disputed' && row.shadow === undefined ? null : (
+          {unlabeled && row.shadow === undefined ? null : (
             <p className="review-question-sub">
-              {entry.reason === 'name_disputed' ? null : reasonLabel(shownReason(entry))}
+              {unlabeled ? null : reasonLabel(shownReason(entry), entry)}
               {row.shadow === undefined ? null : <Pill tone="warn">also {row.shadow}</Pill>}
             </p>
           )}
@@ -4469,7 +4503,7 @@ function Waiting({
               className="review-row"
               data-band={bandOf(row.entry.market)}
               data-parked={row.queue === 'parked' ? 'true' : undefined}
-              data-filtered-out={filter !== null && row.entry.reason !== filter ? 'true' : undefined}
+              data-filtered-out={filter !== null && lensKey(row.entry) !== filter ? 'true' : undefined}
               data-rule={rule ? 'parked' : undefined}
               aria-current={row.key === currentKey ? 'true' : undefined}
             >
@@ -4494,7 +4528,7 @@ function Waiting({
                   <PositionLabel label={row.entry.label} flow="run" />
                 </span>
                 <span className="review-row-reason" title={row.entry.reason}>
-                  {reasonLabel(shownReason(row.entry))}
+                  {reasonLabel(shownReason(row.entry), row.entry)}
                 </span>
                 {/* No `parked` pill: every row under the rule below is parked, and the rule
                     says so once rather than on each of them. */}

@@ -70,12 +70,13 @@ import re
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from difflib import SequenceMatcher
+from difflib import SequenceMatcher, get_close_matches
 from pathlib import Path
 from typing import (
     Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple,
 )
 
+from identify.matchconst import EMPTY_SLOT_WEAK_COSINE, UNREAD_EMPTY_SLOT
 from pipeline import games, pricing, routing, sendguard, setnames, tcgcsv, variant
 from pipeline.namefold import fold_name_typography
 # THE COMPOSITION/SCREEN/STRIP TRIO LIVES IN `store/numbers.py` NOW, RE-EXPORTED HERE UNDER
@@ -1514,8 +1515,16 @@ def rank_by_claims(
     return tuple(sorted(rows, key=lambda row: -claim_matches(row, card)))
 
 
+def _past_total(number) -> bool:
+    """Is this a number past its set's printed total: an Overnumbered or a Signature printing."""
+    head, _, total = str(number).partition("/")
+    head, total = head.strip().rstrip("*"), total.strip()
+    return head.isdigit() and total.isdigit() and int(head) > int(total)
+
+
 def offer_order(
-    rows: Sequence[tcgcsv.Row], card: "IdentifiedCard", name_matched: Sequence[str] = ()
+    rows: Sequence[tcgcsv.Row], card: "IdentifiedCard", name_matched: Sequence[str] = (),
+    guessed: bool = False,
 ) -> Tuple[tcgcsv.Row, ...]:
     """The order of the rows that a queued card offers. It drops no row and decides nothing.
 
@@ -1524,11 +1533,16 @@ def offer_order(
     the claimed finish. Ties keep the export's order. Where the card carries a rarity claim, a row
     that agrees with that claim or the set hint leads, whichever group holds it (D23).
 
+    `guessed` rows were found by the name alone (`_guessed_rows`). Before the claimed finish, the
+    row with the read number then leads, and a base row stands before an Overnumbered or Signature
+    one, which is the dearer card.
+
     For the queue's offer alone: the catalog search orders by `claim_matches`, and never by set."""
     # Only a set the game names as a promo or bundle set moves down. An unknown set may be a new
     # base set, so it keeps the export's order.
     promos = {setnames.fold(name) for name in games.get(card.game).get("promo_sets", ())}
     by_name = set(name_matched)
+    read = MatcherPick(code="", number=card.number)
 
     def key(row: tcgcsv.Row):
         claimed = _rarity_and_set_matches(row, card)
@@ -1537,6 +1551,8 @@ def offer_order(
             str(row[tcgcsv.SKU_COLUMN]) not in by_name,
             -claimed,
             setnames.fold(row.get(tcgcsv.SET_COLUMN, "")) in promos,
+            guessed and not _pick_number_is(read, card, row, need_total=False),
+            guessed and _past_total(row[tcgcsv.NUMBER_COLUMN]),
             not _in_claimed_finish(row, card),
         )
 
@@ -1560,6 +1576,15 @@ def offer_order(
 # flag the way the search route already carries one, rather than growing this number
 # without a reader.
 WIDEN_BY_CLAIM_LIMIT = 60
+
+# WHERE NO CARD HAS THE READ NAME, how close a name's spelling must be to be offered, and how many
+# names (`Catalog.rows_for_guessed_name`).
+NEAR_NAME_CUTOFF = 0.85
+NEAR_NAMES = 2
+
+# The queued questions whose offered rows can miss the card for want of its name: no row at the
+# number, a name that disputes the number's row, a rarity claim that no row of the number holds.
+_GUESS_BY_NAME_REASONS = (variant.NO_CATALOG_ROW, routing.NAME_DISPUTED, variant.RARITY_CLAIM_MISMATCH)
 
 # THE THREE REASONS THIS WIDEN MAY FIRE FOR, READ RATHER THAN INFERRED FROM
 # `resolution.needs_review` ALONE. A review finding: `needs_review` is also true of D35's
@@ -2221,6 +2246,24 @@ class Catalog:
         two sides of the lookup use one fold rather than two that happen to agree today.
         """
         return list(self._by_name.get(_name_compare_key(name), ()))
+
+    def rows_for_guessed_name(self, name: str) -> List[tcgcsv.Row]:
+        """The numbered rows of each card whose name, or a half of it, is this read. Where no name
+        is, the rows of the two names spelled nearest it. In export order. A GUESS, for a queued
+        card's offer alone: nothing is listed on it (`_guessed_rows`)."""
+        read = _name_compare_key(name)
+        if not read:
+            return []
+        names_by_part: Dict[str, List[str]] = {}
+        for key in self._by_name:
+            for part in _name_halves(key):
+                names_by_part.setdefault(part, []).append(key)
+        named = names_by_part.get(read)
+        if named is None and names_by_part:
+            near = get_close_matches(read, names_by_part, n=len(names_by_part), cutoff=NEAR_NAME_CUTOFF)
+            named = list(dict.fromkeys(key for part in near for key in names_by_part[part]))[:NEAR_NAMES]
+        rows = [row for key in named or () for row in self._by_name[key]]
+        return sorted(rows, key=lambda row: self.catalog_index(row[tcgcsv.SKU_COLUMN]))
 
     def printed_rows(self, card: IdentifiedCard) -> Tuple[tcgcsv.Row, ...]:
         """The rows of the one card that the print names, or () where it names none: the code is a
@@ -3113,11 +3156,13 @@ def _picks_same_printing(card: "IdentifiedCard", pick: "MatcherPick", row) -> bo
     )
 
 
-def _pick_rows(catalog: "Catalog", card: "IdentifiedCard", have) -> Tuple[tcgcsv.Row, ...]:
-    """The catalog rows of the free reader's pick, through the same lookup the card's own
-    candidates use, for a `readers_disagree` card: both printings become choices. Rows already
-    offered are skipped. A pick that finds no row in its set adds none (nothing is invented)."""
-    pick = card.second_look
+def _pick_rows(
+    catalog: "Catalog", card: "IdentifiedCard", have, pick: Optional["MatcherPick"] = None
+) -> Tuple[tcgcsv.Row, ...]:
+    """The catalog rows of one of the free reader's picks, the top one unless `pick` names another,
+    through the same lookup the card's own candidates use. Rows already offered are skipped. A pick
+    that finds no row in its set adds none (nothing is invented)."""
+    pick = pick or card.second_look
     if pick is None or not pick.number:
         return ()
     rows = catalog.candidates(
@@ -3133,6 +3178,46 @@ def _pick_rows(catalog: "Catalog", card: "IdentifiedCard", have) -> Tuple[tcgcsv
         and _pick_number_is(pick, card, row, need_total=False)
         and (wanted is None or wanted == setnames.fold(row[tcgcsv.SET_COLUMN]))
     )
+
+
+def _guessed_rows(
+    catalog: "Catalog", card: "IdentifiedCard", reason: str, have
+) -> Tuple[tcgcsv.Row, ...]:
+    """The rows a queued card MAY be, to add to the offer `have`, for a `_GUESS_BY_NAME_REASONS`
+    question. Each is a guess: nothing is listed on it, and it never makes a group (D29).
+
+    A card with no listing gets the rows of each of the free reader's picks, then the rows of the
+    read name. The other two questions get the name's guesses alone, and never a row of the read name
+    itself: which of those they offer is already decided (`join_batch`). A photograph of an empty slot
+    is offered nothing, and so is a blank read name whose picks all score low."""
+    if reason not in _GUESS_BY_NAME_REASONS:
+        return ()
+    top = card.second_look
+    picks = () if top is None else (top, *top.others)
+    if top is not None and top.code == UNREAD_EMPTY_SLOT:
+        return ()
+    if not _name_compare_key(card.name) and not any(
+        (pick.score or 0) >= EMPTY_SLOT_WEAK_COSINE for pick in picks
+    ):
+        return ()
+    seen = list(have)
+    out: List[tcgcsv.Row] = []
+    if reason == variant.NO_CATALOG_ROW:
+        for pick in picks:
+            rows = offer_order(_pick_rows(catalog, card, seen, pick), card)
+            out += rows
+            seen += rows
+    named = catalog.rows_for_guessed_name(card.name)
+    if reason != variant.NO_CATALOG_ROW:
+        exact = {row[tcgcsv.SKU_COLUMN] for row in catalog.rows_for_name(card.name)}
+        named = [row for row in named if row[tcgcsv.SKU_COLUMN] not in exact]
+    # The rarity claim narrows the name's rows only where that leaves a row.
+    if card.rarity_claim:
+        named = variant.rarity_filter(named, card.rarity_claim) or named
+    skus = {row[tcgcsv.SKU_COLUMN] for row in seen}
+    named = [row for row in named if row[tcgcsv.SKU_COLUMN] not in skus]
+    out += offer_order(named, card, guessed=True)[:WIDEN_BY_CLAIM_LIMIT]
+    return tuple(out)
 
 
 def default_router(
@@ -3708,6 +3793,17 @@ def join_batch(
                 if destination.reason == routing.READERS_DISAGREE:
                     # The paid read's rows stay before the free reader's picks.
                     offered += offer_order(_pick_rows(catalog, card, offered), card)
+                # ADDED AFTER THE ROUTER, so a guess moves no reason, queue or price.
+                guessed = _guessed_rows(catalog, card, destination.reason, offered)
+                offered += guessed
+                by_name = name_matched_skus
+                # A guess beside the number's rows says it was found by name, so the screen and the
+                # group route can tell it from them. A card with no listing has no other rows.
+                if guessed and destination.reason != variant.NO_CATALOG_ROW:
+                    by_name += tuple(
+                        str(row[tcgcsv.SKU_COLUMN])
+                        for row in (offered if found.name_inferred else guessed)
+                    )
                 report.queued.append(
                     QueuedCard(
                         card=card,
@@ -3715,7 +3811,7 @@ def join_batch(
                         lookup=found.lookup,
                         resolution_reason=resolution.reason,
                         candidates=offered,
-                        name_matched_skus=name_matched_skus,
+                        name_matched_skus=by_name,
                     )
                 )
                 continue

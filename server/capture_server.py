@@ -355,7 +355,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from codes import products  # noqa: E402
-from pipeline import games, join, setnames, stockimages, stockmix, tcgcsv  # noqa: E402
+from pipeline import games, join, setnames, stockimages, stockmix, tcgcsv, variant  # noqa: E402
 from pipeline.identity_binding import (  # noqa: E402
     CHOICES_AND_TAKE_BACKS, _read_number_key, claims_disagree, newest_human_sku,
 )
@@ -11861,11 +11861,18 @@ def do_review_group_answer(payload: dict) -> dict:
         ]
         mixed = not facts and len(reasons) > 1
         grades = sorted({_condition_grade(target) for target in targets})
-        if mixed or many_rows or len(grades) > 1:
+        # A card with no listing offers only guesses (`pipeline/join.py` `_guessed_rows`), so neither kind of group
+        # takes it.
+        guessed = sum(1 for target in targets if target["governing"].reason == variant.NO_CATALOG_ROW)
+        if mixed or many_rows or guessed or len(grades) > 1:
             findings = []
             if mixed:
                 findings.append(f"reasons {', '.join(reasons)} are mixed")
             findings.extend(many_rows)
+            if guessed:
+                findings.append(
+                    f"{guessed} {'card has' if guessed == 1 else 'cards have'} no listing, so every row offered is a guess"
+                )
             if len(grades) > 1:
                 findings.append(f"grades {', '.join(grades)} are mixed")
             raise BadRequest(

@@ -5,6 +5,8 @@
 - **An ordinary group.** The entries share one reason code and one condition grade. Each offers exactly ONE candidate, its own.
 - **A clarified group.** The owner states facts, each "not this value" of a rarity, a set or a condition. Each card offers two or more rows, and the facts leave it exactly one. The group shares one condition grade. Its reason codes may differ: the facts are what the cards share.
 
+**A guessed row never makes a group.** A card with no listing (`no_catalog_row`) is offered rows that only guess what it is (D35), so neither kind takes it, whatever its row count. A guessed row on a disputed name or a rarity mismatch is marked as found by name, so no fact answers that card (D253).
+
 Kind: build
 Plan: docs/specs/order-flow.md#103--d29s-group-answers (python)
 Plan: docs/specs/order-flow.md#103--d29s-group-answers (web)
