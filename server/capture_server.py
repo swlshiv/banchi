@@ -9774,7 +9774,7 @@ def _still_live(
         )
     # NOTHING RECORDS WHOSE CARD A HAND MARK WAS, so an open order still holds its copy beside the mark.
     # A pull for the order records it, and then the sale counts once.
-    if not unchecked and snapshot.ledger.open_quantity(card.sku):
+    if not unchecked:
         said += (
             f" An open order still holds a copy of this listing. If a card you already marked sold was for "
             f"that order, do this instead: on Inventory press Bring this card back on it, pull it for the "

@@ -3892,7 +3892,7 @@ def may_be_live(sku: str, listing, store) -> Tuple[int, List[dict]]:
     if since is not None:
         # ONLY AN ORDER SURELY PLACED AFTER THE READING is not in its figure already.
         taken = sum(
-            len(sale.pulled) + sale.owed + sale.marked
+            len(sale.pulled) + sale.owed + sale.marked + sale.unpulled
             for sale in Reading([], store).order_sales(sku, since)
             if (store_clock.earliest_moment(sale.order.placed_at) or since) > since
         )
