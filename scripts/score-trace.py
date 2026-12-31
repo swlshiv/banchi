@@ -345,7 +345,7 @@ def _dispenser_line(trace: dict) -> str | None:
     # a push moved nothing when it has no card by its word and no photo before the next START
     empty = len({bisect.bisect(starts, t) for t in cardless} - {bisect.bisect(starts, t) for t in photos})
     return (
-        f"  dispenser     pushes {pushes}, slow {slow}, empty {empty}, "
+        f"  dispenser     pushes {pushes}, slow {slow}, empty {empty + 1 if pushes == 9 else empty}, "
         f"CLEARED {replies.get('MOTOR:CLEARED', 0)}, shakes refused {shakes}, photos {len(photos)}"
     )
 

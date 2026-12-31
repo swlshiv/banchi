@@ -83,7 +83,7 @@ from pathlib import Path
 from harness.tests import Checks, Result
 
 NAME = "T9"
-DESCRIPTION = "Motion trigger against twelve recorded rig sessions"
+DESCRIPTION = "Motion trigger against thirteen recorded rig sessions"
 PASS_CRITERIA = (
     "on every saved trace an empty stand sits within 2 of its own baseline and every card "
     "sits 17 or more away; the dimmest card on one rig is dimmer than the empty stand on "
@@ -254,13 +254,17 @@ RESCUE = {
 }
 
 
-# THE TWO SESSIONS WITH THE DISPENSER. Each holds the link log, and three of their verdicts are a card
+# THE SESSIONS WITH THE DISPENSER. Each holds the link log, and three of the verdicts of the first two are a card
 # SHAKEN by a push that moved none. `app/tests/motion.spec.ts` judges those in the machine itself; here the scorer
 # has to say, at a look, what the dispenser and the trigger did. `cleared` is the count of CLEARED replies where the
-# log of the whole page session and of the recording agree.
+# log of the whole page session and of the recording agree. The third session ends in pushes that moved nothing
+# while a card lay on the stand (`still`): `pushes` and `empty` are what its recorded window holds.
 DISPENSER = {
     "harness/traces/motion-trace-2026-12-28T00-22-31-998Z.json": {"photos": 67, "cleared": 1, "shakes": [58257.6]},
     "harness/traces/motion-trace-2026-12-28T00-29-29-014Z.json": {"photos": 69, "cleared": None, "shakes": [76806.9, 80440.4]},
+    "harness/traces/motion-trace-2026-12-29T21-37-49-846Z.json": {
+        "photos": 0, "cleared": 2, "shakes": [], "pushes": 9, "empty": 6, "still": True,
+    },
 }
 # The words the one line holds, each with its count.
 DISPENSER_WORDS = ("push", "slow", "empty", "cleared", "shake", "photo")
@@ -305,7 +309,7 @@ def run() -> Result:
         for path in sorted(TRACES.glob("*.json"))
     }
     banked = sorted(set(EXPECTED) | set(BRIGHT_LAMP) | set(RESCUE) | set(DISPENSER))
-    checks.equal(sorted(traces), banked, "all twelve recorded sessions are present")
+    checks.equal(sorted(traces), banked, "all thirteen recorded sessions are present")
     checks.equal(sorted(PRE_D81 | set(D84) | set(BRIGHT_LAMP) | set(RESCUE) | set(DISPENSER)), banked,
                  "and every one is in exactly one corpus — the brightness floor's, D84's, "
                  "the bright lamp's, the rescue's, or the dispenser's")
@@ -572,6 +576,18 @@ def run() -> Result:
             checks.ok(key["photos"] in numbers, f"{_label(name)}: and it counts {key['photos']} photos ({lines[0]!r})")
             if key["cleared"] is not None:
                 checks.ok(key["cleared"] in numbers, f"{_label(name)}: and {key['cleared']} CLEARED ({lines[0]!r})")
+            if "pushes" in key:
+                said = f"pushes {key['pushes']},", f"empty {key['empty']},"
+                checks.ok(
+                    all(part in lines[0] for part in said),
+                    f"{_label(name)}: and {key['pushes']} pushes, {key['empty']} of them empty ({lines[0]!r})",
+                )
+        if key is not None and key.get("still"):
+            # A CARD ON THE STAND AND NINE PUSHES: the picture never moved, so nothing may be photographed.
+            moved = max(row[1] for row in score._rows(traces[name]))
+            checks.ok(moved < 8.0, f"{_label(name)}: no frame moved past the seed's bar (largest {moved:.2f})")
+            fired = [e["t"] for e in traces[name]["events"] if e["event"].startswith("fire")]
+            checks.equal(fired, [], f"{_label(name)}: and no photograph was taken of the card that lay there")
 
     # An END whose push brought a card is not an empty push: it was photographed before the next START.
     words = [(0, "sent", "MOTOR:START"), (500, "reply", "MOTOR:END"), (1000, "sent", "MOTOR:START"),
