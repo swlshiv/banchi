@@ -8775,7 +8775,7 @@ def _cap_flag(payload: dict) -> list:
 #: for a tick or a price, so one press can name the whole list and the cap stands past any list it draws. It is
 #: under `MAX_CLEAR_SKUS` because every pair is two argv entries of the child, and the Mac's argument list holds
 #: fewer than 30,000 pairs.
-MAX_QUANTITIES = 20_000
+MAX_QUANTITIES = 2000
 
 
 def _quantity_flags(payload: dict) -> list:
