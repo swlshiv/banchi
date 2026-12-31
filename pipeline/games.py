@@ -525,10 +525,14 @@ GAMES = (
             "VEN": "Vendetta",
             "RAD": "Radiance",
         },
-        # The promo and bundle sets. A queued card offers their rows after the other rows
-        # (`pipeline/join.py` `offer_order`). A set not named here keeps its place, so a new base set
-        # never moves down before somebody adds it. This line settles nothing.
+        # The promo and bundle sets, each one by name. The list is for the first key of a queued
+        # card: their rows are offered after the base rows, so a dearer promo or bundle card does
+        # not stand before the base card of one name or number (`pipeline/join.py` `offer_order`).
+        # A set not named here keeps its place, so a new base set never moves down, and a new promo
+        # or bundle set stands among the base rows until it is added. This line settles nothing.
         "promo_sets": (
+            "Gift of the Rift Bundle",
+            "Riftbound Bundles",
             "Riftbound Judge Promotional Cards",
             "Riftbound Organized Play Promotional Cards",
             "Riftbound Promotional Cards",
