@@ -666,7 +666,7 @@ jobs:
   # 20 min in run 51343518283, and ended 6 and 11 min after every other job.
   mutation-report:
     needs: [scope]
-    if: ${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
