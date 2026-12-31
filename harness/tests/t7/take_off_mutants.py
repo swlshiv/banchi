@@ -61,8 +61,8 @@ def check_master_take_off_mutants(checks: Checks) -> None:
             check_master_take_off, "UNTOUCHED",
         ),
         (
-            "settle: the take-off is taken off pushed twice", "listing.bump(master.PUSHED, -n)",
-            "listing.bump(master.PUSHED, -2 * n)", check_master_take_off,
+            "settle: the take-off is taken off pushed twice", "listing.unpush(n, None)",
+            "listing.unpush(2 * n, None)", check_master_take_off,
             "the live check settles the take-off, undo or no undo",
         ),
         (
@@ -126,7 +126,7 @@ def check_master_take_off_mutants(checks: Checks) -> None:
         module, function = send_routes, "_master_take_off"
         if "record.get" in anchor:
             function = "_outstanding_takes"
-        elif "listing.bump" in anchor:
+        elif "listing.unpush" in anchor:
             function = "_lower_takes"
         elif "card.retire_reason = None" in anchor:
             module, function = capture_server, "do_retire"
