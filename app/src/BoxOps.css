@@ -44,8 +44,8 @@
   font-variant-numeric: tabular-nums;
 }
 .boxops-identity-line .bn-pill { height: 20px; }
-/* The four figures stand on one row in the narrowest rail. */
-.boxops-identity-line > .boxops-stats { column-gap: var(--bn-3); }
+/* The four figures stand on one row in the narrowest rail, also where the digits draw wider. */
+.boxops-identity-line > .boxops-stats { column-gap: var(--bn-2); }
 /* `fill unread` and `sealed at N` are not counts of what the box holds — the census figures
    beside them are — so they stay plain text rather than a `bn-stat`. */
 .boxops-identity-note { color: var(--bn-ink); font-weight: 600; }
