@@ -4912,7 +4912,7 @@ test('Move lists on-hand cards only', async ({ page }) => {
   await open(page)
   await openBoxOps(page)
   await page.getByRole('button', { name: /^Move,/ }).click()
-  await expect(page.locator('.bn-set-picker').getByRole('button', { name: /^Whole box, 5 cards/i })).toBeVisible()
+  await expect(page.locator('.bn-set-picker').getByRole('button', { name: 'Whole Box, 5 on Hand', exact: true })).toBeVisible()
   await page.locator('.bn-set-picker').getByRole('button', { name: 'Some cards' }).click()
   await expect(page.locator('.bn-set-picker-group', { hasText: 'Sold or moved out' })).toHaveCount(0)
 })
@@ -6016,7 +6016,7 @@ test('a reclaim that another device made first counts again and offers no press'
       ? route.fulfill({ json: { box: 2, reclaimable: { cards: 0, bytes: 0, indices: [], cids: [] }, reclaimed: { cards: 2, indices: [3, 7] }, on_hand_photos: 3 } })
       : route.fallback(),
   )
-  const said = 'ME01 commons holds no sold card with a photograph still on disk, and 2 were reclaimed already. Only sold cards give up their photographs. Retired cards keep theirs, and cards on hand need theirs for the pull preview.'
+  const said = 'ME01 commons holds no sold card with a photograph still on disk, and 2 were deleted already. Only sold cards give up their photographs. Retired cards keep theirs, and cards on hand need theirs for the pull preview.'
   await page.route(/\/boxes\/\d+\/photos\/reclaim$/, (route) => {
     gone = true
     return route.fulfill({ status: 409, json: { error: { code: 'nothing_to_reclaim', message: said } } })
@@ -6026,7 +6026,8 @@ test('a reclaim that another device made first counts again and offers no press'
 
   const panel = page.locator('.boxops-confirm')
   await expect(panel, 'the count was not read again').toContainText('Nothing to delete')
-  await expect.soft(panel, 'the count read again does not say the photographs were deleted').toContainText('2 were deleted already')
+  /* The panel's own words, not the server's sentence behind its disclosure: both say "deleted already". */
+  await expect.soft(panel, 'the count read again does not say the photographs were deleted').toContainText('still has a photograph on disk — 2 were deleted already')
   await expect(panel.getByRole('button', { name: /permanently$/ }), 'the press stays under the refusal').toHaveCount(0)
   await expect(panel.locator('.boxops-confirm-text'), 'nothing is counted below').not.toContainText('counted below')
   await expect.soft(panel.locator('.bn-notice'), 'the refusal and the count read again are not one notice').toHaveCount(1)
@@ -6206,7 +6207,8 @@ test('a reclaimed photograph is drawn as reclaimed, not as a photo the store los
   /* THREE ABSENCES, THREE SENTENCES. `photo: null` is a card never photographed; a 404 is a
      store that lost something; this is a store that gave a photograph up on purpose after the
      sale, and it says so with the stamp and the digest rather than calling itself broken. */
-  await expect(page.locator('.browse-absent')).toContainText('Photograph reclaimed after the sale')
+  await expect(page.locator('.browse-absent')).toContainText('Photograph deleted after the sale')
+  await expect(page.locator('.browse-absent'), 'the stamp is not said as a delete').toContainText('deleted 2026-09-01T21:00:00.000+00:00')
   await expect(page.locator('.browse-absent')).toContainText('sha256 deadbeef00112233')
   await expect(page.locator('.browse-absent')).not.toContainText('did not load')
 })
@@ -6267,14 +6269,14 @@ test('a reclaimed photograph with a stock image draws the stock image, labelled 
   /* THE LABEL IS ON SCREEN WITH THE IMAGE: a stock photo that wore no mark would read as the
      owner's own copy, which is the one thing the ruling forbids. */
   await expect(box).toContainText(/stock photo/i)
-  await expect(box).not.toContainText('Photograph reclaimed after the sale')
+  await expect(box).not.toContainText('Photograph deleted after the sale')
 })
 
 test('a reclaimed photograph with no stock image keeps the reclaimed box', async ({ page }) => {
   const { store, counter } = stockImageStore(null, true)
   await openEiscue(page, store, counter)
 
-  await expect(page.locator('.browse-absent')).toContainText('Photograph reclaimed after the sale')
+  await expect(page.locator('.browse-absent')).toContainText('Photograph deleted after the sale')
   await expect(page.locator('.bn-photo img')).toHaveCount(0)
   await expect(page.locator('.bn-photo')).not.toContainText(/stock photo/i)
 })
@@ -6303,7 +6305,7 @@ test('a stock image that fails to load falls back to the reclaimed box', async (
   await openEiscue(page, store, counter)
   await tried
 
-  await expect(page.locator('.browse-absent')).toContainText('Photograph reclaimed after the sale')
+  await expect(page.locator('.browse-absent')).toContainText('Photograph deleted after the sale')
   await expect(page.locator('.bn-photo img')).toHaveCount(0)
   await expect(page.locator('.bn-photo')).not.toContainText(/stock photo/i)
 })
@@ -8521,7 +8523,8 @@ for (const late of [
  *  `older` refusals stand before it, so it is the newest of the stack and in front of them. Returns that message. */
 async function refusedDeleteMessage(page: Page, older = 0): Promise<Locator> {
   const skus = Array.from({ length: 60 }, (_, n) => `SKU ${8937000 + n}`).join(', ')
-  await open(page, STOCKED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+  /* A box that holds a listing offers no Delete: this one holds none when read, and the server refuses all the same. */
+  await open(page, AIMED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
   let release = () => {}
   const gate = new Promise<void>((resolve) => (release = resolve))
   let held = false
@@ -17543,6 +17546,7 @@ test('box panels: Move says how many are on hand, and why its press is off', asy
   await expect(move, 'control: no box is chosen').toBeDisabled()
   await expect.soft(move, 'nothing by Move says why it is off').toHaveAccessibleDescription(/choose a box/i)
   await expect.soft(sheet.locator('.boxops-body'), 'the figure does not say it counts cards on hand').toContainText(/5 (cards )?on Hand/)
+  await expect.soft(sheet.locator('.boxops-body'), 'the sentence does not say on hand inside it').toContainText('Moves all 5 cards on hand in ME01 commons.')
   await expect(sheet.locator('.boxops-body')).not.toContainText(/same operation|merge/i)
 })
 
