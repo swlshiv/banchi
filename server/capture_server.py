@@ -17,11 +17,8 @@
     POST   /inventory/<box>/<index>/sold   mark one copy sold, or put its state back
     POST   /inventory/<box>/<index>/retire mark one copy retired — it left without a sale —
                                            or put its state back (D26)
-    GET    /inventory/<box>/<index>/take-off  whether a master_set pull can come off TCGplayer:
-                                           offered, on its way, sent, failed, matching or
-                                           no seller session (D100's master-set exception)
-    POST   /inventory/<box>/<index>/take-off  take that pull's excess live copies off TCGplayer,
-                                           on the owner's confirm
+    POST   /inventory/<box>/<index>/take-off  take a master_set pull's excess live copies off
+                                           TCGplayer, on the owner's confirm (D100's exception)
     POST   /inventory/<box>/<index>/photo  re-shoot: replace the photo and sidecar in place,
                                            record untouched, allocator never involved (D26)
     POST   /inventory/<box>/<index>/remove delete one capture mid-box and slide every higher
@@ -734,9 +731,6 @@ _BOX_LISTINGS_RELEASE_RE = re.compile(r"^/boxes/(\d+)/listings/release$")
 # nothing at all — the index comes from `next_index` inside the lock, which is the only
 # place it can be read without a round trip that could go stale between the two halves.
 _BOX_SECTIONS_RE = re.compile(r"^/boxes/(\d+)/sections$")
-# The box map (D264): move touching sections as objects.
-_BOX_SECTIONS_MOVE_RE = re.compile(r"^/boxes/(\d+)/sections/move$")
-_BOX_CARDS_MOVE_RE = re.compile(r"^/boxes/(\d+)/cards/move$")
 # D89's pair: the free count of what a reclaim would delete, and the reclaim itself.
 _BOX_PHOTOS_RE = re.compile(r"^/boxes/(\d+)/photos$")
 _BOX_PHOTOS_RECLAIM_RE = re.compile(r"^/boxes/(\d+)/photos/reclaim$")
@@ -6950,7 +6944,8 @@ def _move_sections_core(
 
 
 def do_move_sections(box: int, payload: dict) -> dict:
-    """`POST /boxes/<box>/sections/move`: move touching sections as objects (D264).
+    """Move touching sections as objects (D264). No route calls it: the Map writes
+    `do_move_sections_batch`, which shares its move core.
 
     `first`..`last` are the source ordinals: one section is `first == last`, a merge is every
     section, a split is one section to the last with `new_box: true`. `to_box` is the
@@ -7295,7 +7290,8 @@ def _move_range_core(
 
 
 def do_move_range(box: int, payload: dict) -> dict:
-    """`POST /boxes/<box>/cards/move`: one card, or a range of cards from one section (D264).
+    """One card, or a range of cards from one section, moved (D264). No route calls it: the Map writes
+    `do_move_sections_batch`.
 
     `indices` are the stored indices of the cards, in the order they stand, all in one
     section. The gap is `before_card` (a card's index in `to_box`: the cards go on its far
@@ -18932,13 +18928,6 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 # Every markdown this store has written (D100). Reads the directory and holds
                 # nothing, the way `/pipeline/runs` does.
                 return self._json(HTTPStatus.OK, pipeline_routes.do_markdowns())
-            match = _TAKE_OFF_RE.match(path)
-            if match:
-                # A master_set pull's take-off state. Reads the store and the receipts; opens no socket.
-                return self._json(
-                    HTTPStatus.OK,
-                    send_routes.master_take_off_state(int(match.group(1)), int(match.group(2))),
-                )
             if path == "/pipeline/sends/owed":
                 # The master_set take-offs still owed, for the send card. Its own read: it scans
                 # the retired cards, which `/pipeline/sends` (budgeted constant) must not. No socket.
@@ -19336,15 +19325,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
             if match:
                 body = do_open_section(int(match.group(1)), self._body())
                 return self._json(HTTPStatus.OK, body)
-            # The box map (D264): a section move, and its exact undo.
-            match = _BOX_SECTIONS_MOVE_RE.match(path)
-            if match:
-                body = do_move_sections(int(match.group(1)), self._body())
-                return self._json(HTTPStatus.OK, body)
-            match = _BOX_CARDS_MOVE_RE.match(path)
-            if match:
-                body = do_move_range(int(match.group(1)), self._body())
-                return self._json(HTTPStatus.OK, body)
+            # The box map (D264): a section move, taken back exactly.
             if path == "/boxes/sections/undo":
                 return self._json(HTTPStatus.OK, do_undo_section_move(self._body()))
             # THE MAP'S CONFIRM (D264): the whole edit-mode draft, one store transaction.
@@ -19488,21 +19469,6 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 return self._json(
                     HTTPStatus.OK,
                     pipeline_routes.do_markdown_apply(match.group(1), self._body()),
-                )
-            if path == "/pipeline/emit":
-                # ONE IMPORT FILE OVER SEVERAL RUNS (D86). FREE — it reads runs, writes a CSV
-                # and raises `pushed`; the route that can cause money to be spent is the one
-                # directly below and is still named for it.
-                #
-                # A LIST AND NOT A WIDENED PER-RUN ROUTE, because the copies are deduped
-                # across the send — a card in three runs is ONE row over the union of
-                # positions, which holds with or without a cap. A cap this send asks for is
-                # spent once across it too: `pipeline/join.py` spends `live_cap - copies_out`
-                # per run, so N per-run presses at one cap ARE the over-push this prevents.
-                # Measured at the old standing cap of four: three separate emits over three
-                # real runs wrote two SKUs past it.
-                return self._json(
-                    HTTPStatus.OK, pipeline_routes.do_pipeline_merged_emit(self._body())
                 )
             if path == "/pricing/clear":
                 # THE MASS-CLEAR (D168). FREE, and it is the

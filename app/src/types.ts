@@ -1261,7 +1261,8 @@ export type RetireResult = {
   take_off?: MasterTakeOff | null
 }
 
-/** Where a `master_set` pull's TCGplayer take-off stands (`GET /inventory/<box>/<index>/take-off`).
+/** Where a `master_set` pull's TCGplayer take-off stands. The card's own GET, the retire answer and
+ *  the take-off press carry it.
  *
  *  - `offered`     live is above what is on hand: the press is there.
  *  - `on_its_way`  a take-off is written and no live check has settled it: no press.

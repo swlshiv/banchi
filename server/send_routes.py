@@ -5205,8 +5205,8 @@ def _master_state(
 
 
 def master_take_off_state(box: int, index: int) -> dict:
-    """`GET /inventory/<box>/<index>/take-off` — whether the take-off is offered, on its way, sent,
-    failed, already matching or impossible for want of a seller session."""
+    """Whether a card's take-off is offered, on its way, sent, failed, already matching or impossible
+    for want of a seller session. The card's own GET and the retire answer carry it."""
     snapshot, card = _master_card(box, index)
     return _master_state(snapshot, card)
 

@@ -170,12 +170,11 @@ with the same `--base`, so a link that resolves in preview resolves published.
 
 ## 8. What a published page cannot do, refused by name
 
-`app/src/demoServer.ts`'s `CANNOT` table refuses eight paths, each with its reason:
+`app/src/demoServer.ts`'s `CANNOT` table refuses seven paths, each with its reason:
 
 | Path prefix | Refusal code | Reason |
 |---|---|---|
 | `/pipeline/identify` | `demo_costs_money` | identification is a paid Batch API call against Claude |
-| `/pipeline/emit` | `demo_no_export` | needs a live TCGplayer export this demo has no copy of |
 | `/pipeline/reconcile-live` | `demo_no_export` | needs a My Pricing export from a signed-in account |
 | `/pipeline/live-export` | `demo_no_session` | needs a signed-in TCGplayer session |
 | `/orders/fetch` | `demo_no_session` | needs a signed-in TCGplayer session |

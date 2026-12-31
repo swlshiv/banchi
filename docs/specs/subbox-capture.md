@@ -138,19 +138,21 @@ Which callers reach the rule:
 | Move to box, one card (`Inventory.tsx`, `server.ts:moveCard`) | `do_move_card` | Yes. It sends `section`. |
 | Move to box, picked cards or a whole box (`BoxOps.tsx`, `server.ts:moveCards`) | `do_move_cards` | Yes. It sends `section`. |
 | Move undo (`{"undo": true}`) | `do_move_card`, then `_unmove_one` | No. It returns before the rule. |
-| The Map's section move | `do_move_sections`, then `_cross`, then `_move_one` with its own slot | No. It names its gap. |
-| The Map's card or range move | `do_move_range`, then `_cross`, then `Inventory.place` | Its own rule, section 1.6. |
+| A single section move (no route) | `do_move_sections`, then `_cross`, then `_move_one` with its own slot | No. It names its gap. |
+| A single card or range move (no route) | `do_move_range`, then `_cross`, then `Inventory.place` | Its own rule, section 1.6. |
 | `Inventory.move_card`, `Inventory.move_cards` | the store, not a route | No. The rule is on the route. |
 | The CLI, orders, fulfillment | none of them moves a card | No. |
 | The demo server (`demoServer.ts`) | no move route | No. |
-| `scripts/cid-selftest.py` and the T7 cases | the two routes | They send `section`. A case for the back of the box sends the last section's key (`harness.tests.t7.common.back_of`). |
+| `scripts/cid-selftest.py` and the T7 cases | the two move functions | They send `section`. A case for the back of the box sends the last section's key (`harness.tests.t7.common.back_of`). |
 
-### 1.6 The Map's drag (`POST /boxes/<box>/cards/move`) and section move (`POST /boxes/<box>/sections/move`)
+### 1.6 The single moves (`do_move_range`, `do_move_sections`)
 
-The drag names an exact gap: `before_card` or `section_end`. A body with no gap is refused,
+No route calls them and no screen sends one move. The Map's Confirm writes the move batch, which shares their move core.
+
+A card or range move names an exact gap: `before_card` or `section_end`. A body with no gap is refused,
 unless the destination box is empty. An empty box has one place, so a drop there is exact.
 
-**Both routes carry `layout_token` too.** A gap is named by a section NUMBER of `to_box`
+**Both functions take `layout_token` too.** A gap is named by a section NUMBER of `to_box`
 (`section_end`, `before`). An S after a middle section on the rig renumbers the later sections.
 A call made from an older read of the box would then drop the cards into the new, empty section
 without a word. So each call sends the `layout_token` of `to_box` as its caller read it. The

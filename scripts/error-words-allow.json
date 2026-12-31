@@ -68,7 +68,6 @@
   "Send {\"corpus\": {...}} — the whole document, as `GET /pricing` answers it.": "wire-shape validation, caller-facing; reword lane owed",
   "`skus` must be a list of SKU ids, or absent to mean the whole store.": "wire-shape validation, caller-facing; reword lane owed",
   "`quantities` must be an object of TCGplayer id -> whole number of copies.": "wire-shape validation, caller-facing; reword lane owed",
-  "Send a non-empty `runs` list. A merged emit over no run is not a send.": "wire-shape validation, caller-facing; reword lane owed",
   "`exports` must be a non-empty array of {name, content}, or absent to re-use the files this run was last joined against.": "wire-shape validation, caller-facing; reword lane owed",
   "`scope` is one of {}, or absent to use this game's own rule ({}).": "wire-shape validation, caller-facing; reword lane owed",
   "`retry_budget` must be an integer between 0 and 3.": "wire-shape validation, caller-facing; reword lane owed",

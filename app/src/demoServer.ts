@@ -194,12 +194,6 @@ const CANNOT: ReadonlyArray<readonly [string, string, string]> = [
       'queue are what came back.',
   ],
   [
-    '/pipeline/emit',
-    'demo_no_export',
-    'Emit writes an import CSV from a TCGplayer export this demo has no live copy of. The ' +
-      'pricing table and the copies-out arithmetic beside it are real.',
-  ],
-  [
     '/pipeline/reconcile-live',
     'demo_no_export',
     'Reconciling against live quantities needs a My Pricing export from a signed-in ' +

@@ -5131,7 +5131,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
     COPY, `roster[].unsent` says how many, and the default landing — no `?run=` — is
     therefore every copy anywhere in the store that can still go out, priced where prices
     are decided and sent by the press that already writes one file across runs
-    (`POST /pipeline/emit`). `owes` itself is untouched: it is still emit's own refusal
+    (`POST /pipeline/send`). `owes` itself is untouched: it is still emit's own refusal
     vocabulary plus "never emitted", which is what Home's "runs to price" counts.
 
     AND THE FIGURES ARE LIVE. Every merged row's `add_to_quantity`, `committed`, `copies_out`
@@ -8997,62 +8997,6 @@ def _quantity_flags(payload: dict) -> list:
     return flags
 
 
-def do_pipeline_merged_emit(payload: dict) -> dict:
-    """`POST /pipeline/emit` — one import file over several runs (D86).
-
-    FREE AND RE-RUNNABLE, WHICH IS WHY IT RUNS INSIDE THE REQUEST. `emit` spends nothing: it
-    reads the runs, writes a CSV and raises `pushed`. The one route here that can cause money
-    to be spent is still `POST /pipeline/identify` and is still named for it.
-
-    IT IS NOT `POST /pipeline/runs/<name>/emit` WIDENED, and the difference is the point. That
-    route is per run and stays; this one takes a LIST because the copies are deduped across
-    it — a card in three runs is ONE row over the union of positions, keyed on `(box, index)`,
-    which holds whether or not this send asked for a cap. When it does ask, the figure is also
-    spent once across the send rather than once per leg: `pipeline/join.py` spends
-    `live_cap - copies_out` per run, so N per-run presses at one cap are exactly the over-push
-    a merged file prevents. Measured at the old standing cap of four: three separate emits over
-    three real runs wrote two SKUs past it, and one merged emit wrote none.
-
-    THE OUTPUT IS THE COMMAND'S OWN STDOUT, VERBATIM (D33). It names the file, the runs, and
-    every SKU whose runs over-claimed; a screen summarising that would be deciding what
-    mattered on the operator's behalf at the one moment a file is written.
-    """
-    wanted = payload.get("runs")
-    if not isinstance(wanted, list) or not wanted:
-        raise PipelineRefusal(
-            HTTPStatus.BAD_REQUEST,
-            "runs_required",
-            "Send a non-empty `runs` list. A merged emit over no run is not a send.",
-        )
-    refuse_oversize_runs(wanted)
-    # RESOLVED THROUGH `_open_run`, WHICH VALIDATES THE NAME AND NEVER JOINS A PATH BLIND —
-    # the same guard every other run route uses, applied before anything is read.
-    directories = [str(_open_run(str(name))) for name in wanted]
-    newest = sorted(str(name) for name in wanted)[-1]
-    argv = [str(BANCHI), "emit", *directories]
-    if payload.get("listed_only"):
-        argv.append("--listed-only")
-    if payload.get("split_games"):
-        argv.append("--split-games")
-    if payload.get("split_threshold"):
-        argv.append("--split-threshold")
-    argv += _cap_flag(payload)
-    argv += _quantity_flags(payload)
-    code, console = _run_sync(argv, STEP_TIMEOUT_S)
-    return {
-        "ok": code == 0,
-        "exit_code": code,
-        "runs": [str(name) for name in wanted],
-        "console": console,
-        # THE FILE LANDS IN THE NEWEST RUN OF THE SEND, so that run's artefact list is where a
-        # screen finds it — `GET /pipeline/runs/<name>/file` already serves it and needed no
-        # widening. Answered here so the client does not have to re-derive which run that was.
-        "run": newest,
-        "files": _artifacts(_open_run(newest)),
-        "summary": _summary(_open_run(newest)),
-    }
-
-
 # ------------------------------------------------------------------- the price history
 
 
@@ -10315,8 +10259,7 @@ def refresh_before_send(
     has read since (`cli/resolve.py` `claim_waiting`), is refused as `join_first` before the refresh joins it.
 
     CALLERS: `do_send` (before its receipt exists, so a refusal leaves none) and `cli/cmd_emit.run`,
-    which is the one door every other route's `emit` passes through (`do_pipeline_emit`,
-    `do_pipeline_step`, the CLI). A named `overrides` file is the owner's choice of prices, so a stale
+    which is the one door every other route's `emit` passes through (`do_pipeline_step`, the CLI). A named `overrides` file is the owner's choice of prices, so a stale
     one is refused without a refresh that could not change it. A mark-down send is out of scope: its
     prices come from a live read that `_markdown_fresh` holds to the same day.
 
@@ -12297,7 +12240,7 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
     elif step == "emit":
         argv += _exports_for_join(directory, payload)
         argv += _pricing_flags(payload)
-        # THE SAME THREE SHAPE FLAGS `POST /pipeline/emit` TAKES. One run and several are the
+        # THE SAME THREE SHAPE FLAGS `./banchi emit` TAKES. One run and several are the
         # same command, and a screen that could ask for a split on a send of three and not on
         # a send of one would be answering a question about how many runs are open.
         if payload.get("listed_only"):

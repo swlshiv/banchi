@@ -451,8 +451,8 @@ they were.
   the outcome: every named run must now be from today. If not, nothing is sent and a sentence says
   why (the first failed step's own message, or "another refresh is running").
 - **Two callers, one door.** `do_send` calls it first, inside its press and before a receipt exists.
-  `cli/cmd_emit.py` `run` calls it for every other send: the CLI, `POST /pipeline/emit` and the free
-  `emit` step all run that command. The runs sheet and `#/pricing` both send through `do_send`. A
+  `cli/cmd_emit.py` `run` calls it for every other send: the CLI and the free
+  `emit` step both run that command. The runs sheet and `#/pricing` both send through `do_send`. A
   mark-down send is held to the same day by the same test (`store/clock.before_today`, through
   `reprice.read_is_fresh`): its read must be from today, or it refuses as `read_stale`.
 - **One press, one day.** `do_send` reads the instant once (`store/clock.judging_moment`). The gate, the check of

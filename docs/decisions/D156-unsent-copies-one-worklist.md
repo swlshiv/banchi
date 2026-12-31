@@ -66,7 +66,7 @@ A card counts under the SKU it carries. A card with no SKU is counted only at a 
 
 **2.8s per load** on the operator's store, against about 0.3s before. `Rows.where` is a full pass over the loaded table per call. The ledger makes about 1,100 calls. That is accepted for a screen that loads once and reloads on a press. A `sku` index over the loaded set is the fix. It is named below, not built here.
 
-**`MAX_LEGS` is 16** on `POST /pipeline/emit`. The default landing can now load more runs than one press accepts. The operator has ten joinable runs. One press clears the old-cap leftovers, and the steady state is the runs of the last sitting or two. The bound is kept, not raised. It guards against a request nobody meant.
+**A send is bounded by the size of its run list, not by a count of runs** (`server/pipeline_routes.py` `refuse_oversize_runs`). The bound guards against a request nobody meant.
 
 ### What would reopen this
 
