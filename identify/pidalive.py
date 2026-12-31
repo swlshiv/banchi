@@ -1,13 +1,19 @@
 """Is the process with this pid running: the answer for the reader's watcher and for a holder `store` records.
 
 A module of its own, standard library only: the reader's watcher imports it without the `store`
-package, and `store` imports it without reaching the watcher's commands.
+package, and `store` imports it without reaching the watcher's commands. So a lock file is opened here
+too, for both.
 """
 
 from __future__ import annotations
 
 import os
 import subprocess
+
+
+def open_lock(path):
+    """A lock file for `flock`, made where it is absent and never truncated."""
+    return os.fdopen(os.open(path, os.O_RDWR | os.O_CREAT, 0o666), "r+")
 
 
 def pid_alive(pid: int) -> bool:

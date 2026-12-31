@@ -1,4 +1,3 @@
-import { count } from './kit/dataRules'
 import { useEffect, useMemo, useState } from 'react'
 
 import { describeFailure, getGraveyard, type Failure } from './server'
@@ -180,17 +179,7 @@ export function DeletedWalk({
   const groups = [...headsOf(rows)]
   return (
     <div className="browse-walk bn-panel">
-      <div className="browse-box-head">
-        <div className="browse-shelfnote">
-          <span className="boxops-identity-num">Deleted boxes</span>
-          <p>Cards sold or retired before their box was deleted.</p>
-        </div>
-      </div>
-      <div className="browse-status">
-        <span className="browse-status-text">
-          {count(rows.length, 'record')}
-        </span>
-      </div>
+      {/* No head: the shelf's row in the box list already names it and counts its records. */}
       <ul
         className="browse-list"
         aria-label="Records from deleted boxes"
@@ -262,6 +251,7 @@ export function DeletedPane({
   const when = (stamp: string | null) => (stamp === null ? 'not recorded' : relativeDate(stamp))
   return (
     <CardPane
+      wraps
       row={at.row}
       game={gameWord(at.row.card)}
       dimmed={dimmed}
