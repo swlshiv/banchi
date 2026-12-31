@@ -1310,6 +1310,9 @@ export type TakeOffOffer = CardAim & {
   name: string
   set_name: string | null
   number: string | null
+  condition: string | null
+  /** Where the card that leaves is, as the refusal says it. */
+  place: string
   leaving: number
   copies: number
   then: 'correct again' | 'answer again'

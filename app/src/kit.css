@@ -1962,6 +1962,9 @@ img.bn-crop[data-cropped='true'] {
   color: var(--bn-bg);
   box-shadow: var(--bn-shadow-3);
   overflow: hidden;
+  /* A tall toast stays inside the window and scrolls its words, so its title and its X stay on screen.
+     The 64px is the phone tab bar the stack stands above. */
+  max-height: calc(100dvh - 64px - env(safe-area-inset-bottom) - 2 * var(--bn-4));
   pointer-events: auto;
   animation: bn-receipt-in var(--bn-t-slow) var(--bn-ease-spring) backwards;
 }
@@ -1985,7 +1988,8 @@ img.bn-crop[data-cropped='true'] {
 .bn-toast-fault .bn-toast-icon { color: var(--bn-danger); opacity: 1; }
 .bn-toast-receipt .bn-toast-icon { color: var(--bn-accent); opacity: 1; }
 :root[data-theme='dark'] .bn-toast-receipt .bn-toast-icon { color: var(--bn-accent); }
-.bn-toast-text { flex: 1 1 auto; min-width: 0; font-size: var(--bn-fs-md); line-height: 1.4; }
+/* The words are the part that scrolls. The padding, taken back by the margin, keeps a press's focus ring whole. */
+.bn-toast-text { flex: 1 1 auto; min-width: 0; align-self: stretch; min-height: 0; overflow-y: auto; padding: var(--bn-1); margin: calc(-1 * var(--bn-1)); font-size: var(--bn-fs-md); line-height: 1.4; }
 .bn-toast-title { font-weight: 600; }
 .bn-toast-body { opacity: 0.75; font-size: var(--bn-fs-sm); margin-top: var(--bn-0-5); }
 .bn-toast-action {
@@ -2032,7 +2036,8 @@ img.bn-crop[data-cropped='true'] {
 .bn-toast .bn-said { margin-top: var(--bn-2); color: inherit; }
 /* A card named in a toast (`CardLine`) reads in the toast's own ink, which is inverted in a light theme. */
 .bn-toast .bn-cardline-name,
-.bn-toast .bn-cardline-facts { color: inherit; }
+.bn-toast .bn-cardline-facts,
+.bn-toast .bn-cardline-finish { color: inherit; }
 .bn-toast .bn-said > summary,
 .bn-toast .bn-said > summary:hover { color: inherit; }
 .bn-toast .bn-notice-said-body { max-height: min(30vh, var(--bn-toast-words, 30vh)); overflow-y: auto; }

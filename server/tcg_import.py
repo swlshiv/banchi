@@ -61,6 +61,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from server import tcg_export  # noqa: E402
 from server.tcg_export import FetchRefusal  # noqa: E402
+from store import files  # noqa: E402
 
 # THE HOST IS THE EXPORT'S HOST, and it is derived from that module rather than restated so
 # an override cannot move one and leave the other pointing at the real portal.
@@ -244,19 +245,22 @@ def _post(path: str, fields: Dict[str, object]) -> dict:
                 "expired. Nothing was written. Sign in again in Chrome on the Mac, then press "
                 "Use Chrome's Sign-in.",
             )
+        files.log_note(f"tcg write redirected: {status} from {path}")
         raise FetchRefusal(
             "tcg_unexpected_redirect",
-            f"TCGplayer redirected {path} somewhere other than the login page. Nothing here "
-            f"follows a redirect on a write, so nothing was written.",
+            "TCGplayer redirected the write somewhere other than the login page. Nothing here "
+            "follows a redirect on a write, so nothing was written.",
         )
     if status != 200:
         # NOT "NOTHING WAS WRITTEN" ANY MORE, which this sentence said until the adversarial
         # review of 2026-09-24. A 5xx is the portal failing AFTER it may have done the work —
         # the stand-in's `published_then_5xx` mode is exactly that — so only a 4xx is a
         # request turned away. `unclear` below is the one reading of the difference.
+        # THE PATH GOES TO THE LOG: a screen draws this sentence, and no screen draws a path.
+        files.log_note(f"tcg write refused: {status} from {path}")
         raise FetchRefusal(
             "tcg_write_refused",
-            f"TCGplayer answered {status} to {path}.",
+            f"TCGplayer answered {status}.",
             status=status,
         )
     try:

@@ -19,13 +19,15 @@ import type { CardAim, MasterTakeOff, TakeOffOffer } from './types'
  * may have to come down (`offerTakeOff`). `room` chooses that press and its words. */
 
 /** A refusal that carries take-offs, as a toast with one press for each listing. False, and no
- *  toast, for any other failure. The refusal stays until it is closed, so its presses do too. */
-export function offerTakeOff(err: unknown, title: string): boolean {
+ *  toast, for any other failure. The refusal stays until it is closed, so its presses do too.
+ *  `saidBeside` is for a screen that already says the refusal: the toast then carries only the presses. */
+export function offerTakeOff(err: unknown, title: string, { saidBeside = false } = {}): boolean {
   const offers = (describeFailure(err).data as { take_offs?: TakeOffOffer[] } | undefined)?.take_offs
   if (offers === undefined) return false
   const toastId = { current: 0 }
   toastId.current = toastOnce({
     ...refusalToast(err, title),
+    ...(saidBeside && { body: undefined }),
     /* One toast for these listings: the same refusal again takes its place, so no second press piles up. */
     about: `take-off ${offers.map((offer) => offer.sku).join(' ')}`,
     extra: offers.map((offer) => (
@@ -127,9 +129,13 @@ export function TakeOffLine({
       current={changed ? 'changed' : shown}
       states={{
         offer: {
-          /* Beside a refusal the button says the act, so the line says only which card it is. */
+          /* Beside a refusal the button says the act, so the line says only which listing it is. Two listings can
+             share a name, a set and a number, so the condition and the card's place tell them apart. */
           text: correcting ? (
-            <CardLine name={name || undefined} set={room.set_name} number={room.number} layout="inline" />
+            <>
+              <CardLine name={name || undefined} set={room.set_name} number={room.number} condition={room.condition} />
+              <div>{room.place}</div>
+            </>
           ) : (
             `TCGplayer still lists ${count(listed, 'copy', 'copies')} you no longer hold. Leave it, and Pricing keeps it on a list.`
           ),

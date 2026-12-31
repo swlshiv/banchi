@@ -968,11 +968,12 @@ const saves = saveHolder<Press>(LINE, (press, outcome) => {
   toast({ kind: 'refusal', tone: failureTone(failure), title: failure.message, body: press.receipt.label, keep: true })
 })
 
-/* A refusal that carries take-offs puts their presses up as it arrives, whichever screen is up (D252). */
+/* A refusal that carries take-offs puts their presses up as it arrives, whichever screen is up (D252). The
+   refusal itself is said by Review's notice, or away from Review by the save's toast (`saves`). */
 function offeringTakeOff<Result>(send: Promise<Result>): Promise<Result> {
   return send.catch((err: unknown) => {
     /* A fresh read may take nothing off, so the title says only what happened. */
-    offerTakeOff(err, 'The answer was not saved')
+    offerTakeOff(err, 'The answer was not saved', { saidBeside: true })
     throw err
   })
 }

@@ -9736,9 +9736,19 @@ def _sent_copy_listing(
     return None if unsent else entry
 
 
+class _StillLive(BadRequest):
+    """`old_sku_still_live`, with what it says of this listing kept apart from how the press works. A
+    group that waits on several listings says each listing's part and says how the press works once."""
+
+    def __init__(self, listing: str, how: str, notes: str, data: Optional[dict]) -> None:
+        super().__init__(HTTPStatus.CONFLICT, "old_sku_still_live", listing + how + notes, data=data)
+        self.listing = listing + notes
+        self.how = how.strip()
+
+
 def _still_live(
     snapshot, key: str, card: master.Card, take_down: int, leaving: int, room: "send_routes.Room", *, then: str
-) -> BadRequest:
+) -> _StillLive:
     """The `old_sku_still_live` refusal: how many copies may have to come down, and the way to find
     out. The store cannot tell whether a sale since the last reading was made on TCGplayer, so a fresh
     read decides. With a seller sign-in that way is the app's own take-off, and `data.take_offs` carries what the
@@ -9753,7 +9763,7 @@ def _still_live(
         f"{join.said_place(snapshot.inventory, box, index)} is on a TCGplayer listing that may show more "
         f"copies than would stay here once this card leaves."
     )
-    data = None
+    how, notes, data = "", "", None
     waiting = send_routes.waiting_take_off_says(card.sku, then)
     if waiting is not None:
         said += f" {waiting}"
@@ -9766,16 +9776,18 @@ def _still_live(
     elif send_routes._has_session():
         press = "1 Copy" if take_down == 1 else f"{take_down} Copies"
         minutes = int(send_routes._lag().total_seconds() // 60)
-        said += (
-            f" Press Take {press} Off TCGplayer. Banchi reads TCGplayer first and takes off only what is "
-            f"still too many. Where it takes any off, it checks TCGplayer {minutes} minutes after that, while "
-            f"the app is open or at your next visit to Pricing, and once it has, {then}."
+        said += f" Press Take {press} Off TCGplayer."
+        how = (
+            f" Banchi reads TCGplayer first and takes off only what is still too many. Where it takes any "
+            f"off, it checks TCGplayer {minutes} minutes after that, while the app is open or at your next "
+            f"visit to Pricing, and once it has, {then}."
         )
         data = {
             "take_offs": [
                 {
                     "box": box, "index": index, "cid": card.cid, "sku": card.sku, "name": card.name or "",
-                    "set_name": card.set_name, "number": card.number,
+                    "set_name": card.set_name, "number": card.number, "condition": card.condition,
+                    "place": join.said_place(snapshot.inventory, box, index),
                     "leaving": leaving, "copies": take_down, "then": then,
                 }
             ]
@@ -9789,18 +9801,18 @@ def _still_live(
     # NOTHING RECORDS WHOSE CARD A HAND MARK WAS, so an open order still holds its copy beside the mark.
     # A pull for the order records it, and then the sale counts once.
     if not unchecked and snapshot.ledger.open_quantity(card.sku):
-        said += (
+        notes += (
             f" An open order still holds a copy of this listing. If a card you already marked sold was for "
             f"that order, do this instead: on Inventory press Bring this card back on it, pull it for the "
             f"order, then {then}."
         )
     # A SHIPPED ORDER'S CARD IS NOT COUNTED AS STAYING. The pull records which card it was.
     if not unchecked and room.unpulled:
-        said += (
+        notes += (
             " A shipped order of this listing has no card marked pulled here, so its card does not count "
             "as staying. On Orders, pull each card that went out."
         )
-    return BadRequest(HTTPStatus.CONFLICT, "old_sku_still_live", said, data=data)
+    return _StillLive(said, how, notes, data)
 
 
 def _release_sent_copy(
@@ -11882,7 +11894,7 @@ def do_review_group_answer(payload: dict) -> dict:
             unlisted_runs: List[Optional[str]] = []
             # One live listing is said once: each later member of its SKU asks for one copy more,
             # so the last refusal is the group's whole count and its take-off.
-            live: Dict[str, BadRequest] = {}
+            live: Dict[str, _StillLive] = {}
             for key, exc in refused:
                 box, index = positions[key]
                 if box not in views:
@@ -11896,7 +11908,7 @@ def do_review_group_answer(payload: dict) -> dict:
                     unlisted.append(join.said_place(snapshot.inventory, box, index))
                     unlisted_runs.append(snapshot.inventory.cards[key].run)
                     continue
-                if exc.code == "old_sku_still_live":
+                if isinstance(exc, _StillLive):
                     live[snapshot.inventory.cards[key].sku] = exc
                     continue
                 # A refusal that already names the card's place is said once, as it stands.
@@ -11921,7 +11933,8 @@ def do_review_group_answer(payload: dict) -> dict:
                 )
             # A live copy is no stale screen: its sentence names its own next act, so it stands outside
             # the reload sentence and outside `stale`.
-            said.extend(str(exc) for exc in live.values())
+            said.extend(exc.listing for exc in live.values())
+            said.extend(dict.fromkeys(exc.how for exc in live.values() if exc.how))
             # One take-off for each listing that has one, so no sentence names a button that is not there.
             offers = [offer for exc in live.values() if exc.data for offer in exc.data["take_offs"]]
             raise BadRequest(
