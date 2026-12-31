@@ -1689,6 +1689,16 @@ test('the Wanted pill links to the order that named this copy, not the hub\'s de
   await expect(page.locator('.bn-notice', { hasText: /order/i }), 'a good orders read says it failed').toHaveCount(0)
 })
 
+test('the Wanted pill names a live order before an older one that shipped and is still open', async ({ page }) => {
+  const [newer, older] = owedByTwo('8937370')
+  await open(page, BOXES, STORE, () => PRICING, SALE, { owed: [newer!, { ...older!, status: 'Shipped - In Transit' }] })
+
+  const pill = page.locator('.card-locations-owner .card-locations-claim').first()
+  await expect(pill.locator('.wanted-more'), 'control: both orders want the card').toHaveText('+1')
+  await expect.soft(pill, 'the mark does not link to the live order').toHaveAttribute('href', '#/orders?order=tcgplayer%3A90202')
+  await expect.soft(pill, 'the mark does not name the buyer of the live order').toContainText('Newer Buyer')
+})
+
 test('a walk row for an owed card names who waits', async ({ page }) => {
   await open(page, BOXES, STORE, () => PRICING, SALE, { owed: owedByTwo('8937370') })
   await expandAll(page)
