@@ -1559,7 +1559,7 @@ export async function capture(input: {
 /** The aim a card write sends, off any row that carries the card. A row with no `cid` sends
  *  an empty one, and the server refuses it (`cid_required`) in its own words. */
 export function cardAim(card: { box: number; index: number; cid?: string | null }): CardAim {
-  return { box: card.box, index: card.index, cid: card.cid ?? '' }
+  return { box: card.box, index: card.index, cid: '' }
 }
 
 /** A list of cards on the wire: the indices, and one `cid` per index in the same order. */
