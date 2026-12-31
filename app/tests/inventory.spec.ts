@@ -14365,6 +14365,8 @@ const ROOM = (over: Record<string, unknown> = {}) => ({
   cid: 'c1'.repeat(32),
   sku: '8937370',
   name: 'Thievul',
+  set_name: 'Origins',
+  number: '056/298',
   leaving: 1,
   copies: 2,
   then: 'correct again',
@@ -14410,11 +14412,20 @@ test('a refused correction offers the take-off by its number, sends what it name
   await pickAdaptatron(page)
   const press = refusedCorrection(page).getByRole('button', { name: 'Take 2 Copies Off TCGplayer' })
   await expect(press, 'the refusal offers no press that names the number').toBeVisible()
+  await expect.soft(takeOffLines(page), 'the offer does not name the set, so two printings of one name read alike').toContainText('Origins')
+  await expect.soft(takeOffLines(page), 'the offer does not name the number, so two printings of one name read alike').toContainText('056/298')
+  const beside = await takeOffLines(page).evaluate((line) => {
+    const copy = line.cloneNode(true) as HTMLElement
+    copy.querySelectorAll('button').forEach((button) => button.remove())
+    return copy.textContent ?? ''
+  })
+  expect.soft(beside, 'the offer repeats what the refusal and its own button say').not.toMatch(/off TCGplayer|Banchi can take/i)
   const readsBefore = statusReads
 
   await press.click()
   await expect(takeOffLines(page)).toContainText('TCGplayer accepted: 2 copies')
-  await expect.soft(takeOffLines(page), 'the answer does not say where the check runs').toContainText('when you next open Pricing. Correct the card again after that.')
+  await expect.soft(takeOffLines(page), 'the answer does not say where the check runs').toContainText('when you next open Pricing')
+  await expect.soft(takeOffLines(page), 'the answer does not say to correct before a send lists the copy again').toContainText(/correct the card[^.]*before [^.]*send|before [^.]*send[^.]*correct the card/i)
 
   expect.soft(wire.find((call) => call.path.endsWith('/take-off'))?.body, 'the press does not send back what its button named').toEqual({
     confirm: true,
@@ -14454,6 +14465,22 @@ test('a take-off the live read cannot count says the server sentence and offers 
 
   await expect(takeOffLines(page), 'the toast does not say why the listing was not counted').toContainText(said)
   await expect(refusedCorrection(page).getByRole('button', { name: 'Try again' }), 'no second try is offered').toBeVisible()
+})
+
+test('a take-off that is refused says why', async ({ page }) => {
+  await open(page, BOXES, STORE, () => PRICING, SALE, {
+    correct: () => stillLive([ROOM()]),
+    catalog: ADAPTATRON_LOOKUP,
+    takeOff: async () => ({
+      status: 409,
+      body: { error: { code: 'take_off_no_price', message: 'TCGplayer shows no price for this card, so a take-off row cannot keep it. Nothing was sent.' } },
+    }),
+  })
+  await pickAdaptatron(page)
+  await refusedCorrection(page).getByRole('button', { name: 'Take 2 Copies Off TCGplayer' }).click()
+
+  await expect(refusedCorrection(page).getByRole('button', { name: 'Try again' }), 'scope: the press failed').toBeVisible()
+  await expect(takeOffLines(page), 'the toast does not say why nothing came off').toContainText('TCGplayer shows no price for this card')
 })
 
 test('the same refusal twice leaves one take-off toast',async ({ page }) => {
