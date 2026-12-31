@@ -1527,7 +1527,7 @@ const standDownLabel = (n: number, noun: 'Order' | 'Shipped Order' | 'Shipped or
 
 /** The noun for a set of orders that TCGplayer calls gone (`isGoneAtFeed`): "completed" is said where one is counted. */
 const goneNoun = (rows: readonly OrderRow[]): 'Shipped Order' | 'Shipped or Completed Order' =>
-  rows.every((row) => isShipped(row.status)) ? 'Shipped Order' : 'Shipped or Completed Order'
+  'Shipped Order'
 
 /** A pull is recorded: it becomes the newest standing pull, taking the rank from the one before it. */
 function notePull(note: PullNote): void {
