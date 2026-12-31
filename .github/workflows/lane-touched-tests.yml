@@ -215,7 +215,6 @@ jobs:
           LEFT_OUT = {
               "scripts/map-check-selftest.py": "needs a claude-settings checkout",
               "scripts/githooks-selftest.sh": "needs PIL and zxing-cpp in the runner's own python3, where the shared action installs nothing",
-              "scripts/worktree-provision-selftest.sh": "was red on a Mac, cannot pass on this runner (`cp -c` is macOS only), and is in no CI target",
           }
 
           def said_of(path):
