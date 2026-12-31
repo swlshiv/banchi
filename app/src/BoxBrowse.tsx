@@ -3593,7 +3593,7 @@ export function BoxBrowse({
                     queued={
                       open === null ? null : (
                         <div className="browse-queued">
-                          <Notice tone="warn" title={`Waiting in the ${open.queue} queue — ${reasonLabel(open.entry.reason, open.entry.candidates.length > 0)}.`} code={`${open.entry.reason}, ${open.queue}, ${open.entry.candidates.length} candidates`}>
+                          <Notice tone="warn" title={`Waiting in the ${open.queue} queue — ${reasonLabel(open.entry.reason, open.entry)}.`} code={`${open.entry.reason}, ${open.queue}, ${open.entry.candidates.length} candidates`}>
                             {waitingFor(open.entry.first_seen)}.{' '}
                             {open.entry.candidates.length > 0
                               ? `${count(open.entry.candidates.length, 'candidate row')} on Review.`

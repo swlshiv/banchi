@@ -13,6 +13,8 @@
  * up as a machine string on screen rather than as a blank line.
  */
 
+import type { QueueEntryWire } from './types'
+
 /* The FIFTEEN, transcribed from the two modules that emit them: six from
  * `pipeline/variant.py` (the D3 ladder's review reasons, including D23's
  * `rarity_claim_mismatch`) and NINE from `pipeline/routing.py` (v2 §5.4's routing reasons,
@@ -132,10 +134,23 @@ export function isRetiredReason(reason: string): boolean {
   return RETIRED_REASON_LABELS[reason] !== undefined
 }
 
-/* `offersRows` is whether the entry offers candidate rows. A card with no listing may be one of the rows it is
- * offered (`pipeline/join.py` `_guessed_rows`), so its label may not say that there is none. */
-export function reasonLabel(reason: string, offersRows = false): string {
-  if (offersRows && reason === 'no_catalog_row') return 'Listing not matched'
+/* Whether a row's name holds the read one as whole words, as the person reads the two on screen. */
+export function carriesName(rowName: string, name: string): boolean {
+  const words = (s: string) => ` ${s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `
+  return words(rowName).includes(words(name))
+}
+
+/* `entry` is the queued card the label stands over. It may be offered rows (`pipeline/join.py` `_guessed_rows`, the
+ * rows a name or a claim added), so its label may not say that no listing matches where an offered one does. */
+export function reasonLabel(reason: string, entry?: Pick<QueueEntryWire, 'read' | 'candidates'>): string {
+  if (entry !== undefined) {
+    const { read, candidates } = entry
+    if (reason === 'no_catalog_row' && candidates.length > 0) return 'Listing not matched'
+    const claimed: unknown[] = [read.rarity_claim].flat()
+    if (reason === 'rarity_claim_mismatch' && candidates.some((row) => claimed.includes(row.rarity))) return 'Claimed rarities not matched'
+    const name = read.name?.trim()
+    if (reason === 'name_disputed' && name && candidates.some((row) => carriesName(row.name, name))) return 'Name and number disagree'
+  }
   return REASON_LABELS[reason] ?? RETIRED_REASON_LABELS[reason] ?? reason
 }
 
