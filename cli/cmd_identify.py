@@ -57,6 +57,7 @@ from store import cache as cache_mod
 from store import files as store_files
 from store import master
 from store import photos
+from store import records as log_records
 from store import submissions
 from store.session import Store
 
@@ -1507,6 +1508,12 @@ def _nothing_to_join(run_dir) -> bool:
         return False
 
 
+def _no_card_line(what: str, *then: str) -> str:
+    """One `no card` entry of the report, what happened and then what follows, each on a line of its own:
+    the run panel draws the log without wrapping."""
+    return "\n".join([f"no card         {what}", *(f"{'':16}{line}" for line in then)])
+
+
 def _held_now(snapshot, items) -> str:
     """Where the store holds these cards now, read back from the queues: "9 held for review, 2 in the
     main queue, 13 settled". The review queue IS the main queue, so the split is by reason: the two
@@ -1643,8 +1650,8 @@ def _also_to_run_log(args, say):
 
     def both(line: str = "") -> None:
         say(line)
-        with contextlib.suppress(OSError), log.open("a", encoding="utf-8") as out:
-            out.write(f"{line}\n")
+        with contextlib.suppress(OSError), log_records.open_append(log, text=True) as out:
+            log_records.write_line(out.write, line)
 
     return both
 
@@ -1754,12 +1761,20 @@ def _run(args, say) -> int:
             f"the place it names ({stray.key})"
         )
 
+    saved_only: set = set()  # photographs here only for the answer the first send found saved
     if resumed:
         # BEFORE THE EMPTY TEST: a selection by state can hold none of the run's cards once it saved them.
         mine = _run_captures(
             prior.get("sent_cards") or {}, captures, store.read().inventory, getattr(args, "variant", None)
         )
         captures, scanned = captures + mine, scanned + len(mine)
+        # THE CARDS ANSWERED WITHOUT BEING SENT ARE THE RUN'S TOO. A send that stopped wrote no answers
+        # file, so only this record brings them back into the run.
+        answered = _run_captures(
+            prior.get("answered_cards") or {}, captures, store.read().inventory, getattr(args, "variant", None)
+        )
+        saved_only = {str(c.photo) for c in answered}
+        captures, scanned = captures + answered, scanned + len(answered)
 
     if not captures and not collect:  # a collect whose cards are all gone still takes its answers
         try:
@@ -1919,6 +1934,10 @@ def _run(args, say) -> int:
             )
             continue
         _adopt_cached(item, entry, fingerprints)
+
+    # One whose saved answer can no longer be taken is left out here, before the claim and the send list:
+    # a resume claims and buys only its own cards.
+    items = [i for i in items if str(i.capture.photo) not in saved_only or i.stage in (STAGE_CACHED, STAGE_HELD)]
 
     # A CARD NOBODY HAS A PROMPT FOR IS REFUSED HERE, BEFORE IT COSTS ANYTHING — the same
     # refusal, in the same words, that `identify/batch.py` would answer at submission. In
@@ -2276,8 +2295,9 @@ def _run(args, say) -> int:
             sent_before, unproven = _records_by_photograph(args.run_dir, prior.get("submitted"), items)
         own = _same_cards(items, sent_before)
         for key in sorted(unproven, key=submissions.by_position):
-            say(f"no card         {key}: {unproven[key]}. An answer for it is kept with the run and written "
-                f"to no card. A new press reads the card.")
+            say(_no_card_line(f"{key}: {unproven[key]}.",
+                              "An answer for it is kept with the run and written to no card.",
+                              "A new press reads the card."))
     # Places a send got no reply for that this run no longer holds, answered or released: each may be billed.
     settled_unsure: set = set()
     if resumed and unconfirmed:
@@ -2480,6 +2500,8 @@ def _run(args, say) -> int:
             already_answered={
                 item.key: item.card[0] if item.card else item.photo_sha256 for item in items if item.cached
             },
+            # The same cards as a send record names them, so a resume can bring them back into the run.
+            answered_cards={item.key: _send_record(item) for item in items if item.cached},
             unconfirmed=sorted(unconfirmed),
             may_be_billed=sorted(billed_before),
             retried={},
@@ -3424,21 +3446,22 @@ def _run(args, say) -> int:
     for key in sorted(lost, key=submissions.by_position):
         if key in unproven:  # named above, with why
             continue
-        gone_card = f"no card         the card sent as {key} was removed or replaced"
+        gone_card = f"the card sent as {key} was removed or replaced"
         if lost[key] is None and key in unsent_places:
-            say(f"no card         the card at {key} was removed or replaced before it was sent, so nothing was "
-                f"bought for it")
+            say(_no_card_line(f"the card at {key} was removed or replaced before it was sent,",
+                              "so nothing was bought for it"))
         elif runs.written_before(
             written, sent_before.get(key) if resumed else (run_dir.manifest.get("sent_cards") or {}).get(key)
         ):
-            say(f"{gone_card} after an earlier save of this run wrote its answer, so nothing more is written for it")
+            say(_no_card_line(gone_card, "after an earlier save of this run wrote its answer,",
+                              "so nothing more is written for it"))
         elif lost[key] is not None:
-            say(f"{gone_card} after it was read for this run, so its answer is written to no card. "
-                f"The run keeps the answer.")
+            say(_no_card_line(gone_card, "after it was read for this run, so its answer is written to no card.",
+                              "The run keeps the answer."))
         elif key in unconfirmed or (collect_failed and _custom_id(key) not in answers):
-            say(f"{gone_card} after it was read for this run. Its answer has not arrived.")
+            say(_no_card_line(gone_card, "after it was read for this run. Its answer has not arrived."))
         else:
-            say(f"{gone_card} after it was read for this run, so nothing was written for it")
+            say(_no_card_line(gone_card, "after it was read for this run, so nothing was written for it"))
     if claim is not None:
         # THE WORK, NOT THE OUTCOME. A guard whose figures are never printed is a guard nobody
         # can tell is armed — the addendum to the hash-first PR records deleting its gate and

@@ -16,6 +16,7 @@ from being committed — which is exactly what happened once.
 from __future__ import annotations
 
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -194,6 +195,29 @@ def get_live(name: str) -> str:
     if fresh is not None:
         return fresh
     return os.environ.get(name, "").strip()
+
+
+#: A setting whose name ends like this holds a secret.
+_SECRET_NAME = re.compile(r"(?:KEY|TOKEN|COOKIE|SECRET|PASSWORD)$")
+#: The seller key opens every order number, which the screens show: cutting it would cut the orders.
+_NOT_SECRET = frozenset({"BANCHI_TCG_SELLER_KEY"})
+#: A shorter value is no credential, and cutting it would cut ordinary words.
+_SECRET_MIN = 8
+
+
+def secret_values(path: Path | None = None) -> frozenset:
+    """Every secret value the settings hold, from the environment and `.env`, and each part of a cookie.
+    For cutting them out of a log line (`store/records.py`); a caller never prints them."""
+    found = set()
+    for source in (dict(os.environ), _parse(path or ENV_FILE)):
+        for name, value in source.items():
+            if name in _NOT_SECRET or not _SECRET_NAME.search(name):
+                continue
+            value = value.strip()
+            parts = [value] + [part.strip() for part in value.split(";")]
+            parts += [part.partition("=")[2] for part in parts]
+            found.update(part for part in parts if len(part) >= _SECRET_MIN)
+    return frozenset(found)
 
 
 class WriteRefused(Exception):

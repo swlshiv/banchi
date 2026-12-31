@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
-import { Button, EmptyState, FailureNotice, Icon, IconButton, Refusal, Retry, Segmented, boxesMostRecentFirst, count, useScreenKeys, useUndoHotkey } from './kit'
+import { Button, EmptyState, FailureNotice, Icon, IconButton, Pill, Refusal, Retry, Segmented, boxesMostRecentFirst, count, useScreenKeys, useUndoHotkey } from './kit'
 import { UNNAMED_BOX } from './kit/data'
 import { storedBoxRecency } from './deviceMemory'
 import { Page } from './kit/Page'
@@ -125,6 +125,12 @@ function rangeOf(record: WorkingBox, lifted: Lifted): { first: number; last: num
   return { first: lifted.section, last: lifted.section }
 }
 
+/** Whether what moves has another place in its own box. Sections that are the whole box have none. */
+function hasOtherPlace(record: WorkingBox, lifted: Lifted): boolean {
+  const { first, last } = rangeOf(record, lifted)
+  return lifted.scope === 'cards' || first > 1 || last < record.sections_detail.length
+}
+
 function movingCount(record: WorkingBox, first: number, last: number): number {
   return record.sections_detail
     .filter((d) => d.section >= first && d.section <= last)
@@ -145,11 +151,13 @@ const SLOT_REM = 5.5
  *  count and its presses let it be. Three is the fewest a middle page needs: one section between two words. */
 function slotsFor(list: HTMLElement): number {
   if (list.scrollWidth <= list.clientWidth + 1) return 0
-  const gap = parseFloat(getComputedStyle(list).columnGap) || 0
+  const style = getComputedStyle(list)
+  const gap = parseFloat(style.columnGap) || 0
+  const room = list.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0)
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
   const narrowest = Array.from(list.querySelectorAll<HTMLElement>(':scope > li:not(.shelf-empty-slot)'), (li) => li.offsetWidth)
   const slot = Math.max(SLOT_REM * rem, ...narrowest)
-  return Math.max(3, Math.floor((list.clientWidth + gap) / (slot + gap)))
+  return Math.max(3, Math.floor((room + gap) / (slot + gap)))
 }
 
 /** The runs of sections a row of `slots` shows, each as its first index and its length. An end page gives one slot to
@@ -216,9 +224,12 @@ type QueuedMove = SectionMoveBatchStep | QueuedRangeStep
 type WorkingBox = {
   readonly box: number
   readonly name: string | null
-  readonly sections_detail: SectionDetail[]
+  readonly sections_detail: WorkingSection[]
   readonly on_hand: number
 }
+
+/** A section of a working box. `moved` marks one the draft carried, or one it put cards into. */
+type WorkingSection = SectionDetail & { readonly moved?: boolean }
 
 function baseWorking(records: readonly BoxRecord[]): WorkingBox[] {
   return records.map((r) => ({
@@ -238,7 +249,7 @@ function countChosenBefore(first: number, last: number, before: number): number 
   return n
 }
 
-function withSections(box: WorkingBox, sections: SectionDetail[]): WorkingBox {
+function withSections(box: WorkingBox, sections: WorkingSection[]): WorkingBox {
   return { ...box, sections_detail: sections.map((d, i) => ({ ...d, section: i + 1 })), on_hand: sections.reduce((s, d) => s + d.count, 0) }
 }
 
@@ -259,7 +270,7 @@ function applyDraft(base: readonly WorkingBox[], moves: readonly QueuedMove[]): 
         if (i === srcIdx && i === dstIdx) {
           const secs = b.sections_detail.map((d, idx) => {
             if (idx === move.srcSection - 1) return { ...d, count: Math.max(0, d.count - count) }
-            if (idx === move.dstSection - 1) return { ...d, count: d.count + count }
+            if (idx === move.dstSection - 1) return { ...d, count: d.count + count, moved: true }
             return d
           })
           return withSections(b, secs)
@@ -269,7 +280,7 @@ function applyDraft(base: readonly WorkingBox[], moves: readonly QueuedMove[]): 
           return withSections(b, secs)
         }
         if (i === dstIdx) {
-          const secs = b.sections_detail.map((d, idx) => (idx === move.dstSection - 1 ? { ...d, count: d.count + count } : d))
+          const secs = b.sections_detail.map((d, idx) => (idx === move.dstSection - 1 ? { ...d, count: d.count + count, moved: true } : d))
           return withSections(b, secs)
         }
         return b
@@ -279,7 +290,7 @@ function applyDraft(base: readonly WorkingBox[], moves: readonly QueuedMove[]): 
     const srcIdx = boxes.findIndex((b) => b.box === move.box)
     if (srcIdx === -1) continue
     const src = boxes[srcIdx] as WorkingBox
-    const taken = src.sections_detail.slice(move.first - 1, move.last)
+    const taken = src.sections_detail.slice(move.first - 1, move.last).map((d) => ({ ...d, moved: true }))
     const rest = [...src.sections_detail.slice(0, move.first - 1), ...src.sections_detail.slice(move.last)]
     boxes = boxes.map((b, i) => (i === srcIdx ? withSections(b, rest) : b))
     if (move.toBox === 'new') {
@@ -513,6 +524,8 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     if (refused === null) void load()
     else if (!refused.unconfirmed) {
       await load()
+      /* A draft drawn over boxes that have changed is refused every time, so it goes, with its digests. */
+      if (draftIsStale(refused)) cancelEdit()
       setFailure(refused)
     } else settleConfirm({ sources, failure: refused }, await load(sources))
     setBusy(false)
@@ -737,6 +750,8 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
      draft: `new_box` always allocates a fresh box, so a second drop into "the same" pending
      split has nothing real to land in until Confirm. Pick it up again, or Confirm first. */
   const destinations = working.filter((r) => r.box > 0)
+  /* A box the draft has made or changed. */
+  const isChanged = (r: WorkingBox) => r.box < 0 || dirtied.has(r.box)
 
   const editing = mode === 'edit'
   const dirty = moves.length > 0
@@ -808,7 +823,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
       <div className={editing ? 'shelf-mode-bar bn-pinbar' : 'shelf-mode-bar'} data-editing={editing ? 'true' : undefined}>
         {editing ? (
           <>
-            <Button variant="quiet" onClick={cancelEdit} disabled={busy}>
+            <Button onClick={cancelEdit} disabled={busy}>
               Cancel
             </Button>
             {/* Held while a sent Confirm is unsettled: Try Again reads the boxes first. */}
@@ -821,7 +836,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
                   its height. */}
               {failure === null && mapUnread !== null && !unreadInReceipt
                 ? queuedLine.replace(' ', '\u00a0')
-                : `Editing the layout. ${queuedLine || (gripHint ? 'Drag to move it, or press the arrow.' : 'Drag a section to move it.')}`}
+                : `Editing the layout. ${queuedLine || (lifted !== null ? '' : gripHint ? 'Drag to move it, or press the arrow.' : 'Drag a section to move it.')}`}
             </p>
           </>
         ) : (
@@ -832,8 +847,10 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
         {failure !== null || mapUnread === null || unreadInReceipt ? null : <Answer oneLine>{mapUnread}</Answer>}
       </div>
       {/* A refused or unanswered press answers under the bar, not in it: the bar stays at the top of the window, and a
-          notice of several lines in it would cover the boxes. A refused Confirm leaves the layout open, so a failure
-          outside it is the press that opens it. It takes a row above the first box, so it closes. */}
+          notice of several lines in it would cover the boxes. A refused Confirm leaves the layout open, except where a
+          box's cards changed (`draftIsStale`). So outside the layout a failure is that refusal, a Confirm with no
+          answer that a read shows as saved, or the press that opens it. It takes a row above the first box, so it
+          closes. */}
       {failure === null ? null : (
         <Answer>
           <Answered
@@ -865,9 +882,13 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
           canPickCards={!dirtied.has(source.box)}
           dirtied={dirtied}
           onScope={(scope) => {
-            setLifted({ ...lifted, scope })
+            /* A press on the lit choice keeps the picked cards and the picked box. */
+            if (scope === lifted.scope) return
+            const next = { ...lifted, scope }
+            setLifted(next)
             setPicked(null)
-            if (scope === 'cards' && dest === 'new') setDest(null)
+            /* Cards are picked before their box. A box with no place left for what moves is let go. */
+            if (scope === 'cards' || (dest === source.box && !hasOtherPlace(source, next))) setDest(null)
           }}
           onDest={setDest}
           onCancel={putDown}
@@ -895,6 +916,8 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
         <div className="shelf-pair" aria-label="The two boxes, side by side">
           <BoxRow
             record={source}
+            changed={isChanged(source)}
+            picked={chosen.length}
             fullest={fullest}
             range={range}
             lifted={lifted}
@@ -912,6 +935,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
           {dest === source.box ? null : (
             <BoxRow
               record={destRecord}
+              changed={destRecord !== null && isChanged(destRecord)}
               fullest={fullest}
               gaps={cardMode && destCards === null ? undefined : gaps}
               editing={editing}
@@ -927,6 +951,8 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
             <BoxRow
               key={record.box}
               record={record}
+              changed={isChanged(record)}
+              picked={chosen.length}
               fullest={fullest}
               range={lifted !== null && lifted.box === record.box ? range : null}
               lifted={lifted}
@@ -969,13 +995,17 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
 
 /** The one sentence the owner reads when a press fails, by the press: opening the layout saves nothing, and an
  *  undo is not a save. `store_busy` never took the write lock, so nothing was written. `draft_stale`: a box the
- *  draft saw changed since Edit layout was pressed (a capture, a sale, an S on the rig, another device's edit), so
+ *  draft saw changed since Layout was pressed (a capture, a sale, an S on the rig, another device's edit), so
  *  nothing in the draft was applied, and the map has read the boxes again. An undo that got no answer may have
  *  applied, and a full disk or a damaged store is named there in place of the next press. Every other failure keeps
  *  the plain title, with the server's words behind it. `mapRead`: the read after the press worked, so the map is the
  *  store's own. */
 function failureTitle(failure: Failure, press: 'layout' | 'confirm' | 'undo', mapRead = true): string {
   const { code } = failure
+  /* Only a Confirm is refused this way, and it has left the layout by the time this is read. */
+  if (draftIsStale(failure)) {
+    return `A box's cards changed since Layout was pressed, so nothing in the draft was applied.${mapRead ? ' The map shows it as it is now.' : ''}`
+  }
   if (press === 'layout') return 'Could not open the layout.'
   if (code === 'store_busy') {
     return press === 'undo'
@@ -987,9 +1017,12 @@ function failureTitle(failure: Failure, press: 'layout' | 'confirm' | 'undo', ma
       ? unconfirmedLine(unconfirmedSaid(failure, () => unconfirmedWrite('undo', 'Check the boxes before you press Undo again.')))
       : 'The move was not undone. Move the cards back by hand or with a new layout.'
   }
+  return 'That layout did not save.'
+}
+
+/** The server refused the draft because a box it was drawn over has changed. */
+function draftIsStale({ code }: Failure): boolean {
   return code === 'draft_stale' || code === 'section_gone'
-    ? `A box's cards changed since Edit layout was pressed, so nothing in the draft was applied.${mapRead ? ' The map shows it as it is now.' : ''}`
-    : 'That layout did not save.'
 }
 
 /** A Confirm with no answer. A saved layout's steps for the hands never arrived, so once the map is read again this
@@ -1096,7 +1129,7 @@ function LiftBar({
           </>
         )}
       </p>
-      {dest === null ? <Segmented value={lifted.scope} label="What moves" options={scopes} onChange={onScope} /> : null}
+      <Segmented value={lifted.scope} label="What moves" options={scopes} onChange={onScope} />
       <div className="shelf-dests" role="group" aria-label="Which box">
         {others.map((r) => {
           /* A CARD RANGE CANNOT AIM AT A BOX THIS DRAFT ALREADY CHANGED: its gaps come from
@@ -1116,7 +1149,7 @@ function LiftBar({
             </Button>
           )
         })}
-        {(total > 1 && lifted.scope !== 'all') || cardMode ? (
+        {hasOtherPlace(source, lifted) ? (
           <Button
             variant={dest === source.box ? 'primary' : 'default'}
             aria-pressed={dest === source.box}
@@ -1136,7 +1169,7 @@ function LiftBar({
           </Button>
         )}
         <Button variant="quiet" onClick={onCancel} kbd="Esc">
-          Cancel
+          Put Down
         </Button>
       </div>
     </section>
@@ -1158,8 +1191,8 @@ function CardPicker({
 }) {
   const lo = picked === null ? -1 : Math.min(picked.from, picked.to)
   const hi = picked === null ? -1 : Math.max(picked.from, picked.to)
-  if (loading) return <p className="shelf-cards-empty">Reading the cards…</p>
-  if (list.length === 0) return <p className="shelf-cards-empty">This section holds no cards.</p>
+  if (loading) return <p className="shelf-cards-empty bn-muted">Reading the cards…</p>
+  if (list.length === 0) return <p className="shelf-cards-empty bn-muted">This section holds no cards.</p>
   return (
     <ol className="shelf-cards" aria-label="The cards in this section">
       {list.map((card, at) => (
@@ -1170,8 +1203,8 @@ function CardPicker({
             className="shelf-card"
             onClick={() => onPick(at)}
           >
-            <span className="shelf-card-number">{card.place?.card ?? at + 1}</span>
-            <span className="shelf-card-name">{cardName(card)}</span>
+            <span className="shelf-card-number bn-tnum bn-muted">{card.place?.card ?? at + 1}</span>
+            <span className="shelf-card-name bn-clamp-2" title={cardName(card)}>{cardName(card)}</span>
           </Button>
         </li>
       ))}
@@ -1186,10 +1219,11 @@ type Gaps = {
   readonly busy: boolean
 }
 
-function Gap({ gaps, id, where }: { readonly gaps: Gaps; readonly id: GapId; readonly where: string }) {
+/** `seam`: the gap stands over two tiles, so it takes a ground of its own. */
+function Gap({ gaps, id, where, seam = false }: { readonly gaps: Gaps; readonly id: GapId; readonly where: string; readonly seam?: boolean }) {
   return (
     <Button
-      variant="ghost"
+      variant={seam ? 'default' : 'ghost'}
       className="shelf-gap"
       data-shelf-gap={id}
       data-over={gaps.over === id ? 'true' : undefined}
@@ -1224,7 +1258,13 @@ function BoxRow({
   gripHandlers,
   page,
   onPage,
+  changed,
+  picked = 0,
 }: {
+  /** The draft has changed this box. */
+  readonly changed?: boolean
+  /** How many cards of the lifted section are picked to move. */
+  readonly picked?: number
   readonly page: number
   readonly onPage: (box: number, page: number) => void
   readonly dragging?: Dragging | null
@@ -1276,10 +1316,13 @@ function BoxRow({
     return before < range.first || before > range.last + 1
   }
   const where = (d: SectionDetail) => `just on the far side of ${sectionName(d)}, in ${boxName(record)}`
-  const block = (d: SectionDetail) => (
+  /* While some of its cards move, the section stays, so it is not lit and counts the picked ones instead. */
+  const some = (s: number) => lifted?.scope === 'cards' && inRange(s)
+  const block = (d: WorkingSection) => (
     <div
-      className="shelf-block"
-      data-lifted={inRange(d.section) || (dragging != null && dragging.box === record.box && dragging.section === d.section) ? 'true' : undefined}
+      className={d.moved ? 'shelf-block bn-changed' : 'shelf-block'}
+      data-lifted={(inRange(d.section) && !some(d.section)) || (dragging != null && dragging.box === record.box && dragging.section === d.section) ? 'true' : undefined}
+      data-some={some(d.section) ? 'true' : undefined}
       data-empty={d.count === 0 ? 'true' : undefined}
       onPointerDown={editing && inRange(d.section) && dragHandlers ? dragHandlers.onDragStart : undefined}
       onPointerMove={editing && inRange(d.section) && dragHandlers ? dragHandlers.onDragMove : undefined}
@@ -1289,7 +1332,13 @@ function BoxRow({
       <span className="shelf-block-text">
         {/* A narrow row cuts a name the person typed, so the whole name shows on hover. */}
         <span className="shelf-block-name bn-truncate" title={sectionName(d)} data-typed={d.name === null ? undefined : ''}>{sectionName(d)}</span>
-        <span className="shelf-block-count">{cards(d.count)}</span>
+        {some(d.section) && picked > 0 ? (
+          <Pill tone="accent" size="sm" className="shelf-block-picked">
+            {picked} of {d.count}
+          </Pill>
+        ) : (
+          <span className="shelf-block-count">{cards(d.count)}</span>
+        )}
       </span>
       {editing && onLift && !gaps && d.count > 0 ? (
         <span className="shelf-block-tools">
@@ -1321,7 +1370,7 @@ function BoxRow({
     </div>
   )
   const target = dragging?.target?.box === record.box ? dragging.target : null
-  const slot = (d: SectionDetail, at: number) => (
+  const slot = (d: WorkingSection, at: number) => (
     <li
       key={d.section}
       className={cardMode && gaps ? 'shelf-slot' : d.count === 0 ? 'shelf-slot shelf-empty-slot' : 'shelf-slot shelf-section'}
@@ -1330,16 +1379,18 @@ function BoxRow({
     >
       {target?.before === d.section ? <span className="shelf-drop-mark" data-edge="start" aria-hidden="true" /> : null}
       {target !== null && target.before === null && at === sections.length - 1 ? <span className="shelf-drop-mark" data-edge="end" aria-hidden="true" /> : null}
-      {gaps && !cardMode && offered(d.section) ? <Gap gaps={gaps} id={`s:${d.section}`} where={where(d)} /> : null}
+      {gaps && !cardMode && offered(d.section) ? <Gap gaps={gaps} id={`s:${d.section}`} where={where(d)} seam /> : null}
       {cardMode && gaps ? (
         <div className="shelf-card-gaps" aria-label={sectionName(d)}>
           <span className="shelf-block-name">{sectionName(d)}</span>
           {(perSection?.get(d.section) ?? [])
-            .filter((card) => !(skip ?? []).includes(card.index))
-            .map((card) => (
+            .map((card, n) => ({ card, number: card.place?.card ?? n + 1 }))
+            .filter(({ card }) => !(skip ?? []).includes(card.index))
+            .map(({ card, number }) => (
               <div key={card.index} className="shelf-card-row">
                 <Gap gaps={gaps} id={`c:${card.index}`} where={`just on the far side of ${cardName(card)}, in ${boxName(record)}`} />
-                <span className="shelf-card-line">{cardName(card)}</span>
+                <span className="shelf-card-number bn-tnum bn-muted">{number}</span>
+                <span className="shelf-card-line bn-clamp-2" title={cardName(card)}>{cardName(card)}</span>
               </div>
             ))}
           <Gap gaps={gaps} id={`e:${d.section}`} where={`at the end of ${sectionName(d)}, in ${boxName(record)}`} />
@@ -1357,13 +1408,14 @@ function BoxRow({
       </li>
     ) : gaps && !cardMode && offered(null) ? (
       <li className="shelf-slot shelf-tail">
-        <Gap gaps={gaps} id="end" where={`at the end of ${boxName(record)} nearest you`} />
+        <Gap gaps={gaps} id="end" where={`at the end of ${boxName(record)} nearest you`} seam />
       </li>
     ) : null
   return (
     <section
-      className="shelf-box"
+      className={changed ? 'shelf-box bn-changed' : 'shelf-box'}
       aria-label={boxName(record)}
+      data-seams={gaps && !cardMode ? 'true' : undefined}
       data-shelf-box={record.box}
       data-drop={target === null ? undefined : 'true'}
     >
@@ -1499,7 +1551,7 @@ function MoreSections({
     <li className="shelf-slot shelf-more" data-shelf-slot={before} data-shelf-word={toward}>
       {mark === before ? <span className="shelf-drop-mark" data-edge="start" aria-hidden="true" /> : null}
       <Button variant="tint" className="shelf-more-press bn-btn-small-type bn-tnum bn-focus-inset" aria-label={`+${held}, ${inThem}. Show the next sections toward the ${toward}.`} onClick={onPress}>
-        <span className="shelf-more-sections">+{held},</span>
+        <span className="shelf-more-sections">+{held}</span>
         <span className="shelf-more-cards bn-medium">
           {toward === 'back' ? <Icon name="arrowLeft" size={12} /> : null}
           {inThem}
@@ -1560,14 +1612,6 @@ function MoveReceipt({
   useEffect(() => {
     receipt.current?.scrollIntoView({ block: 'nearest' })
   }, [])
-  /* An Undo takes the steps away. The receipt keeps their height, so a page scrolled down to them does not jump. */
-  const full = useRef(0)
-  useLayoutEffect(() => {
-    const at = receipt.current
-    if (at === null) return
-    if (undone === null) full.current = at.offsetHeight
-    else at.style.minBlockSize = `${full.current}px`
-  })
   /* The answer lies over the page under the presses, so the page keeps that much room below the receipt. */
   const [room, setRoom] = useState(0)
   return (

@@ -48,10 +48,10 @@ from typing import Dict, List, Optional
 from cli import cmd_prices, runs
 from pipeline import corpus, decisions, pricing, reprice, tcgcsv
 from store import db as store_db
-from store import files, master, sendclaims
+from store import files, master, records, sendclaims
 from store.session import Store
 
-DIRNAME = "markdowns"
+DIRNAME = records.MARKDOWNS_DIR
 WORKLIST = "worklist.csv"
 IMPORT = "import.csv"
 #: The rows a mark-down's press sent. A later `apply` rewrites `IMPORT`, never this file.
@@ -65,7 +65,9 @@ RECEIPT = "receipt.txt"
 #: The rows the apply that wrote `IMPORT` refused, so a later look still names each card that never went.
 REFUSED = "refused.json"
 #: The push receipt beside `import.csv`. Read here to close a read whose prices are live or held.
-PUSH_RECORD = "push.json"
+PUSH_RECORD = records.PUSH_RECEIPT
+#: The receipt of a mark-down's rollback, beside its push receipt (`server/send_routes.py` writes it).
+ROLLBACK_RECORD = records.ROLLBACK_RECEIPT
 
 #: How many rows of a block are printed before it is summarised. The report is read in a
 #: terminal and in a `<pre>` on `#/runs`; a full store is 441 live rows.
@@ -79,8 +81,8 @@ def _markdowns_dir() -> Path:
 #: Where the one-press listing send keeps its receipts (`server/send_routes.py`), named here
 #: because `published_recently` below reads them. A publish from that press is as unknown to
 #: Export From Live as a markdown's, so the lag guard has to see both.
-SENDS = "sends"
-SEND_RECEIPT = "send.json"
+SENDS = records.SENDS_DIR
+SEND_RECEIPT = records.SEND_RECEIPT
 
 
 #: How long after a publish TCGplayer's own live export cannot be trusted about the SKUs that

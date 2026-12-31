@@ -56,7 +56,7 @@ import { figureWrittenAt, readingAgo, readingBound, staleReading } from './cardS
 import {
   Button, CardPicker, type PickOption, FailureNotice, Icon, IconButton, Notice, Pill, Select, SectionPicker, SettingsCensus, SettingsEditor, SettingsFigures, SettingsGroup, SettingsOp,
   SettingsTrouble, Stat, boxesMostRecentFirst, count, useSheetWrite, type PickGroup,
-  SaidRegion, ServerSaid,
+  SaidRegion, ServerSaid, Switch, WrapInput,
 } from './kit'
 import { boxTitle, UNNAMED_BOX } from './kit/data'
 import { clearToastAction, dismissToast, toast } from './kit/toast'
@@ -251,7 +251,7 @@ export function BoxIdentity({
         {censusStats.length === 0 ? null : (
           <div className="boxops-stats bn-stat-row">
             {censusStats.map((stat) => (
-              <Stat key={stat.key} value={stat.value} label={stat.label} className="boxops-stat" valueClassName="bn-live-count bn-live-count-start" />
+              <Stat key={stat.key} value={stat.value.toLocaleString('en-US')} label={stat.label} className="boxops-stat" valueClassName="bn-live-count bn-live-count-start" />
             ))}
           </div>
         )}
@@ -381,7 +381,7 @@ const OUT_SAID: Readonly<Record<Out, { readonly running: string; readonly wait: 
   claims: { running: 'Applying…', wait: 'Wait for the claims to be applied.' },
   move: { running: 'Moving…', wait: 'Wait for the Move to finish.' },
   release: { running: 'Releasing…', wait: 'Wait for the Release to finish.' },
-  reclaim: { running: 'Reclaiming…', wait: 'Wait for the Reclaim to finish.' },
+  reclaim: { running: 'Deleting…', wait: 'Wait for Delete Sold Photos to finish.' },
   delete: { running: 'Deleting…', wait: 'Wait for the Delete to finish.' },
 }
 
@@ -465,9 +465,6 @@ const AWAY_LINES: Readonly<Record<string, string>> = {
     'Some of its cards are still listed. Move them to another box, or open Delete under Manage on that box to see what else frees it.',
 }
 
-/** The name of a figure on the sheet, which a narrow toast may not split at its hyphen. */
-const HELD_FIGURE = 'Listing-held'
-
 /** A write of this box that failed with no sheet left to say it on: a toast that names the box. */
 function sayFailedAway(
   record: BoxRecord,
@@ -478,23 +475,7 @@ function sayFailedAway(
 ): void {
   const name = boxTitle(record.name, record.box)
   if (gotNoAnswer(err)) {
-    const unanswered = noAnswerToast(err, () => unconfirmedWrite(`${thing} ${name}`, next))
-    const [before, after] = unanswered.body?.split(HELD_FIGURE) ?? []
-    toast(
-      after === undefined
-        ? unanswered
-        : {
-            ...unanswered,
-            body: undefined,
-            extra: (
-              <div className="bn-toast-body">
-                {before}
-                <span className="boxops-figure-name">{HELD_FIGURE}</span>
-                {after}
-              </div>
-            ),
-          },
-    )
+    toast(noAnswerToast(err, () => unconfirmedWrite(`${thing} ${name}`, next)))
     return
   }
   const said = describeFailure(err)
@@ -697,6 +678,9 @@ function BoxSheet({
    * checked for — and never without the token the write now requires. */
   const sectionStillThere =
     sectionDiv !== null && moveTargetToken !== null && moveTargetSections.some((detail) => detail.div === sectionDiv)
+  /* Why Move is off, said beside it; null when it is on. */
+  const moveWhy = moveTo.trim() === '' ? 'Choose a box.' : sectionStillThere ? null : 'Choose a section.'
+  const moveWhyId = useId()
   const [proposed, setProposed] = useState<number[] | null>(null)
   const readAt = oldestReading(listings)
   /* Said in full once, so the note and its hover cannot drift apart. */
@@ -744,6 +728,9 @@ function BoxSheet({
   const picker =
     pool.length === 0 ? null : <CardPicker
         whole="Whole Box"
+        /* A move reaches on-hand cards only, and Claims reaches sold records too: the two figures differ, and each
+           says what it counts. */
+        noun={editing === 'move' ? { one: 'on Hand', many: 'on Hand' } : undefined}
         sections={pool}
         picked={narrowed}
         onChange={(next, fresh) => {
@@ -761,7 +748,8 @@ function BoxSheet({
       ? 'whole'
       : (sectionPools.find((section) => sameIndices(narrowed, section.cards.map((card) => card.index)))?.key ?? null)
   const sectionOptions: PickOption<string>[] = [
-    { value: 'whole', label: `Whole Box, ${count(everyIndex.length, 'Card', 'Cards')}` },
+    /* The control below the Select says the whole box and its count, so the closed Select does not say them again. */
+    { value: 'whole', label: `Whole Box, ${count(everyIndex.length, 'Card', 'Cards')}`, face: 'All Sections' },
     ...sectionPools.map((section) => ({
       value: section.key,
       label: `${section.title}, ${count(section.cards.length, 'Card', 'Cards')}`,
@@ -787,11 +775,6 @@ function BoxSheet({
     pick(indices ?? null, indices)
     setScrollTo(section === undefined ? null : key)
   }
-  const scope =
-    selection.length > 0
-      ? `the ${count(selection.length, 'selected card', 'selected cards')}`
-      : `all ${count(record.cards, 'card', 'cards')} in ${record.name ?? UNNAMED_BOX}`
-
   const applyClaims = async (patch: ClaimPatch) => {
     if (emptyPick) {
       setRefused('Pick at least one card, or choose the whole box.')
@@ -1020,7 +1003,7 @@ function BoxSheet({
                   bound (`Recent`, or `Oldest read`). The age of each SKU is on its line of
                   the release plan below. */}
               <SettingsCensus
-                label="Listing-held"
+                label="Listed"
                 value={record.listed}
                 note={
                   record.listed === 0 || readAt === null ? undefined : (
@@ -1038,10 +1021,8 @@ function BoxSheet({
                     : boundHelp
                 }
               />
-              {/* THE TWO FIGURES KEEP NO NOTE (UX-259, cut list #17), and the second is named
-                  for what it is to the owner, never the store's "index" (D196). */}
-              <SettingsCensus label="Fill" value={known(record.fill)} help="The highest card position ever captured in this box." />
-              <SettingsCensus label="Next capture" value={known(record.next_index)} help="Where the next card captured into this box lands." />
+              {/* The store's fill and next index have no tile: each counts the cards that left, so neither is
+                  a card number. */}
             </SettingsFigures>
 
             {record.sections.length > 0 && record.sections_detail.length === 0 ? (
@@ -1071,8 +1052,8 @@ function BoxSheet({
                 onClick={() => startEdit('sections')}
               />
               <SettingsOp
-                icon="pencil"
-                label="Naming"
+                icon="list"
+                label="Section Names"
                 detail={
                   record.sections_detail.length === 0
                     ? 'declare sections first'
@@ -1091,7 +1072,7 @@ function BoxSheet({
               <SettingsGroup title="Cards" note="Whole box, or pick some inside">
                 {record.cards > 0 ? (
                   <SettingsOp
-                    icon="pencil"
+                    icon="sliders"
                     label="Claims"
                     detail={count(record.cards, 'card', 'cards')}
                     {...rowWhile(written.out, 'claims')}
@@ -1161,13 +1142,12 @@ function BoxSheet({
             {picker}
             {refused === null ? null : <Notice tone="warn" title={refused} />}
             <ClaimEditor
-              scope={scope}
               scopeLabel={
                 selection.length > 0 ? (
                   `the ${count(selection.length, 'Selected Card', 'Selected Cards')}`
                 ) : (
                   <>
-                    All {count(record.cards, 'Card', 'Cards')} (<span data-typed>{record.name ?? UNNAMED_BOX}</span>)
+                    All {count(record.cards, 'Card', 'Cards')} in <span data-typed>{record.name ?? UNNAMED_BOX}</span>
                   </>
                 )
               }
@@ -1225,7 +1205,7 @@ function BoxSheet({
                     ? 'No card is picked.'
                     : selection.length > 0
                       ? `Moves the ${count(selection.length, 'selected card', 'selected cards')}. The positions here stay permanently empty.`
-                      : `Moves all ${count(record.on_hand ?? 0, 'card', 'cards')} on hand in ${record.name ?? UNNAMED_BOX} — the same operation a merge is, from this side.`}
+                      : `Moves all ${count(record.on_hand ?? 0, 'card', 'cards')} on hand in ${record.name ?? UNNAMED_BOX}.`}
                 </p>
               </div>
             )}
@@ -1244,6 +1224,12 @@ function BoxSheet({
               <Notice tone="warn" title={refused} detail={sectionTrouble?.message} code={sectionTrouble?.code} />
             )}
             {sectionTrouble === null ? <SettingsTrouble failure={trouble} /> : null}
+            {/* Its room is kept once the press is on, so a pick moves no button (D313). */}
+            {others.length === 0 ? null : (
+              <p id={moveWhyId} className="bn-field-hint boxops-why" data-spent={moveWhy === null ? 'true' : undefined}>
+                {moveWhy ?? 'Choose a box.'}
+              </p>
+            )}
             <div className="boxops-actions">
               {/* THE PANEL'S FOCUS LANDS HERE, not the kit Select (round 2's own convention,
                   Inventory.tsx's MovePanel): `Select` is a button of its own with no
@@ -1255,7 +1241,8 @@ function BoxSheet({
                 <Button
                   variant="primary"
                   busy={busy}
-                  disabled={moveTo.trim() === '' || !sectionStillThere}
+                  disabled={moveWhy !== null}
+                  aria-describedby={moveWhy === null ? undefined : moveWhyId}
                   onClick={() => void doMove()}
                 >
                   Move
@@ -1264,11 +1251,8 @@ function BoxSheet({
             </div>
           </SettingsEditor>
         ) : editing === 'section-names' ? (
-          <SettingsEditor title="Name sections" onBack={closeEdit}>
-            <p className="boxops-editor-lead">
-              A word for each section, drawn beside its number on every label — <b className="bn-facts"><span>Section 2</span> <span>Rares</span></b>.
-              Leave one blank to clear it. The name follows its divider if the layout is edited later.
-            </p>
+          <SettingsEditor title="Section Names" onBack={closeEdit}>
+            <p className="bn-field-hint">Leave a name empty to clear it.</p>
             <div className="boxops-section-names">
               {record.sections_detail.map((detail) => (
                 <Field
@@ -1276,12 +1260,11 @@ function BoxSheet({
                   label={
                     <span className="bn-facts">
                       <span>Section {detail.section}</span>{' '}
-                      <span>#{detail.start}{detail.end === null ? ' onward' : `–#${detail.end}`}</span>
+                      <span>{count(detail.count, 'card', 'cards')}</span>
                     </span>
                   }
                   value={sectionNames[detail.section] ?? ''}
                   onChange={(next) => setSectionNames((held) => ({ ...held, [detail.section]: next }))}
-                  placeholder="Section name, like Holos…"
                   autoFocus={detail.section === 1}
                 />
               ))}
@@ -1304,6 +1287,7 @@ function BoxSheet({
               onChange={setDraft}
               placeholder="1, 31, 56"
               mono
+              wrap
               autoFocus
               hint="Where each section's numbering starts."
             />
@@ -1370,8 +1354,12 @@ function Relabel({
   onSave: () => void
   onCancel: () => void
 }) {
-  const from = firstChange(rendered(record), proposed)
+  const before = rendered(record)
+  const from = firstChange(before, proposed)
   const hit = from === null ? null : reached(record, from)
+  /* The box's last card number. A change past it reaches no card, which is a count of none and never a failed read. */
+  const last = Math.max(0, ...record.sections_detail.map((detail) => known(detail.end) ?? detail.start + (known(detail.count) ?? 0) - 1))
+  const past = from !== null && record.sections_detail.length > 0 && from > last
 
   return (
     <div className="boxops-relabel">
@@ -1381,7 +1369,21 @@ function Relabel({
         ) : (
           <>
             New sections start at{' '}
-            <span className="boxops-relabel-list">{proposed.join(', ')}</span>
+            <span className="boxops-relabel-list">
+              {proposed.map((start, at) => (
+                <Fragment key={`${start}-${at}`}>
+                  {at === 0 ? null : ', '}
+                  {/* An added start is marked. */}
+                  {before.includes(start) ? (
+                    start
+                  ) : (
+                    <Pill size="sm" tone="accent">
+                      {start}
+                    </Pill>
+                  )}
+                </Fragment>
+              ))}
+            </span>
           </>
         )}
       </p>
@@ -1391,7 +1393,9 @@ function Relabel({
       ) : (
         <Notice tone="warn" title="A relabel, not a renumber.">
           No card moves. Cards from #{from} on get a new section only.{' '}
-          {hit === null || hit.sections.length === 0
+          {past
+            ? `No card has reached #${from} yet.`
+            : hit === null || hit.sections.length === 0
             ? 'How many cards that reaches could not be read from this box.'
             : `That reaches ${count(hit.sections.length, 'section')} (${hit.sections.join(', ')}) — ${count(hit.cards, 'card', 'cards')}, counted by whole section.`}
         </Notice>
@@ -1417,6 +1421,7 @@ function Field({
   placeholder,
   hint,
   mono = false,
+  wrap = false,
   autoFocus = false,
 }: {
   label: ReactNode
@@ -1425,27 +1430,36 @@ function Field({
   placeholder?: string
   hint?: string
   mono?: boolean
+  /** A value that can run past the field's width, such as a list: the field grows to show it all. */
+  wrap?: boolean
   autoFocus?: boolean
 }) {
   const id = useId()
+  const shared = {
+    id,
+    autoComplete: 'off',
+    autoCorrect: 'off',
+    autoCapitalize: 'off',
+    spellCheck: false,
+    placeholder,
+    'data-autofocus': autoFocus ? '' : undefined,
+  }
   return (
     <div className="bn-field">
       <label className="bn-field-label" htmlFor={id}>
         {label}
       </label>
-      <input
-        className={mono ? 'bn-input bn-input-mono' : 'bn-input'}
-        id={id}
-        type="text"
-        autoComplete="off"
-        autoCorrect="off"
-        autoCapitalize="off"
-        spellCheck={false}
-        placeholder={placeholder}
-        value={value}
-        data-autofocus={autoFocus ? '' : undefined}
-        onChange={(event) => onChange(event.target.value)}
-      />
+      {wrap ? (
+        <WrapInput {...shared} className={mono ? 'bn-input-mono' : undefined} value={value} onChange={onChange} />
+      ) : (
+        <input
+          {...shared}
+          className={mono ? 'bn-input bn-input-mono' : 'bn-input'}
+          type="text"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
       {hint === undefined ? null : <p className="bn-field-hint">{hint}</p>}
     </div>
   )
@@ -1494,17 +1508,14 @@ export const CLAIM_LABELS: Readonly<Record<keyof ClaimPatch, string>> = {
 }
 
 export function ClaimEditor({
-  scope,
   scopeLabel,
   game,
   busy,
   onApply,
   onCancel,
 }: {
-  /** What the apply will reach, as a sentence. Drawn on the button as well as above the fields. */
-  scope: string
-  /** The same scope as a label, in Title Case, for the apply button. Falls back to `scope`. */
-  scopeLabel?: ReactNode
+  /** What the apply will reach, as a label in Title Case, for the apply button. */
+  scopeLabel: ReactNode
   /** The game whose vocabulary the chips are drawn from before the operator changes it. Null
    *  falls back to the registry's own default. */
   game: string | null
@@ -1525,7 +1536,7 @@ export function ClaimEditor({
   const [rarity, setRarity] = useState<readonly string[]>([])
   const [product, setProduct] = useState('')
   const [note, setNote] = useState('')
-  const [refused, setRefused] = useState<string | null>(null)
+  const whyId = useId()
   useHoldUnsavedWork(setHint.trim() !== '' || note.trim() !== '')
 
   /* The registry, once per ask. A failed read says so with Try Again. Meanwhile the two chip rows say they have no
@@ -1623,12 +1634,7 @@ export function ClaimEditor({
   }, [entries, entry, variant, rarity])
 
   const submit = () => {
-    if (armed.length === 0) {
-      setRefused('Switch on a field before applying. Nothing was sent.')
-      return
-    }
-    setRefused(null)
-
+    if (armed.length === 0) return
     const patch: ClaimPatch = {}
     if (isArmed('game') && key !== null) patch.game = key
     if (isArmed('setHint')) patch.setHint = setHint.trim() === '' ? null : setHint.trim()
@@ -1641,13 +1647,12 @@ export function ClaimEditor({
 
   return (
     <div className="boxops-claims">
-      <p className="boxops-claim-scope">Change claims on {scope}</p>
       <p className="bn-field-hint">Switch a field on to change it. Empty clears it.</p>
       {gamesFailure === null ? null : (
         <FailureNotice failure={gamesFailure} title="Could not read the game list." onRetry={askGames} busy={gamesBusy} retryLabel="Try Again" compact />
       )}
 
-      <ClaimRow field="game" label={CLAIM_LABELS.game} armed={isArmed('game')} onArm={arm} says="required — nothing to clear it to">
+      <ClaimRow field="game" label={CLAIM_LABELS.game} armed={isArmed('game')} onArm={arm}>
         <Select
           label="Game"
           value={entries === null ? null : key}
@@ -1657,17 +1662,11 @@ export function ClaimEditor({
         />
       </ClaimRow>
 
-      <ClaimRow field="setHint" label={CLAIM_LABELS.setHint} armed={isArmed('setHint')} onArm={arm} says="leave empty to clear it">
+      <ClaimRow field="setHint" label={CLAIM_LABELS.setHint} armed={isArmed('setHint')} onArm={arm}>
         <PlainInput value={setHint} onChange={typed('setHint', setSetHint)} placeholder="ME01" label="Set Hint" mono />
       </ClaimRow>
 
-      <ClaimRow
-        field="variant"
-        label={CLAIM_LABELS.variant}
-        armed={isArmed('variant')}
-        onArm={arm}
-        says="none chosen clears it, and the ladder infers the finish instead"
-      >
+      <ClaimRow field="variant" label={CLAIM_LABELS.variant} armed={isArmed('variant')} onArm={arm}>
         {(entry?.finishes ?? []).length === 0 ? (
           <p className="boxops-machine">
             {entry === null ? 'finishes: unread' : `finishes: none for ${entry.display}`}
@@ -1699,7 +1698,7 @@ export function ClaimEditor({
         )}
       </ClaimRow>
 
-      <ClaimRow field="rarityClaim" label={CLAIM_LABELS.rarityClaim} armed={isArmed('rarityClaim')} onArm={arm} says="none chosen clears it">
+      <ClaimRow field="rarityClaim" label={CLAIM_LABELS.rarityClaim} armed={isArmed('rarityClaim')} onArm={arm}>
         {(entry?.rarities ?? []).length === 0 ? (
           <p className="boxops-machine">
             {entry === null ? 'rarities: unread' : `rarities: none for ${entry.display}`}
@@ -1730,13 +1729,7 @@ export function ClaimEditor({
       </ClaimRow>
 
       {!showsProduct ? null : (
-        <ClaimRow
-          field="product"
-          label={CLAIM_LABELS.product}
-          armed={isArmed('product')}
-          onArm={arm}
-          says="which sealed product the stack came out of — none chosen clears it"
-        >
+        <ClaimRow field="product" label={CLAIM_LABELS.product} armed={isArmed('product')} onArm={arm}>
           <div className="boxops-product">
             <Select
               label="Product"
@@ -1756,41 +1749,48 @@ export function ClaimEditor({
         </ClaimRow>
       )}
 
-      <ClaimRow field="note" label={CLAIM_LABELS.note} armed={isArmed('note')} onArm={arm} says="free text — the only handle an unidentified card has">
+      <ClaimRow field="note" label={CLAIM_LABELS.note} armed={isArmed('note')} onArm={arm}>
         <PlainInput value={note} onChange={typed('note', setNote)} placeholder="blue-eyes, japanese" label="Note" />
       </ClaimRow>
 
       {!showsProduct ? null : (
         <p className="bn-field-hint">A code card with no product cannot be sold until it has one again.</p>
       )}
-      {refused === null ? null : <Notice tone="warn">{refused}</Notice>}
 
+      {/* The reason keeps its line once a switch is on, so the buttons below it stay put (D313). */}
+      <p id={whyId} className="bn-field-hint boxops-why" data-spent={armed.length > 0 ? 'true' : undefined}>
+        Switch on a field to apply.
+      </p>
       <div className="boxops-actions">
         <Button variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
-        <Button variant="primary" busy={busy} onClick={submit}>
-          Apply to {scopeLabel ?? scope}
+        <Button
+          variant="primary"
+          busy={busy}
+          disabled={armed.length === 0}
+          aria-describedby={armed.length === 0 ? whyId : undefined}
+          onClick={submit}
+        >
+          {/* One element, so the press's own gap never splits the sentence. */}
+          <span>Apply to {scopeLabel}</span>
         </Button>
       </div>
     </div>
   )
 }
 
-/** One tri-state row: the switch that arms it, the label, the rule for its empty form, and the
- *  control. The control is not disabled while the row is off: what the switch decides is
- *  whether the value is SENT. */
+/** One tri-state row: the switch that arms it, the label and the control. The control is not
+ *  disabled while the row is off: what the switch decides is whether the value is SENT. */
 function ClaimRow({
   field,
   label,
-  says,
   armed,
   onArm,
   children,
 }: {
   field: ClaimField
   label: string
-  says: string
   armed: boolean
   onArm: (field: ClaimField, on: boolean) => void
   children: ReactNode
@@ -1803,17 +1803,8 @@ function ClaimRow({
           <label className="boxops-claim-label" htmlFor={id}>
             {label}
           </label>
-          <span className="boxops-claim-says">{says}</span>
         </div>
-        <input
-          className="boxops-check"
-          id={id}
-          type="checkbox"
-          role="switch"
-          aria-checked={armed}
-          checked={armed}
-          onChange={(event) => onArm(field, event.target.checked)}
-        />
+        <Switch className="boxops-check" id={id} checked={armed} onChange={(on) => onArm(field, on)} />
       </div>
       <div className="boxops-claim-control">{children}</div>
     </div>
@@ -2071,14 +2062,14 @@ function ReleaseListings({
       setPlan(null)
     } catch (err) {
       if (!stillOpen(pressedOn)) {
-        sayFailedAway(record, err, 'Release of', 'Open Manage on that box and check its Listing-held count.')
+        sayFailedAway(record, err, 'Release of', 'Open Manage on that box and check its Listed count.')
         return
       }
       /* The box name is one word in the title, so it never breaks inside itself. */
       const thing = `Release of ${boxTitle(record.name, record.box).replace(/ /g, '\u00a0')}`
       const said = (next: string) => noAnswerFailure(err, () => unconfirmedWrite(thing, next))
       /* A Release that was written leaves the box no Release row, so this names a figure the sheet always draws. */
-      setTrouble(said('Check Listing-held above to see what the store holds now.'))
+      setTrouble(said('Check the Listed count above to see what the store holds now.'))
       if (!gotNoAnswer(err)) return
       /* It may have been written, so the plan on screen is old: no row of it stands while the store is asked again. */
       setPlan(null)
@@ -2263,16 +2254,16 @@ function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: 
       const stale = gotNoAnswer(err) || failed.code === 'nothing_to_reclaim'
       const left = stale && stillOpen(pressedOn) ? await getBoxPhotos(box).catch(() => null) : null
       if (!stillOpen(pressedOn)) {
-        sayFailedAway(record, err, 'reclaim from', 'Some photographs may already be gone. Open Manage on that box and press Reclaim to count what is left.')
+        sayFailedAway(record, err, 'delete of sold photos from', 'Some photographs may already be gone. Open Manage on that box and press Delete Sold Photos to count what is left.')
       } else if (!gotNoAnswer(err)) {
         if (stale) setPlan(left)
         setTrouble(failed)
       } else {
         setPlan(left)
-        const next = left === null ? 'Close this sheet and open Reclaim to count what is left.' : 'What is left has been counted again.'
+        const next = left === null ? 'Close this sheet and open Delete Sold Photos to count what is left.' : 'What is left has been counted again.'
         setTrouble({
           ...failed,
-          title: unconfirmedWrite('reclaim', '').title,
+          title: unconfirmedWrite('delete of sold photos', '').title,
           message: `Some photographs may already be gone. ${storeFaultSentence(failed) ?? next}`,
           detail: failed.message,
         })
@@ -2293,19 +2284,19 @@ function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: 
           title={
             none
               ? `Nothing was deleted from ${record.name ?? UNNAMED_BOX}.`
-              : `Reclaimed ${count(receipt.reclaimed, 'photograph', 'photographs')} from ${record.name ?? UNNAMED_BOX}, ${byteSize(receipt.bytes)}.`
+              : `Deleted ${count(receipt.reclaimed, 'photograph', 'photographs')} from ${record.name ?? UNNAMED_BOX}, ${byteSize(receipt.bytes)}.`
           }
           code={none ? undefined : receipt.keys.join(', ')}
         >
           {none ? '' : "Records stay sold; each keeps its photograph's digest. No undo."}
           {receipt.already_reclaimed > 0
-            ? ` ${count(receipt.already_reclaimed, 'card', 'cards')} had been reclaimed before.`
+            ? ` ${count(receipt.already_reclaimed, 'photograph', 'photographs')} had been deleted before.`
             : ''}
           {kept > 0
             ? ` ${count(kept, 'photograph', 'photographs')} could not be read, so ${kept === 1 ? 'it was' : 'they were'} kept.`
             : ''}
           {since > 0
-            ? ` ${count(since, 'photograph', 'photographs')} ${since === 1 ? 'was kept: its card' : 'were kept: their cards'} sold after the count. To delete ${since === 1 ? 'it' : 'them'} too, close this sheet and open Reclaim again.`
+            ? ` ${count(since, 'photograph', 'photographs')} ${since === 1 ? 'was kept: its card' : 'were kept: their cards'} sold after the count. To delete ${since === 1 ? 'it' : 'them'} too, close this sheet and open Delete Sold Photos again.`
             : ''}
         </Notice>
       </div>
@@ -2323,9 +2314,8 @@ function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: 
       <SettingsOp
         icon="image"
         danger
-        label="Reclaim"
-        detail={count(record.sold, 'sold card', 'sold cards')}
-        said={`Reclaim the photographs of ${count(record.sold, 'sold card', 'sold cards')} in ${record.name ?? UNNAMED_BOX}…`}
+        label="Delete Sold Photos"
+        said={`Delete Sold Photos in ${record.name ?? UNNAMED_BOX}…`}
         {...rowWhile(out, 'reclaim')}
         expanded={open}
         onClick={() => {
@@ -2354,15 +2344,15 @@ function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: 
             )}
           </p>
 
-          {loading ? <p className="bn-field-hint">Counting what a reclaim would delete…</p> : null}
+          {loading ? <p className="bn-field-hint">Counting what would be deleted…</p> : null}
 
           {plan === null ? null : (
             <Notice tone={plan.reclaimable.cards === 0 ? 'info' : 'warn'} code={counted?.code} detail={counted?.message}>
               {plan.reclaimable.cards === 0 ? (
                 <>
-                  Nothing to reclaim: no sold card in {record.name ?? UNNAMED_BOX} still has a photograph on disk
+                  Nothing to delete: no sold card in {record.name ?? UNNAMED_BOX} still has a photograph on disk
                   {plan.reclaimed.cards > 0
-                    ? ` — ${count(plan.reclaimed.cards, 'was', 'were')} reclaimed already`
+                    ? ` — ${count(plan.reclaimed.cards, 'was', 'were')} deleted already`
                     : ''}
                   .
                 </>
@@ -2373,7 +2363,7 @@ function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: 
                     {byteSize(plan.reclaimable.bytes)}, would go
                   </strong>
                   {plan.reclaimed.cards > 0
-                    ? ` (${count(plan.reclaimed.cards, 'card', 'cards')} reclaimed already)`
+                    ? ` (${count(plan.reclaimed.cards, 'photograph', 'photographs')} deleted already)`
                     : ''}
                   . Untouched: the {count(plan.on_hand_photos, 'photograph', 'photographs')} of
                   cards still on hand, and every retired card's.
@@ -2402,8 +2392,7 @@ function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: 
                 disabled={out !== null && out !== 'reclaim'}
                 onClick={() => void run()}
               >
-                Delete {count(plan.reclaimable.cards, 'photograph', 'photographs')} from {record.name ?? UNNAMED_BOX}{' '}
-                permanently
+                Delete Photos
               </Button>
             )}
           </div>
@@ -2438,6 +2427,8 @@ function DeleteBox({
   const [open, setOpen] = useState(false)
   const [trouble, setTrouble] = useState<Failure | null>(null)
   const { out } = written
+  /* A moved card's record is no card of this box: the card and its photo stay in the box it went to. */
+  const held = record.cards - record.moved
 
   /* What frees a held box is the release plan's to say, the arithmetic the delete's own refusal reads. It is read with
    * the sheet, so the words stand before the press and nothing moves under it. */
@@ -2457,7 +2448,7 @@ function DeleteBox({
     }
   }, [record.box, record.listed])
   const way = plan === null || !Array.isArray(plan.still_held)
-    ? 'Move them to another box.'
+    ? 'See Release above, or move them to another box.'
     : plan.still_held.length > 0
       ? `Some are live at TCGplayer. ${LIVE_WAY}`
       : 'Press Release above first, or move the cards to another box.'
@@ -2474,7 +2465,7 @@ function DeleteBox({
         kind: 'ok',
         icon: 'trash',
         title: `${record.name ?? UNNAMED_BOX} is gone. There is no undo.`,
-        body: `${count(result.cards, 'card', 'cards')} and ${count(result.photos, 'photograph', 'photographs')} deleted.${
+        body: `${count(result.cards - record.moved, 'card', 'cards')} and ${count(result.photos, 'photograph', 'photographs')} deleted.${
           record.sold + record.retired > 0
             ? ` ${count(record.sold + record.retired, 'sold or retired record', 'sold or retired records')} stay on the Deleted boxes shelf.`
             : ''
@@ -2514,18 +2505,19 @@ function DeleteBox({
       {!open ? null : (
         <div className="boxops-confirm">
           <p className="boxops-confirm-text">
-            Deletes <strong>every record, photograph and sidecar</strong> in {record.name ?? UNNAMED_BOX}{' '}
-            — {count(record.cards, 'card', 'cards')}, plus its queue entries, id cache, and the
-            box. <strong>No undo.</strong>
+            {held === 0
+              ? `Deletes ${record.name ?? UNNAMED_BOX}.`
+              : held === 1
+                ? `Deletes the 1 card in ${record.name ?? UNNAMED_BOX}, its photo and the box.`
+                : `Deletes all ${count(held, 'card', 'cards')} in ${record.name ?? UNNAMED_BOX}, their photos and the box.`}{' '}
+            <strong>No undo.</strong>
           </p>
           <Notice tone={record.listed === 0 ? 'info' : 'warn'}>
             {record.listed === 0
-              ? `${
-                  record.sold + record.retired === 0
-                    ? 'Nothing in this box has sold or been retired.'
-                    : `${count(record.sold + record.retired, 'sold or retired record', 'sold or retired records')} will stay on the Deleted boxes shelf, without photographs.`
-                } No undo.`
-              : `Refused: ${count(record.listed, 'card', 'cards')} listed. ${way}${
+              ? record.sold + record.retired === 0
+                ? 'Nothing in this box has sold or been retired.'
+                : `${count(record.sold + record.retired, 'sold or retired record', 'sold or retired records')} will stay on the Deleted boxes shelf, without photographs.`
+              : `${count(record.listed, 'card', 'cards')} listed, so this box cannot be deleted. ${way}${
                   record.sold + record.retired > 0
                     ? ` ${count(record.sold + record.retired, 'sold or retired record', 'sold or retired records')} will stay on the Deleted boxes shelf once it goes through.`
                     : ''
@@ -2546,7 +2538,7 @@ function DeleteBox({
               variant="danger-solid"
               icon="trash"
               busy={out === 'delete'}
-              disabled={out !== null && out !== 'delete'}
+              disabled={record.listed > 0 || (out !== null && out !== 'delete')}
               onClick={() => void run()}
             >
               Delete this box permanently

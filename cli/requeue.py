@@ -289,13 +289,16 @@ class RefreshPlan:
         only with a SKU: one the join's own bind refuses keeps its entry, and one whose newer read
         disagrees is asked about again (`cli/cmd_join.py` `_bind_matched`)."""
         for game_join in self.joins.values():
-            source = game_join.source
-            if game_join.report.matches and source:
-                at, name = cmd_join._skus_stamp(source)
-                skus_walk.apply_rows(
-                    [match.row for match in game_join.report.matches.values()], at=at, source=name,
-                    skus=writable.skus, events=writable.inventory.events,
-                )
+            if not (game_join.report.matches and game_join.source):
+                continue
+            # Each row is stamped with its own file's time, so an older row never reads as a newer fact.
+            by_file: "Dict[Optional[Path], list]" = {}
+            for match in game_join.report.matches.values():
+                path = game_join.catalog.read_in.get(tcgcsv.sku_cell(match.row))
+                by_file.setdefault(path, []).append(match.row)
+            for path, rows in by_file.items():
+                at, name = cmd_join._skus_stamp(game_join.source if path is None else runs.describe_source(path))
+                skus_walk.apply_rows(rows, at=at, source=name, skus=writable.skus, events=writable.inventory.events)
         disputed = cmd_join._bind_matched(
             writable, SimpleNamespace(joins=self.joins, join_reads=self.join_reads)
         )
@@ -619,13 +622,15 @@ def catalogs_from(
     and pokemon_code share a `Product Line`) and each cuts its own catalog from the one
     reading, exactly as `load` does.
 
-    LAST FILE WINS for a game two files both claim. The caller passes the newest last — the
-    command below sorts the runs' recorded exports by mtime — so the freshest reading of a
-    game is the one that answers. A tie is not arbitrated here because there is nothing to
-    arbitrate with: two files claiming one game at one moment are the same catalogue.
+    A GAME'S CATALOG HOLDS EVERY CARD THAT ANY OF ITS FILES HOLDS, each row read from the last file that
+    holds that card, by its TCGplayer Id (D166). A file fetched for one run holds that run's sets alone, so
+    the newest file by itself would leave the other sets' cards with no row. The caller passes the newest
+    last — the command sorts the runs' recorded exports by mtime — so a card two files both hold is read
+    from the freshest. `source` names each game's last file, and `Catalog.read_in` the other rows' files.
     """
     catalogs: Dict[str, join.Catalog] = {}
     source: Dict[str, Path] = {}
+    held: "Dict[str, Dict[str, Tuple[tcgcsv.Row, Path]]]" = {}
     unreadable: List[Tuple[Path, str]] = []
     for path in paths:
         try:
@@ -644,6 +649,16 @@ def catalogs_from(
                 unreadable.append((path, f"{game}: {exc}"))
                 continue
             source[game] = path
+            held.setdefault(game, {}).update(
+                (tcgcsv.sku_cell(row), (row, path)) for row in catalogs[game].export.rows if tcgcsv.sku_cell(row)
+            )
+    for game, newest in list(catalogs.items()):
+        older = {sku: path for sku, (_, path) in held[game].items() if path != source[game]}
+        if not older:
+            continue
+        rows = tuple(row for row, _ in held[game].values())
+        catalogs[game] = join.Catalog.from_export(tcgcsv.Export(newest.export.header, rows, source[game]), game)
+        catalogs[game].read_in = older
     return catalogs, source, unreadable
 
 
