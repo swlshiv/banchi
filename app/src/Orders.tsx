@@ -153,6 +153,7 @@ import type {
   WalkPlan,
   UnreadOrder,
 } from './types'
+import { useLoadLog } from './pressLog'
 import './Orders.css'
 
 /* THE ORDERS HUB: two screens, two sidebar rows, one shared state (D69,
@@ -1943,6 +1944,7 @@ function figureOf(order: OrderRow, line: ResolvedLine): LineFigure {
 export function OrdersHub({ stage }: { readonly stage: Stage }) {
   const hub = useHub()
   const payload = hub.payload
+  useLoadLog(stage === 'ship' ? 'shipping' : 'orders', payload === null ? null : payload.orders.length)
   const [held, setFailure] = useState<Trouble | null>(null)
   /** The last read of the list failed. */
   const [listUnread, setListUnread] = useState(false)

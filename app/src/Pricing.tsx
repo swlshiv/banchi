@@ -160,6 +160,7 @@ import { dismissToast, toast, ToastPress } from './kit/toast'
 import { PriceMovers } from './PriceMovers'
 import { HistoryFloat } from './HistoryFloat'
 import { fillsFor } from './ProductHistory'
+import { useLoadLog } from './pressLog'
 import './Pricing.css'
 import { boxTitle, count } from './kit/dataRules'
 import { copiesTaken, HeldOffList, PricesList, receiptWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs, useUnsettledPress, type NoFileCard, type NoFileWhy, type PressCarries, type PricesRead } from './SendCard'
@@ -2219,6 +2220,7 @@ export function Pricing() {
 
   /* A READ ON HAND KEEPS THE LIST DRAWN EVEN WITH NO ROW IN IT, so its chips and its bar stay. */
   const table = source.rows.length > 0 || stamp !== null || sheet !== null ? source.rows : null
+  useLoadLog('pricing', loading || (work === null && sheet === null) ? null : source.rows.length)
   const answers = useMemo(() => (doc?.overrides ?? {}) as Record<string, unknown>, [doc])
   const unpriced = useMemo(() => (doc?.no_market_data ?? {}) as Record<string, unknown>, [doc])
   const standingOf = useMemo(() => {

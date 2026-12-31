@@ -40,6 +40,14 @@ const SHARED = 'page'
 const lines = new Map<string, Line>()
 const entries = new WeakMap<LineJob, Entry>()
 
+/** The browser's log holds a press open until a write it queued has answered (`pressLog.ts`). Injected, so this
+ *  module stays free of the client. */
+let holdPress: (() => (() => void) | null) | null = null
+
+export function setWriteHold(hold: () => (() => void) | null): void {
+  holdPress = hold
+}
+
 function lineOf(screen: string): Line {
   let line = lines.get(screen)
   if (line === undefined) {
@@ -94,7 +102,13 @@ export function queueWrite(run: () => Promise<void>, { screen = SHARED, what = n
     resolve = settle
   })
   const job: LineJob = { done }
-  entries.set(job, { run, line, resolve, what, state: 'waiting', release: holdUnload() })
+  const unload = holdUnload()
+  const answered = holdPress?.()
+  const release = () => {
+    unload()
+    answered?.()
+  }
+  entries.set(job, { run, line, resolve, what, state: 'waiting', release })
   line.unanswered += 1
   line.waiting.push(entries.get(job) as Entry)
   pump(line)

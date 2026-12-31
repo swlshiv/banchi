@@ -92,6 +92,7 @@ import { storedBoxRecency, touchBox } from './deviceMemory'
 import { afterFade, dismissToast, toast, ToastLine, ToastPress, toastStands, useSaidByToast } from './kit/toast'
 import { Dialog as Overlay } from './kit/overlay'
 import { RANK_IS_CURRENT, ranksAsLive, ranksAsShown, type FrozenRank } from './frozenRank'
+import { useLoadLog } from './pressLog'
 import './BoxBrowse.css'
 
 /* THE BROWSE — box, then section, then card. The spine of `#/inventory`.
@@ -1028,6 +1029,8 @@ export function BoxBrowse({
      boxes" — and the shelf effect needs to tell those apart to know whether a box the hash asked for is genuinely
      absent or merely not here yet. A failed read is no answer: it leaves this false and sets `boxesFailure`. */
   const [boxesAnswered, setBoxesAnswered] = useState(false)
+  /* The walk's list is one box's cards. A store with no box has a list of none. */
+  useLoadLog('inventory', rows !== null ? rows.length : boxesAnswered && boxRecords.length === 0 ? 0 : null)
   const [boxesFailure, setBoxesFailure] = useState<Failure | null>(null)
   const [boxesBusy, setBoxesBusy] = useState(false)
   /* THE BOXES WERE NEVER READ: a failed read is not an empty store. */
@@ -3123,6 +3126,7 @@ export function BoxBrowse({
                             <li
                               className={departed ? 'browse-rowline is-departed' : 'browse-rowline'}
                               key={row.key}
+                              data-position={row.key}
                             >
                               <button
                                 className="browse-row"

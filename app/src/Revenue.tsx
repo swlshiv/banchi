@@ -17,6 +17,7 @@ import { didYouMean, matchQuery } from './kit/match'
 import { ReadingAge } from './CardLocations'
 import { LensSwitch, MixView } from './MixView'
 import { useViewQuery } from './kit/viewState'
+import { useLoadLog } from './pressLog'
 import './Revenue.css'
 
 /* SALES (`#/revenue`) — the owner's gross-revenue retrospective.
@@ -673,6 +674,7 @@ const scrollToEnd = (el: HTMLDivElement | null) => {
 
 function SalesView() {
   const [orders, setOrders] = useState<OrderRow[] | null>(null)
+  useLoadLog('revenue', orders === null ? null : orders.length)
   const [failure, setFailure] = useState<Failure | null>(null)
 
   const [period, setPeriod] = useState<Period>(() => readUrlState().period)

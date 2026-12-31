@@ -7,6 +7,7 @@ import './base.css'
 import './kit.css'
 
 import { App, AppBoundary } from './App'
+import { startPressLog } from './pressLog'
 
 // Step 7a's shell. The gallery was the whole app at step 6 and is now the /gallery route —
 // it stays in the build because a component sheet that is rendered by the build is a
@@ -14,6 +15,9 @@ import { App, AppBoundary } from './App'
 // this file owns only the mount and the stylesheet order.
 const root = document.getElementById('root')
 if (root === null) throw new Error('index.html has no #root to mount into')
+
+// Before the app mounts, so the press log hears a press ahead of every screen's own listener.
+startPressLog()
 
 createRoot(root).render(
   <StrictMode>

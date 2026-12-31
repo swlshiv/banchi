@@ -167,6 +167,14 @@ The server checks the claims before it decodes the image, because the claims are
 refusal should burn nothing. It computes the card's name from the decoded bytes before it takes
 the lock.
 
+**`POST /app-log`.** The browser's own log lines (`app/src/pressLog.ts`): presses, loads, slow
+inputs, freezes and errors. The body is `{"lines": [{"kind", "age", …}]}`, sent with a
+CORS-safelisted content type so a beacon can carry it. `age` is in ms, and the Mac sets the time.
+It passes the `Host` and origin gates of a change, takes a one-wide slot of its own, marks no
+activity and writes no request line when it is taken. It refuses a bad batch whole: an unknown
+kind or field, a line over 2 KB, over 200 lines or 64 KB. A good batch is one write to
+`capture.log` with one load average. The repeat limit counts its errors alone.
+
 **`GET /status`.** It takes no lock and has no side effects. It reports counts, the next index
 per known box, and whether the store parses. It never probes the lock, because the only
 primitive is an acquire and a read route must not become a writer. It carries `boot_id`, a

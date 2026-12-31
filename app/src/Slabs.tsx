@@ -11,6 +11,7 @@ import { SLAB_GRADERS } from './slabGraders'
 import { useHoldUnsavedWork } from './useLeaveWarning'
 import { describeReadFailure } from './useRead'
 import type { SlabDetail, SlabReceipt, SlabRow, SlabSnapshot } from './types'
+import { useLoadLog } from './pressLog'
 import './Slabs.css'
 
 /* SLABS (D320, `docs/specs/my-slabs.md` 4.1, 4.7, 4.8, 4.9).
@@ -289,6 +290,7 @@ function addVerb(receipt: SlabReceipt): string {
 
 export default function Slabs() {
   const [rows, setRows] = useState<SlabRow[] | null>(null)
+  useLoadLog('slabs', rows === null ? null : rows.length)
   const [failure, setFailure] = useState<Failure | null>(null)
   const [reloading, setReloading] = useState(false)
   const read = useRef(0)

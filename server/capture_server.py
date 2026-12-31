@@ -1,7 +1,9 @@
 """Capture server — build-order step 5, plus the routes steps 7a and 7b add.
 
     POST   /capture                        take a photo into the next position in a box
-    GET    /status                         counts, next index per box, store health
+    POST   /app-log                        the browser's own log lines, a batch written
+                                           whole or refused whole (D-one-log-list)
+    GET    /status                        counts, next index per box, store health
     GET    /photo/<box>/<index>            the stored JPEG bytes, or `?width=480|960` scaled down
     GET    /inventory                      the whole card map, each row carrying its label
     PUT    /inventory/<box>/<index>        correct one card's capture claims (PUT_FIELDS)
@@ -341,7 +343,7 @@ import uuid
 from bisect import bisect_left, bisect_right
 from collections import Counter
 from dataclasses import asdict, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -551,6 +553,8 @@ NOT_A_CHANGE_POSTS = (
     "/orders/picks",
     "/orders/walk-plan",
     "/inventory/copies",
+    # The browser's own log lines: no change of the owner's. It has a slot of its own (`_log_slots`).
+    "/app-log",
 )
 # Those of the above that write the store, so they take a write slot. They still mark no activity: the
 # app starts a live check on a timer, as well as on the "Check what is live" press.
@@ -3112,6 +3116,66 @@ def _phase_line() -> str:
     return " phases=" + ",".join(
         f"{name}:{at - before:.2f}s" for (_, before), (name, at) in zip(marks, marks[1:])
     )
+
+
+# THE BROWSER'S LINES (`app/src/pressLog.ts`): presses, loads, slow inputs, freezes and errors, into the one log
+# (D-one-log-list). A batch is refused whole, so a line is never half taken.
+APP_LOG_PATH = "/app-log"
+APP_LOG_MAX_BYTES = 64 * 1024
+APP_LOG_MAX_LINES = 200
+#: The oldest age a line is stamped with: a page whose server was down may send an old line.
+APP_LOG_MAX_AGE_MS = 7 * 24 * 3600 * 1000
+
+
+def _log_number(value) -> bool:
+    """A finite number a line may hold. `true` is an int to Python and is no number here."""
+    return type(value) in (int, float) and 0 <= value < 1e12
+
+
+def _browser_line(line) -> bool:
+    """A line of a known kind, holding its kind's fields alone, each of its type, in 2 KB."""
+    if not isinstance(line, dict) or not _log_number(line.get("age")):
+        return False
+    kind = line.get("kind")
+    fields = log_records.BROWSER_FIELDS.get(kind) if isinstance(kind, str) else None
+    if fields is None:
+        return False
+    for name, value in line.items():
+        if name in ("kind", "age"):
+            continue
+        if name != "cannot" and name not in fields:
+            return False
+        if not (_log_number(value) if name in log_records.BROWSER_NUMBERS else isinstance(value, str)):
+            return False
+    sent = json.dumps(line, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace")
+    return len(sent) <= log_records.LINE_MAX_BYTES
+
+
+def do_app_log(payload: dict) -> dict:
+    """`POST /app-log`: a batch of the browser's lines, written to the log in one write.
+
+    Each line carries its age, so the Mac sets the time. The load average is read once for the batch. The
+    repeat limit counts errors alone: the browser bounds the rest, and two presses of one control differ
+    only in their times. It reads and writes nothing of the store."""
+    lines = payload.get("lines")
+    if (set(payload) != {"lines"} or not isinstance(lines, list) or not 0 < len(lines) <= APP_LOG_MAX_LINES
+            or not all(_browser_line(line) for line in lines)):
+        raise BadRequest(
+            HTTPStatus.BAD_REQUEST,
+            "log_batch_invalid",
+            "These log lines were not in a shape the server reads. Nothing was written.",
+        )
+    now = datetime.now(timezone.utc)
+    load = os.getloadavg()[0]
+    log_records.write_block([
+        (
+            now - timedelta(milliseconds=min(line["age"], APP_LOG_MAX_AGE_MS)),
+            log_records.browser_text(line["kind"], line, load),
+            line["kind"] == "error",
+        )
+        for line in lines
+    ])
+    return {"ok": True}
 
 
 def do_capture(payload: dict) -> Tuple[HTTPStatus, dict]:
@@ -18335,6 +18399,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
         writes = changes or (unsafe and route in WRITING_NOT_A_CHANGE_POSTS)
         if photo:
             slots, pool, held = _photo_slots, "photo", f"{PHOTO_SLOTS} photo, file and status requests"
+        elif unsafe and route == APP_LOG_PATH:
+            slots, pool, held = _log_slots, "log", f"{LOG_SLOTS} batch of log lines"
         elif writes:
             slots, pool, held = _write_slots, "write", f"{WRITE_SLOTS} changes"
         else:
@@ -19150,6 +19216,12 @@ class CaptureHandler(BaseHTTPRequestHandler):
             if path == "/capture":
                 status, body = do_capture(self._body())
                 return self._json(status, body)
+            if path == "/app-log":
+                if self._body_length() > APP_LOG_MAX_BYTES:
+                    raise BadRequest(
+                        HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "body_too_large", "Request body is too large."
+                    )
+                return self._json(HTTPStatus.OK, do_app_log(self._body()))
             if path == "/boxes":
                 status, body = do_create_box(self._body())
                 return self._json(status, body)
@@ -19765,9 +19837,12 @@ class CaptureHandler(BaseHTTPRequestHandler):
         self._dispatch(run)
 
     def log_request(self, code="-", size="-") -> None:
-        """The one line each request has, with how long it took, its time in line counted."""
+        """The one line each request has, with how long it took, its time in line counted. A batch of log
+        lines that was taken has none of its own: its lines are the record."""
         if isinstance(code, HTTPStatus):
             code = code.value
+        if code == HTTPStatus.OK and self.command == "POST" and _route_of(self.path) == APP_LOG_PATH:
+            return
         took = ""
         if self._began is not None:
             took = f" ms={(time.monotonic() - self._began + getattr(_IN_LINE, 'seconds', 0.0)) * 1000:.0f}"
@@ -19835,6 +19910,11 @@ _slots = threading.BoundedSemaphore(REQUEST_SLOTS)
 # writers parked on the store lock hold no read's slot.
 WRITE_SLOTS = 4
 _write_slots = threading.BoundedSemaphore(WRITE_SLOTS)
+
+# `POST /app-log`'s own bound: one batch of the browser's lines at a time, so the log never takes a
+# read's or a write's slot.
+LOG_SLOTS = 1
+_log_slots = threading.BoundedSemaphore(LOG_SLOTS)
 
 # THE WORKERS BEHIND BOTH BOUNDS, far more than the two together: a request that waits for its slot,
 # or on its client to send or to take, holds a worker and no slot. A browser opens six connections

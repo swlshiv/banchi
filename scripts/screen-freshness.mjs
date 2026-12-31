@@ -380,6 +380,9 @@ const RECORDED = {
     'stillHereOrderNote',
     // Classifiers of a refusal's code: whether a TCGplayer sign-in expired, or whether a fresh one fixes it. No request.
     'isSignInExpired', 'needsSignIn',
+    // The browser's log: a listener for requests, and its own lines sent by `fetch` and by beacon, never through
+    // `request()`. No screen reads what they write.
+    'watchRequests', 'postAppLog', 'beaconAppLog',
   ],
 }
 

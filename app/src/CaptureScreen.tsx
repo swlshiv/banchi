@@ -87,6 +87,7 @@ import { matchQuery } from './kit/match'
 import { toast } from './kit/toast'
 import { placePartsOf } from './position'
 import type { IconName, PillTone } from './kit'
+import { useLoadLog } from './pressLog'
 import './CaptureScreen.css'
 
 // The trigger seam (spec section 6). Gate B fired on this key and button; the motion
@@ -2640,6 +2641,7 @@ export function CaptureScreen() {
   const [placesFailed, setPlacesFailed] = useState(false)
   /* The read came back, so an empty strip means nothing is recorded. */
   const [sittingRead, setSittingRead] = useState(false)
+  useLoadLog('capture', sittingRead ? shots.length : null)
   const [sittingAsk, setSittingAsk] = useState(0)
   useEffect(() => {
     if (registry === null || sittingHydrated.current) return

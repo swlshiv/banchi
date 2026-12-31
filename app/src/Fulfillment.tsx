@@ -59,6 +59,7 @@ import { isQueued, queueWrite, sayQueued, writeOut, writesAnswered, writesInLine
 import { UNNAMED_BOX } from './kit/data'
 import { useSearch } from './useSearch'
 import { useKeptPhoto, usePhotoWidth } from './cardCrop'
+import { useLoadLog } from './pressLog'
 import './Fulfillment.css'
 
 /* The Fulfiller's screen — D5's second persona: a retired, non-technical relative who fills
@@ -1375,6 +1376,7 @@ export function Fulfillment() {
   /** The last orders read that answered was a good one. Try Again clears `ordersFailed` before its answer, and never
    *  this: the sale of a card no order is known to want waits for the answer. */
   const [ordersKnown, setOrdersKnown] = useState(false)
+  useLoadLog('fulfillment', cards === null || (orders === null && !ordersFailed) ? null : cards.length)
   /** What a reload found: the undo list and the card in hand. */
   const [restored] = useState(readSitting)
   const restoredHand = useRef(restored.hand)

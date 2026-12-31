@@ -32,6 +32,7 @@ import { didYouMean, matchQuery } from './kit/match'
 import { toast } from './kit/toast'
 import { absoluteDate, localDay } from './dates'
 import { useHoldUnsavedWork } from './useLeaveWarning'
+import { useLoadLog } from './pressLog'
 import './Codes.css'
 
 /* CODES — the code-card track on a route of its own (D14, D70).
@@ -340,6 +341,7 @@ async function unclaimedCids(ledger: CodeLedger): Promise<{ cids: ReadonlyMap<st
 
 export function Codes() {
   const [ledger, setLedger] = useState<CodeLedger | null>(null)
+  useLoadLog('codes', ledger === null ? null : ledger.entries.length)
   /** The card at each `box/index` of a box with unclaimed codes, read with the ledger. */
   const [cids, setCids] = useState<ReadonlyMap<string, string>>(() => new Map())
   const [unread, setUnread] = useState<UnreadBoxes | null>(null)

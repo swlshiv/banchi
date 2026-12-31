@@ -26,6 +26,7 @@ import atexit
 import contextlib
 import functools
 import io
+import json
 import os
 import re
 import sys
@@ -33,7 +34,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Dict, Iterable, Iterator, NamedTuple, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, Mapping, NamedTuple, Optional, Tuple
 
 # ----------------------------------------------------------------------------------- the file names
 
@@ -133,8 +134,19 @@ RECORDS: Tuple[Record, ...] = (
 #: The one kind of append that is a data ledger and not a log: (file, function).
 LEDGERS = (("store/files.py", "append_jsonl"),)
 
-#: The kinds the browser's lines open with.
-BROWSER_KINDS = ("press", "load", "slow-input", "freeze", "error", "dropped")
+#: The kinds the browser's lines open with, each with the fields it may hold, in the order the line says them.
+#: Any of them may also hold `cannot`, what that browser cannot report. `app/src/pressLog.ts` sends them.
+BROWSER_FIELDS = {
+    "press": ("screen", "control", "position", "value", "paint", "done"),
+    "load": ("screen", "rows", "net", "draw"),
+    "slow-input": ("screen", "field", "ms"),
+    "freeze": ("screen", "ms", "rows"),
+    "error": ("screen", "message", "path", "stack", "build"),
+    "dropped": ("screen", "dropped"),
+}
+BROWSER_KINDS = tuple(BROWSER_FIELDS)
+#: Those of the fields that are numbers. The rest are text.
+BROWSER_NUMBERS = frozenset(("paint", "done", "rows", "net", "draw", "ms", "dropped"))
 
 # ------------------------------------------------------------------------------------------- a line
 
@@ -238,9 +250,35 @@ def clean(text: str) -> str:
     return cut(scrub(text))
 
 
-def entry(text: str) -> str:
-    """`text` as one whole line: the time, then the text, scrubbed and cut. No newline."""
-    return cut(f"{stamp()} {scrub(text)}")
+def entry(text: str, moment: Optional[datetime] = None) -> str:
+    """`text` as one whole line: the time (now, or `moment`), then the text, scrubbed and cut. No newline."""
+    return cut(f"{stamp(moment)} {scrub(text)}")
+
+
+#: A value that a line may hold with no quotes (`scripts/what-happened.py` reads either form).
+_BARE = re.compile(r"[A-Za-z0-9_./:#+-]+")
+
+
+def browser_text(kind: str, fields: Mapping[str, Any], load: float) -> str:
+    """`<kind> key=value…` for one line of the browser's: its fields in `BROWSER_FIELDS`' order, then
+    `cannot`, then the Mac's load average. Text is scrubbed before it is quoted, so a quote cannot hide a
+    secret, and it stays on one line."""
+    words = [kind]
+    for name in BROWSER_FIELDS[kind] + ("cannot",):
+        value = fields.get(name)
+        if value is None:
+            continue
+        if isinstance(value, str):
+            said = scrub(value)
+            if not _BARE.fullmatch(said):
+                said = json.dumps(said, ensure_ascii=False)
+                # The two breaks JSON leaves as they are.
+                said = said.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029").replace("\x85", "\\u0085")
+        else:
+            said = str(int(value)) if value == int(value) else f"{value:.1f}"
+        words.append(f"{name}={said}")
+    words.append(f"load={load:.1f}")
+    return " ".join(words)
 
 
 # --------------------------------------------------------------------------------------- the writers
@@ -418,23 +456,37 @@ class _Gate:
                     self._line(stream, line)
 
     def _line(self, stream, text: str) -> None:
+        if self._admit(stream, text):
+            self._put(stream, text)
+
+    def _admit(self, stream, text: str) -> bool:
+        """Count `text` against the repeat limit. False where it is past the limit and is only counted."""
         now = time.monotonic()
         if now >= self._next_report:
             self._next_report = now + 1.0
             self._report(lambda seen: now - seen[0] >= REPEAT_SECONDS)
-        if not (getattr(_local, "kept", False) or text.startswith(SLOW_PREFIX)):
-            shape = _DIGITS.sub("#", text[:LINE_MAX_BYTES])
-            seen = self._seen.get(shape)
-            if seen is not None and now - seen[0] >= REPEAT_SECONDS:
-                self._close_window(shape)
-                seen = None
-            if seen is None:
-                seen = self._seen[shape] = [now, 0, 0, stream]
-            if seen[1] >= REPEAT_MAX:
-                seen[2] += 1
-                return
-            seen[1] += 1
-        self._put(stream, text)
+        if getattr(_local, "kept", False) or text.startswith(SLOW_PREFIX):
+            return True
+        shape = _DIGITS.sub("#", text[:LINE_MAX_BYTES])
+        seen = self._seen.get(shape)
+        if seen is not None and now - seen[0] >= REPEAT_SECONDS:
+            self._close_window(shape)
+            seen = None
+        if seen is None:
+            seen = self._seen[shape] = [now, 0, 0, stream]
+        if seen[1] >= REPEAT_MAX:
+            seen[2] += 1
+            return False
+        seen[1] += 1
+        return True
+
+    def block(self, stream, said: Iterable[Tuple[datetime, str, bool]]) -> None:
+        """Lines of given times, in one write. Each says whether the repeat limit counts it."""
+        with self._lock:
+            lines = [entry(text, moment) for moment, text, limited in said
+                     if not limited or self._admit(stream, text)]
+            if lines:
+                self._out(stream, "\n".join(lines))
 
     def _report(self, over: Callable[[list], bool]) -> None:
         for shape in [shape for shape, seen in self._seen.items() if over(seen)]:
@@ -446,6 +498,9 @@ class _Gate:
             self._put(stream, f'dropped dropped={dropped} like="{shape[:200]}"')
 
     def _put(self, stream, text: str) -> None:
+        self._out(stream, entry(text))
+
+    def _out(self, stream, line: str) -> None:
         into_stream = stream_writer(stream)
 
         def write(line: str) -> None:
@@ -455,7 +510,7 @@ class _Gate:
 
         if self._turnover is not None:
             self._turnover.reopen()
-        write_line(write, entry(text))
+        write_line(write, line)
 
     def close(self) -> None:
         """Write what is held back: a line with no newline, and the counts of dropped lines."""
@@ -486,6 +541,16 @@ class _Stamped:
 
     def __getattr__(self, name: str):
         return getattr(self._stream, name)
+
+
+def write_block(said: Iterable[Tuple[datetime, str, bool]]) -> None:
+    """Lines of given times to standard output, all in one write. Each says whether the repeat limit counts
+    it. Where standard output is not stamped, no limit is kept."""
+    stream = sys.stdout
+    if isinstance(stream, _Stamped):
+        stream._gate.block(stream._stream, said)
+    else:
+        write_line(stream_writer(stream), "\n".join(entry(text, moment) for moment, text, _ in said))
 
 
 def stamp_output(turn_over: Optional[Path] = None) -> Callable[[], None]:

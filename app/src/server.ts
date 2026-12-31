@@ -1180,9 +1180,45 @@ export function writeMark(): number | null {
   return writesOut > 0 ? null : writeGen
 }
 
+/* WHAT THE BROWSER'S LOG HEARS (`pressLog.ts`): each request asked, its end, and a request nothing answered. */
+export type RequestWatch = {
+  /** A request is asked, or joins a read on its way. Answers what to call when it ends. */
+  readonly asked: (path: string, write: boolean) => (() => void) | null
+  readonly unanswered: (method: string, path: string) => void
+}
+let watch: RequestWatch | null = null
+
+export function watchRequests(next: RequestWatch): void {
+  watch = next
+}
+
+/* A path of its own, spelled here alone, so the published demo's bundle never names it. */
+const APP_LOG_PATH = __BN_DEMO__ ? '' : '/app-log'
+/** A content type a page may send to another port with no preflight, which a beacon needs. */
+const APP_LOG_TYPE = 'text/plain;charset=UTF-8'
+
+/** The browser's log lines (`pressLog.ts`). Not through `request()`: it is no change of the store, it holds no
+ *  unload and it is no press's own request. Answers the status. */
+export async function postAppLog(body: string): Promise<number> {
+  const response = await fetch(`${base}${APP_LOG_PATH}`, { method: 'POST', headers: { 'Content-Type': APP_LOG_TYPE }, body })
+  return response.status
+}
+
+/** The same lines from a page that is going away. False where the browser would not take them. */
+export function beaconAppLog(body: string): boolean {
+  return navigator.sendBeacon(base + APP_LOG_PATH, new Blob([body], { type: APP_LOG_TYPE }))
+}
+
 /** `reads`: a POST that changes nothing in the store (it carries a body a GET cannot). It ends no kept read, holds
  *  no unload, and is never shared, since two of them to one path may carry two bodies. `asFile`: a GET whose answer is a file. */
 function request(path: string, init?: RequestInit, reads = false, asFile = false): Promise<unknown> {
+  const answer = shared(path, init, reads, asFile)
+  const ended = watch?.asked(path, !reads && (init?.method ?? 'GET').toUpperCase() !== 'GET')
+  return ended ? answer.finally(ended) : answer
+}
+
+/** `request` without the log's watch: the sharing of reads and the guard around writes. */
+function shared(path: string, init: RequestInit | undefined, reads: boolean, asFile: boolean): Promise<unknown> {
   if (DEMO) return send(path, init)
   const method = init?.method?.toUpperCase() ?? 'GET'
   if (method !== 'GET' && reads) return send(path, init)
@@ -1256,6 +1292,7 @@ async function send(path: string, init?: RequestInit, asFile = false): Promise<u
     /* A READ THE APP ITSELF ABORTED (the screen was left) IS NOT A SERVER FAULT: no probe, no
      * reachability verdict, no ServerError for a screen to draw. */
     if (init?.signal?.aborted === true) throw new DOMException('The read was dropped.', 'AbortError')
+    watch?.unanswered(init?.method ?? 'GET', path)
     /* INVENTED MESSAGE #1. `fetch` rejects without detail for a dead server, a wrong
      * address and a CORS refusal alike — the browser withholds which on purpose — so this
      * used to name the likeliest cause and the command that fixes it. The comment that stood
@@ -1311,6 +1348,7 @@ async function send(path: string, init?: RequestInit, asFile = false): Promise<u
     text = await response.text()
   } catch {
     if (init?.signal?.aborted === true) throw new DOMException('The read was dropped.', 'AbortError')
+    watch?.unanswered(init?.method ?? 'GET', path)
     /* The same code, because the remedy is the same one: the exchange did not complete and
      * the request should be repeated. For a capture, repeat it with the SAME capture_id —
      * this is precisely the lost-response case the retry guard exists for. */

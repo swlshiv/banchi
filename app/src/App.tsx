@@ -13,6 +13,8 @@ import { Button, Icon, IconButton, Kbd, Lockup, Modal, Page, PageRouteContext, S
   appliedTheme, applyTheme, syncThemeColor, openSheet, closeSheet, layersFull, useScreenKeys, readTheme, stampTheme, PHONE_WIDTH, type IconName, type Theme } from './kit'
 import { BLOCK, PARAMS, ROMAN_TRACK_SOLVED } from './kit/lockupGeometry'
 import { Toaster, toast } from './kit/toast'
+/* After the kit, so its style sheets keep their order. */
+import { logCrash, namePressScreen } from './pressLog'
 import { SearchField } from './SearchField'
 
 import { Home } from './Home'
@@ -689,6 +691,7 @@ class RouteBoundary extends Component<
   }
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('screen crashed', error, info.componentStack)
+    logCrash(error)
   }
   componentDidUpdate(previous: { path: string }) {
     if (previous.path !== this.props.path && this.state.error !== null) this.setState({ error: null })
@@ -1437,6 +1440,8 @@ function Drawer({ open, path, onClose, theme, onToggleTheme }: { open: boolean; 
 export function App() {
   const path = useHashPath()
   const route = ROUTES.find((candidate) => candidate.path === path)
+  /* In render, so the log names the screen a press is on from its first frame. */
+  namePressScreen(route?.screenKey ?? '', route?.keys?.rows.flatMap((row) => row.keys) ?? [])
   const chrome = hasChrome(route)
   const arm = useLeader(chrome, path)
   useRouteStep(chrome, path)

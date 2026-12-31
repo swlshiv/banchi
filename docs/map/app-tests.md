@@ -149,6 +149,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D16`
 - `app/tests/photo-cache.spec.ts` — Home, Review and Pricing draw every photograph by name and version (`D172`, `D26`): a by-card URL carries `?v=<capture_id>` because a re-shoot writes new bytes under the same name, and never a bare or slot URL.
   - Decisions: `D26`, `D172`
+- `app/tests/press-log.spec.ts` — The browser's lines for the Mac's log: presses, field values, loads on every list screen, slow inputs, freezes, errors, batches, the caps and the cost of a press, and nothing of a password field.
 - `app/tests/pricing-markdown.spec.ts` — `#/pricing` AS A LENS OVER LIVE TCGPLAYER LISTINGS (D103), in its own file so that `tests/pricing.spec.ts` could stay UNEDITED through every commit of that work — which is the only thing that proves the second source cost the run path nothing.
   - Decisions: `D28`, `D278`, `D103`, `D107`, `D313`, `D218`, `D273`, `D277`, `D9`, `D99`, `D101`, `D221`, `D54`, `D197`, `D100`, `D73`
 - `app/tests/pricing.spec.ts` — The pricing screen, asserted where nothing else can see it.

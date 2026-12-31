@@ -103,6 +103,7 @@ import { sinceText } from './dates'
 import { runTitle } from './RunsStage'
 import { SearchField } from './SearchField'
 import { ReviewBand } from './ReviewBand'
+import { useLoadLog } from './pressLog'
 import './ReviewQueue.css'
 import { isRetiredReason, reasonLabel } from './reasons'
 import { collectorNumber as sharedCollectorNumber, displayName } from './cardNumber'
@@ -1083,6 +1084,7 @@ function usePhone(): boolean {
 export function ReviewQueue() {
   const phone = usePhone()
   const [rows, setRows] = useState<Row[] | null>(null)
+  useLoadLog('review', rows === null ? null : rows.length)
   const [refusal, setRefusal] = useState<Refusal | null>(null)
   const [reloads, setReloads] = useState(0)
   const [deferred, setDeferred] = useState<readonly string[]>([])
