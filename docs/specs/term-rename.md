@@ -347,7 +347,7 @@ own row. "Names with two meanings", after the tables, tells you which is which.
 | Counted as posted | stored | `pushed` (a SKU's copies written into an Import File) | `posted`, migrates | master.Listing | 279 † |
 | Counted as posted | stored | `PUSHED` (a v1 card state) | cannot move: v1 files on disk carry it, and the reader accepts both | master.LEGACY_STATES | 51 |
 | Waiting to compare | screen | "Written" (run pill) | "Waiting to compare" | RunsStage | 1 † |
-| Counted as listed | screen | "Listing-held" | "Counted as listed" | BoxOps | 1 |
+| Counted as listed | screen | "Listed" (the census figure) | "Counted as listed" | BoxOps | 1 |
 | Counted as listed | screen | "Release the listing hold" | "Stop counting as listed" | BoxOps | 6 |
 | Counted as listed | code | `_listing_hold` | `_counted_as_listed` | capture_server._listing_hold | 32 |
 | Counted as listed | wire | `still_held` (release plan and receipt) | `still_counted` | master.Listing, capture_server | 23 |

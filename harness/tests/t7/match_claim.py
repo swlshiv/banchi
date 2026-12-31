@@ -27,6 +27,15 @@ SAME_NAME = ("Vex, Gloomist", "Vex, Gloomist (Alternate Art)")
 OTHER_NAME = ("Vex, Gloomist", "Kai, Dawnblade")
 
 
+def offline_catalog():
+    """A catalogue with no release date and no product: what `match` reads when the mirror cannot answer.
+    A matcher case patches `match._stock_images` with it, so none asks the network."""
+    stock = mock.Mock()
+    stock.catalog_published.return_value = {}
+    stock.catalog_products.return_value = None
+    return stock
+
+
 def _read(names, rarities, cosines, claim, numbers=("7", "7", "7", "7"), sets=("Set", "Set", "Set", "Set"),
           card_types=None):
     """One `Result` for one card against a pool whose cosine to the photo is `cosines`."""
@@ -48,7 +57,8 @@ def _read(names, rarities, cosines, claim, numbers=("7", "7", "7", "7"), sets=("
     with mock.patch.object(match, "_crop", lambda *_a: object()), \
             mock.patch.object(match, "embed", lambda *_a: one), \
             mock.patch.object(match, "_resolve_pool", lambda *_a: (("Set",), None, "")), \
-            mock.patch.object(match, "SERVED_GAMES", ("riftbound",)):
+            mock.patch.object(match, "SERVED_GAMES", ("riftbound",)), \
+            mock.patch.object(match, "_stock_images", offline_catalog):
         return match._read_chunk([request], index, None, 0.716, lambda _m: None)[0]
 
 

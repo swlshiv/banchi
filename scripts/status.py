@@ -1046,9 +1046,11 @@ def app_build_lines(data: dict) -> List[str]:
     if verdict in ("fail", "install-failed"):
         # THE BUNDLE IS FINE AND BEHIND, which is the state worth a whole line: the screen
         # looks right, answers right, and is not what is in the tree.
+        from store import records
+
         return [
             field("app", f"STALE — the build failed{stamp}, serving the last one that worked"),
-            cont(detail or "see .serve/supervisor.log"),
+            cont(detail or f"see .serve/{records.SUPERVISOR_LOG}"),
         ]
     if data.get("app_stale"):
         # WHO IS GOING TO REBUILD IT DECIDES THE WORDING. With the supervisor up this is a
@@ -1140,15 +1142,29 @@ def slow_requests() -> List[str]:
     """The last few slow-request lines the capture server logged, and what each one blames.
 
     The server writes them (`CaptureHandler._note_slow`) to the log this checkout's supervisor
-    keeps. The prefix is read out of the server source, so the writer and this reader share one
-    spelling. Nothing here judges the cause; each line names it.
+    keeps and turns over, so a short live log is filled up from `.1`. The prefix and the line's form
+    are `store/records.py`'s, the writer's own. Nothing here judges the cause; each line names it.
     """
-    prefix = literals(ROOT / "server" / "capture_server.py").get("SLOW_LINE_PREFIX")
-    log = ROOT / ".serve" / "capture.log"
-    if not isinstance(prefix, str) or not log.is_file():
+    # No server has run here without this folder, and then nothing is imported: the audit runs a copy of
+    # this script that has no `store` package beside it.
+    if not (ROOT / ".serve").is_dir():
         return []
+    from store import records
+
+    log = ROOT / ".serve" / records.CAPTURE_LOG
+    if not log.is_file():
+        return []
+    prefix = records.SLOW_PREFIX
+
+    def slow(path: Path) -> List[str]:
+        rests = (records.read_line(ln)[1].strip() for ln in read(path).splitlines())
+        return [rest for rest in rests if rest.startswith(prefix)]
+
     try:
-        found = [ln.strip() for ln in read(log).splitlines() if ln.startswith(prefix)]
+        found = slow(log)
+        older = records.turned(log, 1)
+        if len(found) < SLOW_SHOWN and older.is_file():
+            found = slow(older) + found
     except OSError:
         return []
     if not found:

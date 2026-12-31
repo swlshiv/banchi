@@ -188,7 +188,7 @@ CHECKS = (
         "runs": "python3 scripts/revert-audit.py branch",
         "asserts": "What this branch would land on origin/main — the clean merge's tree, or "
                    "the branch's diff off the merge-base when the merge conflicts — puts no "
-                   "file back the way main had it before a commit in main's last 60, unless a "
+                   "file back the way main had it before a commit in main's last 250, unless a "
                    "commit on the branch names that file. A partial reversal beside real edits "
                    "is a note. On main itself, and in a clone with no origin/main, it allows "
                    "and says so.",
@@ -1334,7 +1334,9 @@ CHECKS = (
                    "screen edit rebuilds and does not restart the capture child, that a "
                    "Python edit restarts it and does not rebuild, that a failed build leaves "
                    "the previous bundle byte-identical, that every request during a build "
-                   "answers 200 — the swap is two renames — and that with no node on PATH the "
+                   "answers 200, that a request made during the swap gets the app, that a "
+                   "failed swap and a leftover `app/dist.prev` leave the last bundle served, "
+                   "and that with no node on PATH the "
                    "API comes up anyway while `GET /` says 503. One gated arm, "
                    "`check_real_build` (BANCHI_SERVE_REAL_BUILD=1, SKIPPED without it), "
                    "swaps the stub for the real `vite build` over a copy of the real `app/`. "

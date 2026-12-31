@@ -239,6 +239,7 @@ GAME_OPTIONAL_KEYS = frozenset(
         "rarity_display",
         "accepted_read_breaks_set_tie",
         "print_read",
+        "promo_sets",
     }
 )
 

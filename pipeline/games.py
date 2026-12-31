@@ -525,6 +525,19 @@ GAMES = (
             "VEN": "Vendetta",
             "RAD": "Radiance",
         },
+        # The promo and bundle sets, each one by name. The list is for the first key of a queued
+        # card: their rows are offered after the base rows, so a dearer promo or bundle card does
+        # not stand before the base card of one name or number (`pipeline/join.py` `offer_order`).
+        # A set not named here keeps its place, so a new base set never moves down, and a new promo
+        # or bundle set stands among the base rows until it is added. This line settles nothing.
+        "promo_sets": (
+            "Gift of the Rift Bundle",
+            "Riftbound Bundles",
+            "Riftbound Judge Promotional Cards",
+            "Riftbound Organized Play Promotional Cards",
+            "Riftbound Promotional Cards",
+            "Secret Garden",
+        ),
         # The set of an accepted free read breaks a set tie, under the same limits as the printed
         # code (D333). A game without this line asks, until that is measured for it.
         "accepted_read_breaks_set_tie": True,

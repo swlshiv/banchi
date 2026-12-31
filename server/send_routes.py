@@ -111,7 +111,7 @@ SAVED_PRICE = "saved_price"
 #: The screen's own list of price changes, beside the receipt: what `emit --reprice-live` reads.
 NAMED_PRICES = "named-prices.json"
 #: A mark-down's rollback receipt, beside its `push.json` (round 6, B3 and S4).
-ROLLED_BACK_RECORD = "rollback.json"
+ROLLED_BACK_RECORD = cmd_reprice.ROLLBACK_RECORD
 #: A press TCGplayer turned away, whose upload Banchi rolled back (round 6, S4). NOT a retry:
 #: the rollback's answer is not proved to clear the upload, so the owner checks Staged first.
 ROLLED_BACK = "send_rolled_back"

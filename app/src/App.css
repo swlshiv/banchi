@@ -884,10 +884,11 @@ button.bn-nav-link { width: 100%; text-align: left; cursor: pointer; }
 }
 .app-keys-goto:hover { text-decoration: underline; }
 
-/* One grid for the whole group, so every cap in it lines up on the same edge. */
+/* One key column width for every group, so every sentence starts at one edge. It is not measured from a group's
+   own caps: a group with a longer run would push its sentences out. A run wider than it wraps inside it. */
 .app-keys-rows {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: 104px minmax(0, 1fr);
   gap: var(--bn-2) var(--bn-4);
   align-items: baseline;
 }
@@ -915,9 +916,8 @@ button.bn-nav-link { width: 100%; text-align: left; cursor: pointer; }
   .app-keys-body { padding: var(--bn-4); }
 }
 @media (max-width: 479px) {
-  /* The caps keep their own column even here — the widest run in any group is about 100px,
-     which still leaves a readable measure, and stacking every row made the nine jump keys
-     eighteen lines long. */
+  /* The caps keep their own column even here: it still leaves a readable measure, and stacking
+     every row made the nine jump keys eighteen lines long. */
   .app-keys-rows { gap: var(--bn-2) var(--bn-3); }
 }
 

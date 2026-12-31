@@ -291,18 +291,12 @@ REAP_MUTATIONS: Tuple[Mutation, ...] = (
         '        if inside:',
         '        inside = ""\n        if inside:',
     ),
+    Mutation(
+        "a process with no readable evidence is judged GONE, not UNKNOWN",
+        'out.append(Target(pid, UNKNOWN, command, ""))',
+        'out.append(Target(pid, GONE, command, ""))',
+    ),
 )
-
-# DROPPED, NAMED RATHER THAN SILENTLY OMITTED: a fourth reap.py mutation flipped the UNKNOWN
-# verdict (a pid with no readable evidence) to GONE (nothing to judge). It SURVIVED —
-# reap-selftest.sh never poses a case that actually resolves to UNKNOWN and checks the outcome;
-# it only comments that the behaviour exists ("a process carrying no absolute path
-# in its argv is UNKNOWN and refused") and its one `lsof`-absent path is a SKIP, not an
-# assertion. Keeping this arm in the table would make `python3 scripts/mutate-guards.py` fail
-# on a real gap in a file this branch does not own (reap-selftest.sh), so it is left out BY
-# NAME here rather than padding the count with an arm that proves nothing against the current
-# suite. See the wrap-up report: this is a real finding for a session that owns
-# scripts/reap-selftest.sh, not a bug in this file.
 
 PRIMARY_SYNC = SCRIPTS / "primary_sync.py"
 

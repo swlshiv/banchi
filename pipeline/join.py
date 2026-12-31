@@ -71,6 +71,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from difflib import SequenceMatcher
+from pathlib import Path
 from typing import (
     Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple,
 )
@@ -230,6 +231,9 @@ class Position:
     ordered: Optional[Tuple[int, Optional[Tuple[int, ...]], Tuple[int, ...]]] = field(
         default=None, compare=False
     )
+    # WHERE `layout` KEEPS ITS ANSWER. The layout is a fact of the box alone, so every position one `BoxView`
+    # builds shares that view's list, and the dividers are counted once per box rather than once per card.
+    laid: Optional[List[Tuple[int, ...]]] = field(default=None, compare=False, repr=False)
 
     def _front(self) -> Tuple:
         """The dividers with the front of the box set by the one rule (`master.front_of_box`)."""
@@ -301,10 +305,14 @@ class Position:
         is still physically in the box. `section` counts dividers, so the empty one keeps
         its ordinal and simply holds nothing.
         """
+        if self.laid:
+            return self.laid[0]
         declared = self._front()
-        if not self.consolidated:
-            return declared
-        return tuple(self._divider(start) for start in declared)
+        if self.consolidated:
+            declared = tuple(self._divider(start) for start in declared)
+        if self.laid is not None:
+            self.laid.append(declared)
+        return declared
 
     @property
     def high_water(self) -> int:
@@ -664,15 +672,19 @@ class BoxView:
         return cached
 
     def at(self, box: int, index: int) -> "Position":
+        laid = self.__dict__.get("_laid")
+        if laid is None:
+            laid = []
+            object.__setattr__(self, "_laid", laid)
         if self.order.identity or self.occupied is None:
             return Position(
                 int(box), int(index), self.sections, self.occupied, self.departed,
-                box_name=self.name,
+                box_name=self.name, laid=laid,
             )
         occupied, departed = self._ordered()
         return Position(
             int(box), int(index), self.sections, self.occupied, self.departed,
-            box_name=self.name, ordered=(self.order.of(index), occupied, departed),
+            box_name=self.name, ordered=(self.order.of(index), occupied, departed), laid=laid,
         )
 
 
@@ -1454,22 +1466,31 @@ def claim_matches(row: tcgcsv.Row, card: Optional["IdentifiedCard"]) -> int:
     """
     if card is None:
         return 0
+    return _rarity_and_set_matches(row, card) + _in_claimed_finish(row, card)
+
+
+def _rarity_and_set_matches(row: tcgcsv.Row, card: "IdentifiedCard") -> int:
+    """How many of the rarity claim and the set hint this row agrees with. 0 to 2."""
     score = 0
     if card.rarity_claim and variant.rarity_filter((row,), card.rarity_claim):
         score += 1
-    if card.metadata_finish:
-        _stocked, condition_by_finish = variant.vocabulary(card.game)
-        claimed = (
-            (card.metadata_finish,)
-            if isinstance(card.metadata_finish, str)
-            else tuple(card.metadata_finish)
-        )
-        wanted = {condition_by_finish[f] for f in claimed if f in condition_by_finish}
-        if wanted and row.get(tcgcsv.CONDITION_COLUMN) in wanted:
-            score += 1
     if card.set_hint and set_matches(card.set_hint, row.get(tcgcsv.SET_COLUMN, "")):
         score += 1
     return score
+
+
+def _in_claimed_finish(row: tcgcsv.Row, card: "IdentifiedCard") -> bool:
+    """Is this row in a finish that the camera claims (`metadata_finish`)?"""
+    if not card.metadata_finish:
+        return False
+    _stocked, condition_by_finish = variant.vocabulary(card.game)
+    claimed = (
+        (card.metadata_finish,)
+        if isinstance(card.metadata_finish, str)
+        else tuple(card.metadata_finish)
+    )
+    wanted = {condition_by_finish[f] for f in claimed if f in condition_by_finish}
+    return row.get(tcgcsv.CONDITION_COLUMN) in wanted
 
 
 def rank_by_claims(
@@ -1491,6 +1512,35 @@ def rank_by_claims(
     rank, not because this function checks the stage.
     """
     return tuple(sorted(rows, key=lambda row: -claim_matches(row, card)))
+
+
+def offer_order(
+    rows: Sequence[tcgcsv.Row], card: "IdentifiedCard", name_matched: Sequence[str] = ()
+) -> Tuple[tcgcsv.Row, ...]:
+    """The order of the rows that a queued card offers. It drops no row and decides nothing.
+
+    The rows the name found lead the number's rows (D253). Inside each group: a row that agrees
+    with the rarity claim or the set hint, then a base card before a promo or bundle card, then
+    the claimed finish. Ties keep the export's order. Where the card carries a rarity claim, a row
+    that agrees with that claim or the set hint leads, whichever group holds it (D23).
+
+    For the queue's offer alone: the catalog search orders by `claim_matches`, and never by set."""
+    # Only a set the game names as a promo or bundle set moves down. An unknown set may be a new
+    # base set, so it keeps the export's order.
+    promos = {setnames.fold(name) for name in games.get(card.game).get("promo_sets", ())}
+    by_name = set(name_matched)
+
+    def key(row: tcgcsv.Row):
+        claimed = _rarity_and_set_matches(row, card)
+        return (
+            -claimed if card.rarity_claim else 0,
+            str(row[tcgcsv.SKU_COLUMN]) not in by_name,
+            -claimed,
+            setnames.fold(row.get(tcgcsv.SET_COLUMN, "")) in promos,
+            not _in_claimed_finish(row, card),
+        )
+
+    return tuple(sorted(rows, key=key))
 
 
 # A GENEROUS BACKSTOP ON THE NAME-WIDEN BELOW, NEVER EXPECTED TO BIND. The widest group
@@ -1928,6 +1978,9 @@ class Catalog:
         self.dropped_rows = dropped_rows
         self.dropped_off_condition = dropped_off_condition
         self.export = export
+        # For a catalog cut from several files (`cli/requeue.py` `catalogs_from`): TCGplayer Id to the file its
+        # row was read from, for each row that did not come from `export.source`.
+        self.read_in: Dict[str, Path] = {}
         self._by_number: Dict[str, List[tcgcsv.Row]] = {}
         self._blank_number_by_name: Dict[str, List[tcgcsv.Row]] = {}
         # D35's last-resort index: every row that HAS a number, keyed by its folded name.
@@ -3621,7 +3674,8 @@ def join_batch(
         # ones already offered to the front. Where the evidence favours no set over
         # another (no set hint, or every candidate row scores the same), `rank_by_claims`
         # is stable and leaves them in the order the catalog already put them in — ranked
-        # equally, never chosen for the operator.
+        # equally, never chosen for the operator. A queued card's offer is ordered again where it
+        # is built, by `offer_order`.
         if resolution.needs_review and card.rarity_claim:
             found = replace(found, rows=rank_by_claims(found.rows, card))
 
@@ -3650,9 +3704,10 @@ def join_batch(
         if router is not None:
             destination = router(card, found, resolution)
             if destination.queue in (routing.MAIN, routing.PARKED):
-                offered = found.rows
+                offered = offer_order(found.rows, card, name_matched_skus)
                 if destination.reason == routing.READERS_DISAGREE:
-                    offered = offered + _pick_rows(catalog, card, offered)
+                    # The paid read's rows stay before the free reader's picks.
+                    offered += offer_order(_pick_rows(catalog, card, offered), card)
                 report.queued.append(
                     QueuedCard(
                         card=card,

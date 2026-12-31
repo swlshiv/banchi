@@ -1,0 +1,1 @@
+- questions-before-declined-mark: Review questions written before the `declined` mark (`cli/resolve.py`) carry no mark until a re-join rewrites them. A send can then list and bind such a card. How many is unmeasured.

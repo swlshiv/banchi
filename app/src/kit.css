@@ -879,6 +879,12 @@ button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through
   box-shadow: 0 0 0 3px var(--bn-accent-tint-2);
 }
 .bn-input-mono { font-family: var(--bn-font-mono); font-size: var(--bn-fs-md); }
+/* A FIELD THAT WRAPS (`WrapInput`): the mirror and the box share one cell, so the box is as tall as its words. */
+.bn-wrapfield { display: grid; min-width: 0; }
+.bn-wrapfield::after,
+.bn-wrapfield > .bn-input { grid-area: 1 / 1; min-width: 0; padding: var(--bn-2) var(--bn-3); line-height: var(--bn-lh-base); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bn-wrapfield::after { content: attr(data-value) ' '; visibility: hidden; border: 1px solid transparent; }
+.bn-wrapfield > .bn-input { resize: none; overflow: hidden; }
 .bn-input-lg { min-height: var(--bn-control-h-lg); font-size: var(--bn-fs-lg); border-radius: var(--bn-r-lg); }
 .bn-input-wrap { position: relative; display: flex; align-items: center; }
 .bn-input-wrap > .bn-icon { position: absolute; left: 10px; color: var(--bn-ink-4); pointer-events: none; }
@@ -926,6 +932,44 @@ button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through
 .bn-check input:checked::before { transform: scale(1); }
 .bn-check input:indeterminate { background: var(--bn-accent); border-color: var(--bn-accent); }
 .bn-check input:indeterminate::before { transform: scale(1); clip-path: polygon(0 40%, 100% 40%, 100% 60%, 0 60%); }
+
+/* ---- switch (a checkbox with role="switch") --------------------------------- */
+/* Off, its edge and knob are the field edge, so it reads as clearly as a field beside it in every theme. */
+.bn-switch-input {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: var(--bn-r-full);
+  border: 1px solid var(--bn-field-edge);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--bn-t-fast) var(--bn-ease), border-color var(--bn-t-fast) var(--bn-ease);
+}
+.bn-switch-input::before {
+  content: '';
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--bn-field-edge);
+  transition: transform var(--bn-t) var(--bn-ease-spring), background-color var(--bn-t-fast) var(--bn-ease);
+}
+.bn-switch-input:checked { background: var(--bn-accent); border-color: var(--bn-accent); }
+.bn-switch-input:checked::before { background: var(--bn-surface); box-shadow: var(--bn-shadow-1); transform: translateX(16px); }
+/* The switch keeps its proportions and the thumb target grows around it, past 40px. */
+.bn-switch-input::after { content: ''; position: absolute; inset: calc(var(--bn-3) * -1) calc(var(--bn-1) * -1); }
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
+  .bn-switch-input { width: 44px; height: 26px; }
+  .bn-switch-input::before { width: 22px; height: 22px; }
+  .bn-switch-input:checked::before { transform: translateX(18px); }
+}
+
+/* A row of a list that opens nothing now: faded. A row that waits on a pick is not faded, so its words stay readable. */
+.bn-unreached:disabled { opacity: 0.45; }
 
 /* ---- segmented control ------------------------------------------------------ */
 .bn-seg {
@@ -1488,6 +1532,13 @@ button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through
   .bn-notice-tight:has(.bn-notice-body) .bn-notice-action .bn-btn { width: var(--btn-h); padding: 0; }
   .bn-notice-tight:has(.bn-notice-body) .bn-notice-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
+
+/* ---- a press's answer ------------------------------------------------------------------- */
+/* What a press answered, on a ground in the tone of the pill that names it. The screen lays it out. */
+.bn-result { border-radius: var(--bn-r-lg); }
+.bn-result-ok { background: var(--bn-ok-tint); }
+.bn-result-warn { background: var(--bn-warn-tint); }
+.bn-result-danger { background: var(--bn-danger-tint); }
 
 /* ---- the status slot (Page) ---------------------------------------------------------------
    AT LEAST one notice high whether or not a notice is in it (D313), and that height is exactly
@@ -2257,6 +2308,8 @@ img.bn-crop[data-cropped='true'] {
 
 /* ---- the card picker: narrows a Move or a Claims write, inside its own sheet ---- */
 .bn-set-picker { display: flex; flex-direction: column; gap: var(--bn-2); }
+/* The two choices take their own width: a track stretched past them reads half empty. */
+.bn-set-picker > .bn-seg { align-self: flex-start; }
 .bn-set-picker-bar { display: flex; align-items: center; gap: var(--bn-2); }
 .bn-set-picker-count { flex: 1 1 auto; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
 .bn-set-picker-list {

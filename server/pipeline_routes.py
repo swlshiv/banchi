@@ -134,13 +134,13 @@ sys.path.insert(0, str(REPO_ROOT))
 # `AGENT_ENV`): the caller that knows about `.env` supplies the value, the way this file
 # already supplies `Market` a cache directory it cannot discover for itself.
 import envfile  # noqa: E402
+from cli import cmd_join  # noqa: E402
 from cli import cmd_prices  # noqa: E402
-from cli import cmd_queue  # noqa: E402
 from cli import cmd_reprice  # noqa: E402
 from cli import cmd_rescue  # noqa: E402
 from cli import resolve as run_resolve  # noqa: E402
 from cli import runs as run_files  # noqa: E402
-from pipeline import corpus, decisions, games as game_registry, join, reprice, sendguard, tcgcsv  # noqa: E402
+from pipeline import corpus, decisions, games as game_registry, join, reprice, sendguard, setnames, tcgcsv  # noqa: E402
 from pipeline import readings as readings_walk  # noqa: E402
 from pipeline import selection as selection_mod  # noqa: E402
 from pipeline import skus as sku_fill  # noqa: E402
@@ -179,7 +179,7 @@ from identify import match as matcher  # noqa: E402
 from identify import sidecar  # noqa: E402
 from identify import sweep  # noqa: E402
 from identify import matchconst  # noqa: E402
-from store import Store, files, master, queues  # noqa: E402
+from store import Store, files, master, photos, queues, records  # noqa: E402
 from store import cache as cache_mod  # noqa: E402
 from store import clock  # noqa: E402
 from store import db as store_db  # noqa: E402
@@ -1543,8 +1543,9 @@ def _list_here(game: str) -> bool:
 
 def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> list:
     """The rows of ONE band count, for its sheet (`docs/specs/identify-engine-pick.md`, 10.2): one `cards` select per 500 keys,
-    one `boxes` select, and for matched and unadopted one `identifications` select per 500. Position order (box, then slot). The box name and
-    the slot only: no layout walk. A paid card's code is its stored reason, `game_not_served` for a game the reader does not
+    one `boxes` select, and for matched and unadopted one `identifications` select per 500. Position order (box, then slot). A row says its
+    place as Inventory does, by box name, section and card number (`cli/resolve.py` `box_views`, over the boxes of these rows only);
+    both numbers are None where none can be said. A paid card's code is its stored reason, `game_not_served` for a game the reader does not
     serve, and None for a mark made before reasons were kept. A set-aside card carries the cause kept
     for it ("" where none was), whether it has a product, and its name where it has one. A not-filed card names its game, and
     says whether today's list of that game is here."""
@@ -1581,9 +1582,18 @@ def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> lis
         if boxes else {}
     )
     lists = {game: _list_here(game) for *_, game in found.values()} if detail == "unadopted" else {}
+    # The box walk reads over the poll's own read-only connection, so the sheet's read opens no second store.
+    shelf = master.Inventory(
+        cards=Rows(master.Inventory.CARDS, source=store_db.source(conn, master.Inventory.CARDS.name), track=False),
+        boxes=Rows(master.Inventory.BOXES, source=store_db.source(conn, master.Inventory.BOXES.name), track=False),
+    )
+    views = run_resolve.box_views(shelf, boxes=boxes)
     rows = []
     for key, (box, idx, cid, hint, claim, game) in sorted(found.items(), key=lambda kv: (kv[1][0], kv[1][1])):
+        # A pooled card has no section or card number (D24). A card that has left keeps its section only.
+        at = views[box].at(box, idx) if box in views and join.is_located(game) else None
         row = {"key": key, "box": box, "box_name": names.get(box) or f"Box {box}", "index": idx, "cid": cid, "set_hint": hint,
+               "section": None if at is None else at.section, "card": None if at is None else at.card,
                "rarity_claim": json.loads(claim) if isinstance(claim, str) else None}
         if detail == "paid":
             if games_of.get(key) not in matchconst.SERVED_GAMES:
@@ -1824,7 +1834,7 @@ def _spawn_prepare():
     One at a time: under a lock it writes a running record BEFORE the spawn, so a second caller in the
     window before the child's first write is refused."""
     argv = [str(BANCHI), "match", "prepare"]
-    log_path = matcher.progress_path().with_suffix(".log")
+    log_path = matcher.progress_path().with_name(records.MATCH_PREPARE_LOG)
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with _spawn_lock:
         if _prepare_pid() is not None:
@@ -1834,8 +1844,8 @@ def _spawn_prepare():
         record = {"state": "running", "phase": "model", "done": 0, "total": 0, "message": "Starting", "pid": os.getpid(), "at": time.time()}
         files.write_json(matcher.progress_path(), record)
         try:
-            with open(log_path, "ab", buffering=0) as log:
-                log.write(f"$ {' '.join(argv)}\n".encode("utf-8"))
+            with records.open_append(log_path) as log:
+                records.write_line(lambda line: log.write(line.encode("utf-8")), records.entry("$ " + " ".join(argv)))
                 child = subprocess.Popen(  # noqa: S603
                     argv,
                     cwd=str(REPO_ROOT),
@@ -2658,7 +2668,7 @@ def _spawn(send: Send, captures) -> dict:
         raise PipelineRefusal(
             HTTPStatus.INTERNAL_SERVER_ERROR,
             "spawn_failed",
-            f"Could not start the identify run for {send.selection.sentence()} because {files.plain_cause(exc)}. Try again, and if it repeats, restart the app on the Mac.",
+            f"Could not start the identify run for {send.selection.sentence(_naming_inventory(send.selection))} because {files.plain_cause(exc)}. Try again, and if it repeats, restart the app on the Mac.",
         ) from None
     # WRITTEN ONCE THE CHILD IS HELD: an app run with no child and no batch reads as failed.
     run.set(started_by="app")
@@ -2676,7 +2686,7 @@ def _spawn(send: Send, captures) -> dict:
 def _start_child(run_dir: Path, argv: List[str]) -> subprocess.Popen:
     """Start one detached child of this run, and hold its handle and its marker. Raises `OSError`."""
     console = run_dir / CONSOLE
-    with open(console, "ab", buffering=0) as log:
+    with records.open_append(console) as log:
         log.write(f"$ {' '.join(argv)}\n".encode("utf-8"))
         child = subprocess.Popen(  # noqa: S603
             argv,
@@ -3411,9 +3421,11 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         # Of those, the ones with no answer saved that the operator has released and no resume has taken up.
         "released": len(released),
         # The run has no card to join, so the screen draws no join, file or compare for it. Every card was
-        # retired as an empty slot, or, with `nothing_written`, no answer was written to a card.
+        # retired as an empty slot, or, with `nothing_written`, no answer was written to a card. With
+        # `nothing_answered` too, no answer came back to write.
         "nothing_to_join": bool(manifest.get("nothing_to_join")),
         "nothing_written": bool(manifest.get("nothing_written")),
+        "nothing_answered": bool(manifest.get("nothing_answered")),
         # THE CARDS THIS RUN'S READ RETIRED AS EMPTY SLOTS (`identify` records them) AND STILL RETIRED, by place.
         "retired_empty": sorted(retired, key=claims.by_position),
         "retired_cids": retired,
@@ -3522,6 +3534,13 @@ def do_pipeline_run(name: str) -> dict:
     body["console"] = _console_tail(directory)
     body["files"] = _artifacts(directory)
     body["manifest"] = _manifest(directory)
+    # A RUN THAT STILL FINDS ITS CARDS BY PHOTOGRAPH NEEDS NO REBIND, and a press there can write a second run.
+    # Read only for a departed drawer, and here rather than in the list, which is polled on a read budget.
+    if body["box_former"]:
+        try:
+            body["followed"] = _follows_its_cards(directory, Store().read())
+        except Exception as exc:  # noqa: BLE001 - a store that will not read costs the flag, never the run
+            files.log_cause("followed run", exc)
     # PRICING'S COUNT OF THIS RUN'S CARDS THAT REVIEW HOLDS NOW (`do_pipeline_worklist`), so the two screens say
     # one number. Absent where the store cannot be read: the page draws the last join's.
     if body["joined"] and names:
@@ -3603,9 +3622,9 @@ def _position_name(inventory: Optional[master.Inventory], box, index) -> dict:
 
 
 class _PricingReads:
-    """What one worklist request reads once and hands to every `do_pipeline_pricing` call in it:
-    the snapshot, the corpus (only when it parsed: a failed read is retried per run, so its
-    refusal path is unchanged), the held-market pair and the labels' box reads, built on first use."""
+    """What one worklist request reads once and hands to every part of it: the snapshot, the corpus
+    (only when it parsed: a failed read is retried per run, so its refusal path is unchanged), and the
+    opened runs and the labels' box reads, built on first use."""
 
     def __init__(self, snapshot: Optional["Snapshot"], book: Optional["corpus.Corpus"]) -> None:
         self.snapshot = snapshot
@@ -3613,10 +3632,17 @@ class _PricingReads:
         # Runs over a disowned drawer that still find their cards: the only ones whose stored
         # positions need re-addressing, so a healthy run pays no extra read.
         self.followed: set = set()
-        self._held: Optional[Tuple[Optional[str], Dict[str, Any]]] = None
+        self._runs: Dict[str, "run_files.Run"] = {}
         self._walked: Set = set()
         self._views: Dict[int, join.BoxView] = {}
         self._games: Dict[str, Any] = {}
+
+    def run(self, directory: Path) -> "run_files.Run":
+        """The run in `directory`, opened once: opening copies the whole manifest. Nothing here writes it."""
+        run = self._runs.get(directory.name)
+        if run is None:
+            run = self._runs[directory.name] = run_files.open_run(directory)
+        return run
 
     def boxes(self, boxes) -> Tuple[Dict[int, join.BoxView], Dict[str, Any]]:
         """`box_views` and `_games_in_boxes` over at least `boxes`. Many runs hold one box, so only
@@ -3629,13 +3655,10 @@ class _PricingReads:
             self._games.update(_games_in_boxes(self.snapshot.inventory, unread))
         return self._views, self._games
 
-    def held(self) -> Tuple[Optional[str], Dict[str, Any]]:
-        if self._held is None:
-            assert self.snapshot is not None
-            entries = dict(self.snapshot.readings.entries)
-            cutoff = holdings.held_market_cutoff(self.snapshot.inventory, entries)
-            self._held = (None if cutoff is None else str(cutoff), entries)
-        return self._held
+
+def _opened(directory: Path, reads: Optional[_PricingReads]) -> "run_files.Run":
+    """The run in `directory`, the request's own copy where the caller shares its reads."""
+    return run_files.open_run(directory) if reads is None else reads.run(directory)
 
 
 def _relabel_positions(table, snapshot: Optional["Snapshot"] = None,
@@ -3712,17 +3735,25 @@ def _relabel_positions(table, snapshot: Optional["Snapshot"] = None,
         views, games = reads.boxes(boxes)
     else:
         views, games = run_resolve.box_views(inventory, boxes=boxes), _games_in_boxes(inventory, boxes)
-    for entry in table.get("skus") or ():
-        if not isinstance(entry, dict):
-            continue
-        for at in entry.get("positions") or ():
-            if not isinstance(at, dict):
-                continue
-            at["label"] = _position_label(views, inventory, at.get("box"), at.get("index"), games)
-            at.update(_position_name(inventory, at.get("box"), at.get("index")))
+    places = [
+        at
+        for entry in table.get("skus") or ()
+        if isinstance(entry, dict)
+        for at in entry.get("positions") or ()
+        if isinstance(at, dict)
+    ]
+    if inventory is not None:
+        # EVERY CARD THE CAPTIONS NAME, IN ONE QUERY (`_position_name` then reads each from the mapping).
+        inventory.cards.load(
+            master.position_key(at["box"], at["index"]) for at in places
+            if isinstance(at.get("box"), int) and isinstance(at.get("index"), int)
+        )
+    for at in places:
+        at["label"] = _position_label(views, inventory, at.get("box"), at.get("index"), games)
+        at.update(_position_name(inventory, at.get("box"), at.get("index")))
 
 
-def do_pipeline_pricing(name: str, reads: Optional[_PricingReads] = None) -> dict:
+def do_pipeline_pricing(name: str) -> dict:
     """`GET /pipeline/runs/<name>/pricing` — the per-SKU table and this run's answers.
 
     FREE, READ-ONLY, AND IT CREATES NOTHING. It opens files the run directory already holds.
@@ -3755,39 +3786,7 @@ def do_pipeline_pricing(name: str, reads: Optional[_PricingReads] = None) -> dic
     IT IMPORTS NOTHING NEW. `make server` runs bare `python3`, so this module is stdlib-only;
     this handler opens, parses and returns.
     """
-    directory = _open_run(name)
-    table = directory / run_files.PRICING
-    if not table.is_file():
-        raise PipelineRefusal(
-            HTTPStatus.CONFLICT,
-            "pricing_not_written",
-            f"Run {name} has no prices file yet. Match the run again and it will appear.",
-        )
-
-    try:
-        pricing = _read_pricing(table)
-    except (OSError, ValueError) as exc:
-        files.log_cause('prices file', exc)
-        raise PipelineRefusal(
-            HTTPStatus.CONFLICT,
-            "pricing_unreadable",
-            f"The prices file for this run could not be read because {files.plain_cause(exc)}. Match the run again to rewrite it.",
-        ) from None
-    # THE LABELS, RE-RENDERED BEFORE ANYTHING LEAVES (D58). In place on this call's own copy of
-    # the document (`_read_pricing`), which nothing else holds — the file on disk is untouched,
-    # exactly as D58 left `QueueEntry.label`.
-    # ONLY THE WORKLIST'S REQUEST KNOWS WHICH RUNS FOLLOW A DISOWNED DRAWER (`reads.followed`). Every other run's
-    # places go to the cards its table was made from, on the labels' own store read.
-    followed = reads is not None and name in reads.followed
-    if followed:
-        _follow_positions(directory, pricing, reads.snapshot)
-    _relabel_positions(pricing, None if reads is None else reads.snapshot, reads, None if followed else table)
-    # WHEN EACH ROW'S FIGURES WERE READ: the fetch time of the export this run was last joined
-    # against (its mtime, D104's own rule). Added to the answer and never written back.
-    fetched_at = _export_seconds(directory)
-    for entry in pricing.get("skus") or []:
-        if isinstance(entry, dict):
-            entry["snap_at"] = _row_snap_at(fetched_at, entry)
+    directory, table, pricing = _run_table(name)
     # THE ANSWERS COME FROM THE CORPUS, SCOPED TO THIS RUN'S OWN SKUS (D86, amended). They
     # used to be `runs/<n>/decisions.json`, which is why the same card carried one answer per
     # drawer it had been photographed in. Narrowed to this run's rows so a screen drawing one
@@ -3797,21 +3796,18 @@ def do_pipeline_pricing(name: str, reads: Optional[_PricingReads] = None) -> dic
     # sentence naming what is wrong, and that is where an operator should read it; a screen
     # that would not draw AT ALL because its answers file is malformed is a screen that cannot
     # show you the file.
+    book, floor = _run_book(directory.name)
     answers = None
-    floor: Optional[str] = None
-    book: Optional["corpus.Corpus"] = None
-    try:
-        book = reads.book if reads is not None and reads.book is not None else corpus.Corpus.read()
-        floor = _policy_threshold(book, directory.name)
-        wanted = {str(row.get("sku")) for row in pricing.get("skus") or []}
-        answers = book.scoped_to(wanted, run_name=directory.name).to_payload()
-    except Exception:  # noqa: BLE001 - see above: a bad corpus must not blank the table
-        answers = None
+    if book is not None:
+        try:
+            wanted = {str(row.get("sku")) for row in pricing.get("skus") or []}
+            answers = book.scoped_to(wanted, run_name=directory.name).to_payload()
+        except Exception:  # noqa: BLE001 - see above: a bad corpus must not blank the table
+            answers = None
     _floor_presets(pricing.get("skus") or [], floor)
     _rule_prices(pricing.get("skus") or [], book, directory.name)
     held_cutoff, held_readings = _held_market(
-        (str(row.get("sku")) for row in pricing.get("skus") or [] if row.get("sku")),
-        reads if reads is not None and reads.snapshot is not None else None,
+        str(row.get("sku")) for row in pricing.get("skus") or [] if row.get("sku")
     )
     return {
         "run": directory.name,
@@ -3838,12 +3834,60 @@ def do_pipeline_pricing(name: str, reads: Optional[_PricingReads] = None) -> dic
     }
 
 
-def _export_seconds(directory: Path) -> Dict[str, int]:
+def _run_table(name: str, reads: Optional[_PricingReads] = None) -> Tuple[Path, Path, dict]:
+    """`(the run's directory, its table's path, the table as a read serves it)`: parsed, its places
+    re-addressed and labelled off the live store, and each row dated. No row is priced yet."""
+    directory = _open_run(name)
+    table = directory / run_files.PRICING
+    if not table.is_file():
+        raise PipelineRefusal(
+            HTTPStatus.CONFLICT,
+            "pricing_not_written",
+            f"Run {name} has no prices file yet. Match the run again and it will appear.",
+        )
+
+    try:
+        pricing = _read_pricing(table)
+    except (OSError, ValueError) as exc:
+        files.log_cause('prices file', exc)
+        raise PipelineRefusal(
+            HTTPStatus.CONFLICT,
+            "pricing_unreadable",
+            f"The prices file for this run could not be read because {files.plain_cause(exc)}. Match the run again to rewrite it.",
+        ) from None
+    # THE LABELS, RE-RENDERED BEFORE ANYTHING LEAVES (D58). In place on this call's own copy of
+    # the document (`_read_pricing`), which nothing else holds — the file on disk is untouched,
+    # exactly as D58 left `QueueEntry.label`.
+    # ONLY THE WORKLIST'S REQUEST KNOWS WHICH RUNS FOLLOW A DISOWNED DRAWER (`reads.followed`). Every other run's
+    # places go to the cards its table was made from, on the labels' own store read.
+    followed = reads is not None and name in reads.followed
+    if followed:
+        _follow_positions(directory, pricing, reads.snapshot, reads)
+    _relabel_positions(pricing, None if reads is None else reads.snapshot, reads, None if followed else table)
+    # WHEN EACH ROW'S FIGURES WERE READ: the fetch time of the export this run was last joined
+    # against (its mtime, D104's own rule). Added to the answer and never written back.
+    fetched_at = _export_seconds(directory, reads)
+    for entry in pricing.get("skus") or []:
+        if isinstance(entry, dict):
+            entry["snap_at"] = _row_snap_at(fetched_at, entry)
+    return directory, table, pricing
+
+
+def _run_book(name: str, reads: Optional[_PricingReads] = None) -> Tuple[Optional["corpus.Corpus"], Optional[str]]:
+    """`(the corpus, the floor for the run `name`)`, or None for each where the file cannot be read."""
+    try:
+        book = reads.book if reads is not None and reads.book is not None else corpus.Corpus.read()
+        return book, _policy_threshold(book, name)
+    except Exception:  # noqa: BLE001 - a bad corpus must not blank the table
+        return None, None
+
+
+def _export_seconds(directory: Path, reads: Optional[_PricingReads] = None) -> Dict[str, int]:
     """`{game: the second the export this run was last joined against was fetched}`. A file that
     is gone is left out: an unknown age is never drawn as a guess."""
     found: Dict[str, int] = {}
     try:
-        run = run_files.open_run(directory)
+        run = _opened(directory, reads)
         held = run.export_files
     except (OSError, ValueError, run_files.RunError):
         return found
@@ -3864,9 +3908,7 @@ def _row_snap_at(fetched_at: Dict[str, int], row: dict) -> Optional[int]:
     return next(iter(fetched_at.values())) if len(fetched_at) == 1 else None
 
 
-def _held_market(
-    skus: Iterable[str], reads: Optional[_PricingReads] = None
-) -> Tuple[Optional[str], Dict[str, str]]:
+def _held_market(skus: Iterable[str]) -> Tuple[Optional[str], Dict[str, str]]:
     """`(held_market_cutoff, held_market_readings)` from ONE lock-free read of the store.
 
     The cutoff is `holdings.held_market_cutoff` as a string, or None. The readings are
@@ -3876,13 +3918,10 @@ def _held_market(
     table, the same posture as `_relabel_positions`. Figures are `str()` of what the table holds,
     exact like every price on this wire."""
     try:
-        if reads is not None:
-            cutoff, entries = reads.held()
-        else:
-            snapshot = Store().read()
-            entries = dict(snapshot.readings.entries)
-            raw = holdings.held_market_cutoff(snapshot.inventory, entries)
-            cutoff = None if raw is None else str(raw)
+        snapshot = Store().read()
+        entries = dict(snapshot.readings.entries)
+        raw = holdings.held_market_cutoff(snapshot.inventory, entries)
+        cutoff = None if raw is None else str(raw)
     except (files.StoreError, OSError, ValueError, TypeError):
         return None, {}
     found = {
@@ -4031,8 +4070,9 @@ def _owe_ruleless(
         if run not in read_by_run:
             continue
         manifest, parsed, answers = read_by_run[run]
-        _rule_prices(parsed.get("skus") or [], book, run)
         table = {str(one.get("sku")): one for one in parsed.get("skus") or []}
+        # Only a row the list does not draw is read off the table, so only it is priced here.
+        _rule_prices([one for sku, one in table.items() if sku not in merged], book, run)
         ruleless = set()
         for sku in ledger.matched.get(run, {}):
             one = merged.get(sku) or table.get(sku) or {}
@@ -4180,7 +4220,9 @@ class UnsentLedger(NamedTuple):
     """The copies in every joined run, counted as one pool per SKU against the store as it stands
     NOW rather than as each run's `pricing.json` recorded them (D147, D156).
 
-    `matched` is run -> sku -> the keys of that run's own copies still on hand under that SKU;
+    `matched` is run -> sku -> the keys of that run's own copies still on hand under that SKU,
+    and `holders` is the same key sets looked up the other way, sku -> run -> keys, so a SKU's
+    copies are read off its own runs and never searched for run by run;
     `stamped` is sku -> the keys of every on-hand card carrying it; `by_run` is run -> how many
     copies could go from that run; `held_out` and `live_out` are the per-SKU figures the merge
     would carry (`pipeline/merge.py:_merged_match`). No copy is picked as the sent one, so
@@ -4189,6 +4231,7 @@ class UnsentLedger(NamedTuple):
 
     stamped: Dict[str, Set[str]]
     matched: Dict[str, Dict[str, Set[str]]]
+    holders: Dict[str, Dict[str, Set[str]]]
     by_run: Dict[str, int]
     held_out: Dict[str, int]
     live_out: Dict[str, int]
@@ -4211,9 +4254,12 @@ class UnsentLedger(NamedTuple):
 
     def own(self, sku: str, runs: Iterable[str]) -> List[str]:
         """These runs' own copies of one SKU that are still on hand, as keys in box order."""
+        asked = runs if isinstance(runs, (set, frozenset)) else set(runs)
         keys: Set[str] = set()
-        for name in runs:
-            keys |= self.matched.get(name, {}).get(sku, set())
+        # THE SKU'S OWN RUNS, A SUBSET OF THEM ASKED: the cost follows the runs that hold it, not the runs asked.
+        for name, held in self.holders.get(sku, {}).items():
+            if name in asked:
+                keys |= held
         return sorted(keys, key=lambda key: tuple(int(part) for part in key.split("/")))
 
     def unsent(self, sku: str, runs: Iterable[str]) -> int:
@@ -4503,9 +4549,9 @@ def _unsent_ledger(
     # the store alone for a SKU whose own export reports it.
     live_by_run = _run_live_by_sku([run for run, _table in tables])
     for (run, _table), live in zip(tables, live_by_run):
-        mine = per_run.get(run.name) or {}
-        for sku, reading in live.items():
-            if sku not in mine:
+        for sku in per_run.get(run.name) or {}:
+            reading = live.get(sku)
+            if reading is None:
                 continue
             held = readings.get(sku)
             if held is None or master.newer_stamp(reading.as_of, held.as_of):
@@ -4537,6 +4583,8 @@ def _unsent_ledger(
     # table's own card whose read disputes the listing stays, so its row says why, below.
     stood_at = {now: at for at, now in moved.items() if now}
     no_listing: Dict[str, Dict[str, str]] = {}
+    # sku -> the keys taken out here. They leave every run's own copies where `matched` is built below.
+    taken: Dict[str, Set[str]] = {}
     for sku, keys in positions.items():
         for key in list(keys):
             card = known.get(key)
@@ -4551,8 +4599,7 @@ def _unsent_ledger(
             ):
                 continue
             del keys[key]
-            for mine in per_run.values():
-                mine.get(sku, set()).discard(key)
+            taken.setdefault(sku, set()).add(key)
             # BY THE PLACE THE TABLE NAMES, which is what a row draws: a moved card's table place is its old one.
             at = stood_at.get(key, key)
             if why is None:
@@ -4564,18 +4611,25 @@ def _unsent_ledger(
     }
     matched = {
         name: {
-            sku: sendguard.on_hand_keys((), known, [key for key in keys if key in known], sku)
+            sku: sendguard.on_hand_keys(
+                (), known, [key for key in keys if key in known and key not in taken.get(sku, ())], sku
+            )
             for sku, keys in mine.items()
         }
         for name, mine in per_run.items()
     }
+    # THE SAME SETS BY SKU, BUILT ONCE: what one SKU's copies are read off, here and in `UnsentLedger.own`.
+    holders: Dict[str, Dict[str, Set[str]]] = {}
+    for name, mine in matched.items():
+        for sku, keys in mine.items():
+            holders.setdefault(sku, {})[name] = keys
     # THE STAMPED COPIES store-wide, PLUS every unstamped copy a table resolved to the SKU, under
     # the same resolution. A card is on hand under one SKU only: stamped, or unstamped and drawn.
     on_hand = {sku: len(keys) for sku, keys in stamped.items()}
     # A STOOD-DOWN COPY IS STILL ON THE SHELF, and is in no pool a press can send from (D37).
     stamped = {sku: keys - down for sku, keys in stamped.items()}
     for sku in positions:
-        drawn = set().union(*(mine.get(sku, set()) for mine in matched.values())) if matched else set()
+        drawn = set().union(*holders.get(sku, {}).values())
         unstamped = drawn - stamped.get(sku, set())
         if unstamped:
             on_hand[sku] = on_hand.get(sku, 0) + len(unstamped)
@@ -4598,13 +4652,13 @@ def _unsent_ledger(
         if not held:
             continue
         stamped[sku] = stamped.get(sku, set()) - held
-        for mine in matched.values():
-            if sku in mine:
-                mine[sku] = mine[sku] - held
+        runs_holding = holders.get(sku, {})
+        for name in runs_holding:
+            runs_holding[name] = matched[name][sku] = runs_holding[name] - held
         if held & drawn:
             disputed[sku] = held & drawn
     ledger = UnsentLedger(
-        stamped=stamped, matched=matched, by_run={}, held_out=held_out, live_out=live_out,
+        stamped=stamped, matched=matched, holders=holders, by_run={}, held_out=held_out, live_out=live_out,
         on_hand=on_hand, bought=bought, disputed=disputed, left=left, no_listing=no_listing,
     )
     for name, mine in matched.items():
@@ -4692,7 +4746,7 @@ def _held_by_review(inventory: master.Inventory, owed: list) -> Set[str]:
     return held
 
 
-def _follows_its_cards(directory: Path, snapshot: Optional[Snapshot]) -> bool:
+def _follows_its_cards(directory: Path, snapshot: Optional[Snapshot], reads: Optional[_PricingReads] = None) -> bool:
     """True when a run over a disowned drawer still finds its cards by photograph (D262).
 
     Such a run prices and sends like any other: `realign` re-binds it to wherever its cards
@@ -4702,7 +4756,7 @@ def _follows_its_cards(directory: Path, snapshot: Optional[Snapshot]) -> bool:
     if snapshot is None:
         return False
     try:
-        run = run_files.open_run(directory)
+        run = _opened(directory, reads)
         rebound, moved, _, _ = run_resolve.realign(
             run.read_identifications(), snapshot.inventory, run
         )
@@ -4713,7 +4767,9 @@ def _follows_its_cards(directory: Path, snapshot: Optional[Snapshot]) -> bool:
     return bool(moved)
 
 
-def _follow_positions(directory: Path, pricing: dict, snapshot: Optional[Snapshot]) -> None:
+def _follow_positions(
+    directory: Path, pricing: dict, snapshot: Optional[Snapshot], reads: Optional[_PricingReads] = None
+) -> None:
     """Re-address a table's stored positions for a run over a disowned drawer (D262).
 
     The table was written when its cards were in the old drawer, and a slot there is now a
@@ -4724,7 +4780,7 @@ def _follow_positions(directory: Path, pricing: dict, snapshot: Optional[Snapsho
     try:
         if snapshot is None:
             snapshot = Store().read()
-        run = run_files.open_run(directory)
+        run = _opened(directory, reads)
         payload = run.read_identifications()
         if not run_resolve.disowned_boxes(payload, snapshot.inventory, run):
             return
@@ -4747,6 +4803,63 @@ def _follow_positions(directory: Path, pricing: dict, snapshot: Optional[Snapsho
         entry["positions"] = kept
         if "copies" in entry:
             entry["copies"] = len(kept)
+
+
+def _removals_since(removal_lines: Callable[[], List[dict]], written: float) -> List[dict]:
+    """The `removed` and `renumbered` lines stamped after `written`, a file's time, oldest first."""
+    return [
+        line for line in removal_lines()
+        if (stamp := clock.parse(line.get("at"))) is not None and stamp.timestamp() > written
+    ]
+
+
+def _row_card(inventory: master.Inventory, key: str, record: dict, since: List[dict]) -> Optional[master.Card]:
+    """The card a run's row was read from, wherever it stands now, or None. A row that holds a `cid` names the
+    card by it. A row with none is read where the removals in `since` put its place (`store/queues.py`
+    `place_now`), or where that card moved to, and the card there must still hold the row's photograph. `since`
+    is the removal lines written after the run's answers were saved."""
+    if record.get("cid"):
+        found = inventory.cards.where(cid=record["cid"])
+        return found[0] if found else None
+    digest = record.get("photo_sha256")
+    if since and "/" in key:  # a row with no position is keyed by its file name
+        key = queues.place_now(since, key)
+        if key is None:
+            return None
+    moved_to, broken = run_resolve.follow_moved(inventory, key, digest)
+    card = None if broken else inventory.cards.get(moved_to or key)
+    if card is None:
+        return None
+    named = {digest, photos.digest_of(Path(str(record.get("photo") or "")).stem)} - {None}
+    return card if card.photo == record.get("photo") or photos.digest_of(card.cid) in named else None
+
+
+def _answered(record: dict) -> bool:
+    """Whether a run's row holds an answer. An error row and an empty slot hold none. `no_reading` is a card that
+    was identified and keeps no reading (`cli/resolve.py` `store_payload`)."""
+    return bool(record.get("identification")) or record.get("status") == "no_reading"
+
+
+def _read_card_ids(directory: Path, manifest: dict) -> Set[str]:
+    """The names of the cards a joined run read: those of its answered rows. A card that it sent and holds no
+    answer for is not one. A store-backed run has no answers file and read what its manifest records
+    (`_run_card_ids`). Empty where the file cannot be read, so its cards stay counted."""
+    answers = directory / run_files.IDENTIFICATIONS
+    if not answers.is_file():
+        return set(_run_card_ids(directory, manifest))
+    ids: Set[str] = set()
+    try:
+        for record in (files.read_json(answers).get("cards") or {}).values():
+            if not _answered(record):
+                continue
+            if record.get("cid"):
+                ids.add(str(record["cid"]))
+            else:
+                photo = photos.digest_of(Path(str(record.get("photo") or "")).stem)
+                ids |= {record.get("photo_sha256"), photo} - {None, ""}
+    except Exception as exc:  # noqa: BLE001 — a damaged run file never stops the pricing screen
+        files.log_cause("run cards", exc)
+    return ids
 
 
 def _follow_table_cards(pricing: dict, snapshot: Snapshot, table: Path) -> None:
@@ -4787,11 +4900,7 @@ def _follow_table_cards(pricing: dict, snapshot: Snapshot, table: Path) -> None:
         }
         went = [(at, stands.get(cid)) for at, cid in away]
     if unnamed:
-        written = table.stat().st_ctime
-        since = [
-            line for line in snapshot.removal_lines()
-            if (stamp := clock.parse(line.get("at"))) is not None and stamp.timestamp() > written
-        ]
+        since = _removals_since(snapshot.removal_lines, table.stat().st_ctime)
         went += [(at, now) for at, place in unnamed if (now := queues.place_now(since, place)) != place]
     if not went:
         return
@@ -4814,7 +4923,10 @@ def _follow_table_cards(pricing: dict, snapshot: Snapshot, table: Path) -> None:
             entry["copies"] = len(kept)
 
 
-def _unreachable(inventory: master.Inventory, review_count: int, root: Path) -> dict:
+def _unreachable(
+    inventory: master.Inventory, review_count: int, root: Path, manifests: Optional[Dict[Path, dict]] = None,
+    removal_lines: Callable[[], List[dict]] = list,
+) -> dict:
     """The copies NO worklist can offer, named rather than left out (`CLAUDE.md`: never
     silently drop a card). Each figure is a door to the screen that can move it.
 
@@ -4840,19 +4952,65 @@ def _unreachable(inventory: master.Inventory, review_count: int, root: Path) -> 
     owner's machine it was saying both at once: `2026-08-22-box1-03` has 0 cards left on
     hand and `2026-08-29-box1-01` has 99, all identified and all carrying a SKU. The
     operator could not tell the false alarm from the real stranded stock.
+
+    AN UNJOINED RUN COUNTS A CARD ONLY WHEN IT IS MISSING: the run read it, it is on hand now and no
+    joined run read it (`_read_card_ids`). A card that two unjoined runs hold counts once, in the first.
+    A run with none is not listed, and a listed one carries `match_problem`, why its last match stopped.
+    `manifests` is every run's manifest in name order, from a caller that has read them. `removal_lines` is
+    the store's (`store/session.py` `Snapshot`), for a row that names no card (`_row_card`).
+    Where a run's file cannot be read, the cause is logged and the cards the run is recorded to hold
+    (`_run_card_ids`) are counted in place of its rows, so none of them leaves the line.
     """
-    unjoined: List[dict] = []
-    for entry in sorted(root.iterdir()):
-        if not entry.is_dir() or not (entry / run_files.MANIFEST).is_file():
-            continue
-        manifest = _manifest(entry)
+    if manifests is None:
+        manifests = {
+            entry: _manifest(entry)
+            for entry in sorted(root.iterdir())
+            if entry.is_dir() and (entry / run_files.MANIFEST).is_file()
+        }
+    held: List[Tuple[Path, Set[str]]] = []  # each unjoined run, and the cards it read that are on hand
+    for entry, manifest in manifests.items():
         if manifest.get("joined") or _live_pid(entry) is not None:
             continue
+        cids: Set[str] = set()
         try:
-            cards = len(run_files.open_run(entry).read_identifications().get("cards") or {})
-        except (run_files.RunError, OSError, ValueError, AttributeError):
-            cards = 0
-        unjoined.append({"run": entry.name, "cards": cards})
+            run = run_files.open_run(entry)
+            rows = run.read_identifications().get("cards") or {}
+            since: List[dict] = []
+            # A store-backed run's rows are the store's cards where they stand now: no removal is left to follow.
+            if not run.store_backed and any(_answered(r) and not r.get("cid") for r in rows.values()):
+                since = _removals_since(removal_lines, run.path(run_files.IDENTIFICATIONS).stat().st_mtime)
+            for key, record in rows.items():
+                if not _answered(record):
+                    continue
+                card = _row_card(inventory, key, record, since)
+                if card is not None and master.is_on_hand(card):
+                    cids.add(card.cid or key)
+        except run_files.RunError:
+            pass  # never identified, or its answers are not in: there is no row to count
+        except (OSError, ValueError, AttributeError) as exc:
+            files.log_cause("run cards", exc)
+            recorded = sorted(_run_card_ids(entry, manifest))
+            for _key, (cid, state) in inventory.cards.select_in(("cid", "state"), "cid", recorded):
+                # A card still `captured` is already said by that figure.
+                if state != master.CAPTURED and master.state_is_on_hand(state):
+                    cids.add(cid)
+        held.append((entry, cids))
+    missing: Set[str] = set().union(*(cids for _entry, cids in held))
+    # Newest first, so the walk ends as soon as every card is found in a joined run.
+    for entry, manifest in reversed(list(manifests.items())):
+        if not missing:
+            break
+        # The names a run holds are cheap and kept, so its rows are read only where it holds a missing card.
+        if manifest.get("joined") and missing & _run_card_ids(entry, manifest):
+            missing -= _read_card_ids(entry, manifest)
+    unjoined: List[dict] = []
+    for entry, cids in held:
+        here = cids & missing
+        if not here:
+            continue
+        missing -= here
+        problem = _match_problem(entry)
+        unjoined.append({"run": entry.name, "cards": len(here), **({"match_problem": problem} if problem else {})})
     return {
         "captured": inventory.counts().get(master.CAPTURED, 0),
         "in_review": review_count,
@@ -4880,6 +5038,7 @@ def _market_on(summaries: Sequence, sku: str, day: str) -> Optional[str]:
         for row in summaries
         if row.range in _MARKET_RANGES
         for start, market, width in row.points
+        if start <= day  # both ISO dates: a window that starts after `day` cannot hold it, so no bucket is built
     ]
     found = realized.bucket_on(day, held)
     return found.market if found else None
@@ -4928,15 +5087,18 @@ def _live_wire(
     # THREE KEYED READS FOR EVERY LISTING, NEVER THREE PER LISTING (T7 read budget, rule 8).
     readings.load(skus)
     snapshot.inventory.listings.load(skus)
-    archived = snapshot.archive.summaries(skus, _MARKET_RANGES)
+    went_live = {
+        sku: _day_of(getattr(snapshot.inventory.listings.get(sku), "first_seen_live", None)) for sku in skus
+    }
+    # THE ARCHIVE IS ASKED ONLY WHERE A FIGURE CAN COME OF IT: a market-on-the-day needs the day and a reading.
+    archived = snapshot.archive.summaries([sku for sku in skus if went_live[sku] and readings.get(sku)], _MARKET_RANGES)
 
     listings = []
     for sku in skus:
         asking, _ = live_now[sku]
         reading = readings.get(sku)
-        kept = snapshot.inventory.listings.get(sku)
         sold = _day_of(last_sold.get(sku))
-        first_seen = _day_of(getattr(kept, "first_seen_live", None))
+        first_seen = went_live[sku]
         line, number, condition = cells.get(sku, ("", "", ""))
         set_name = reading.set_name if reading else None
         listings.append(
@@ -4956,7 +5118,7 @@ def _live_wire(
                 "low": money(reading.low) if reading else None,
                 "low_with_shipping": money(reading.low_with_shipping) if reading else None,
                 "first_seen_live": first_seen,
-                "market_listed": money(_market_on(archived[sku], sku, first_seen)) if first_seen and reading else None,
+                "market_listed": money(_market_on(archived[sku], sku, first_seen)) if sku in archived else None,
                 "last_sold_at": sold,
             }
         )
@@ -5032,8 +5194,9 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
     answered the question this filter exists to answer.
 
     IT IS A READ AND IT PRESSES NOTHING. No child, no socket, no write — the same posture as
-    `do_pipeline_pricing`, which this delegates the per-run half of the work to rather than
-    re-implementing. A run that refuses (never joined, unreadable table) is REPORTED in
+    `do_pipeline_pricing`, whose per-run table (`_run_table`) and pricing this shares rather than
+    re-implementing. It answers no run's `decisions` and no held-market figure, so it works out neither.
+    A run that refuses (never joined, unreadable table) is REPORTED in
     `skipped` and does not take the others down with it: an operator whose eight-run worklist
     would not draw because one directory is half-written is worse off than one who is told
     which directory that is. A run over a REALLOCATED drawer (D36) is skipped the same way,
@@ -5163,13 +5326,15 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         follows = bool(
             summary.get("box_former")
             and not rescues_by_stranded.get(entry.name)
-            and _follows_its_cards(entry, snapshot)
+            and _follows_its_cards(entry, snapshot, reads)
         )
         if follows:
+            # Said on the row, so its chip does not read "Box deleted" for a run that still sends.
+            summary["followed"] = True
             reads.followed.add(entry.name)
             # THE LEDGER BELOW COUNTS COPIES OFF THESE POSITIONS, so they are re-addressed here
             # and not only on the per-run route: the screen's count has to be the send's.
-            _follow_positions(entry, parsed, snapshot)
+            _follow_positions(entry, parsed, snapshot, reads)
         if summary.get("box_former") and not follows:
             # A RUN OVER A DRAWER THAT NO LONGER EXISTS (D36). Never open, never in the
             # union: its positions are another drawer's cards now, and `emit` refuses it by
@@ -5200,10 +5365,10 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         owed = _run_owed(manifest, parsed, answers)
         read_by_run[entry.name] = (manifest, parsed, answers)
         if parsed:
-            # THE SAME PLACES AS THE ROWS DRAW (`do_pipeline_pricing`), so the ledger counts what the screen shows.
+            # THE SAME PLACES AS THE ROWS DRAW (`_run_table`), so the ledger counts what the screen shows.
             if snapshot is not None and not follows:
                 _follow_table_cards(parsed, snapshot, table)
-            tables.append((run_files.open_run(entry), parsed))
+            tables.append((reads.run(entry), parsed))
         roster.append(
             {
                 **summary,
@@ -5259,6 +5424,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
     # the final order is the client's, over the same fields it already sorts one run by.
     merged: Dict[str, dict] = OrderedDict()
 
+    drawn_runs: List[Tuple[str, Path, Path, List[dict]]] = []
     for name in chosen:
         if name in former:
             skipped.append(
@@ -5274,15 +5440,22 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             )
             continue
         try:
-            payload = do_pipeline_pricing(name, reads)
+            directory, table, pricing = _run_table(name, reads)
         except PipelineRefusal as exc:
             skipped.append({"run": name, "code": exc.code, "message": str(exc)})
             continue
-        directory = _open_run(name)
+        drawn_runs.append((name, directory, table, pricing.get("skus") or []))
+
+    # A LATER RUN'S ROW REPLACES AN EARLIER ONE'S BELOW, so only the row the list draws is priced.
+    newest = {str(row.get("sku") or ""): name for name, _directory, _table, rows in drawn_runs for row in rows}
+    for name, directory, table, rows in drawn_runs:
+        won = [row for row in rows if newest.get(str(row.get("sku") or "")) == name]
+        run_book, floor = _run_book(name, reads)
+        _floor_presets(won, floor)
+        _rule_prices(won, run_book, name)
         summaries.append(_summary(directory, names))
-        if payload.get("written_at") is not None:
-            written_at[name] = payload["written_at"]
-        for row in payload["pricing"].get("skus") or []:
+        written_at[name] = int(table.stat().st_mtime)
+        for row in rows:
             sku = str(row.get("sku") or "")
             if not sku:
                 continue
@@ -5335,6 +5508,11 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         if p.get("box") is not None
     }
     views = reads.boxes(worklist_boxes)[0] if snapshot is not None and ledger else {}
+    if snapshot is not None and ledger:
+        # A COPY NO TABLE DREW is read one by one below, so all of them are loaded here, in one query.
+        snapshot.inventory.cards.load(
+            key for name in loaded_names for keys in ledger.matched.get(name, {}).values() for key in keys
+        )
 
     # ------------------------------------------------------------------------------------
     # THE ROW A REVIEW ANSWER EARNED, COMPOSED HERE BECAUSE NO TABLE CARRIES IT.
@@ -5562,7 +5740,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
 
     owed = [] if snapshot is None else snapshot.review.owed_entries(snapshot.inventory.cards)
     unreachable = (
-        _unreachable(snapshot.inventory, len(owed), root)
+        _unreachable(snapshot.inventory, len(owed), root, manifests_by_entry, snapshot.removal_lines)
         if snapshot is not None
         else {"captured": 0, "in_review": 0, "unjoined": []}
     )
@@ -6775,7 +6953,7 @@ def do_queue_refresh(payload: dict) -> dict:
 
     WHAT THE PASS COULD NOT DO COMES AS FIGURES TOO, off the command's `--json` line, because the screen
     says it in its own words: `lost`, the cards a lost price file holds, and `no_export`, the cards with
-    no export for their game and the runs to fetch one from.
+    no export for their game, with the runs to fetch their lists from.
     """
     argv = [str(BANCHI), "queue", "refresh", "--json"]
     write = bool(payload.get("write"))
@@ -6791,8 +6969,8 @@ def do_queue_refresh(payload: dict) -> dict:
     answer = {
         "ok": code == 0,
         "exit_code": code,
-        # A write with nothing to change wrote nothing: the command says so in its own constant line.
-        "wrote": write and code == 0 and cmd_queue.NOTHING_TO_WRITE not in console,
+        # A write with nothing to change wrote nothing: the command's own count says so.
+        "wrote": write and code == 0 and bool((counts or {}).get("touched")),
         "console": console,
         "counts": counts,
     }
@@ -6805,16 +6983,69 @@ def do_queue_refresh(payload: dict) -> dict:
     cards = after.inventory.cards
     names = _box_names()
 
+    def listed(run: str) -> bool:
+        return (files.runs_dir() / run / run_files.MANIFEST).is_file()
+
     def holding(keys) -> List[dict]:
         counts = Counter(cards[key].run for key in keys if key in cards and cards[key].run)
-        return [
-            {**_summary(files.runs_dir() / run, names), "left": counts[run]}
-            for run in sorted(counts)
-            if (files.runs_dir() / run / run_files.MANIFEST).is_file()
-        ]
+        return [{**_summary(files.runs_dir() / run, names), "left": counts[run]} for run in sorted(counts) if listed(run)]
+
+    def game_of(card) -> str:
+        return str(game_registry.get(card.game or game_registry.DEFAULT_GAME)["display"])
+
+    def runs_to_fetch(keys) -> dict:
+        """`runs`, runs whose matches cover every waiting card's set (`_asks_for`): no linked run can be left
+        out, and the next re-check reads all their lists (`cli/requeue.py` `catalogs_from`). A card that
+        no run's match would ask for keeps its own run linked, where the refusal names what to set. `left` counts
+        each card once, on its own run where that is linked and asks for its set. `again` says that a card is
+        counted on another run than its own, so only that next re-check prices it. `games` names the games of
+        every card, those in no run too."""
+        waiting = {key: cards[key] for key in keys if key in cards and cards[key].run and listed(cards[key].run)}
+        asks = {run: _asks_for(files.runs_dir() / run) for run in sorted({card.run for card in waiting.values()})}
+        need_of: Dict[str, tuple] = {}
+        asked_by: Dict[tuple, Set[str]] = {}
+        for key, card in waiting.items():
+            game = card.game or game_registry.DEFAULT_GAME
+            line = game_registry.get(game).get("tcgplayer_category_id") or game
+            hint = _set_key(game, card.set_hint)
+            need = (line, hint)
+            found = {
+                run for run, lists in asks.items() if line in lists and (lists[line] is None or hint in lists[line])
+            }
+            if not found:
+                # With no set named, only the card's own run can say which to add.
+                need = need if hint else (line, hint, card.run)
+                found = asked_by.get(need, set()) | {card.run}
+            need_of[key] = need
+            asked_by[need] = found
+        chosen: List[str] = []
+        unmet = Counter(need_of.values())
+        while unmet:
+            own = Counter(waiting[key].run for key, need in need_of.items() if need in unmet)
+            best = max(asks, key=lambda run: (sum(n for need, n in unmet.items() if run in asked_by[need]), own[run], run))
+            chosen.append(best)
+            unmet = Counter({need: n for need, n in unmet.items() if best not in asked_by[need]})
+        for run in list(reversed(chosen)):
+            if all(found & (set(chosen) - {run}) for found in asked_by.values()):
+                chosen.remove(run)
+        held: Dict[str, Counter] = {}
+        again = False
+        for key, need in need_of.items():
+            usable = [run for run in chosen if run in asked_by[need]]
+            run = waiting[key].run if waiting[key].run in usable else usable[0]
+            again = again or run != waiting[key].run
+            held.setdefault(run, Counter())[game_of(waiting[key])] += 1
+        return {
+            "runs": [
+                {**_summary(files.runs_dir() / run, names), "game_display": " and ".join(sorted(games)), "left": sum(games.values())}
+                for run, games in sorted(held.items(), key=lambda row: (sorted(row[1]), row[0]))
+            ],
+            "again": again,
+            "games": sorted({game_of(cards[key]) for key in keys if key in cards}),
+        }
 
     if no_export:
-        answer["no_export"] = {"total": len(no_export), "runs": holding(no_export), "stopped": said["no_file"]}
+        answer["no_export"] = {"total": len(no_export), **runs_to_fetch(no_export), "stopped": said["no_file"]}
     if answer["wrote"]:
         left = before - set(after.review.entries) - set(after.parked.entries)
         answer["left"] = len(left)
@@ -6883,10 +7114,10 @@ def do_run_rescue(name: str, payload: dict) -> dict:
         argv.append("--write")
     code, console = _run_sync(argv, STEP_TIMEOUT_S)
 
-    log_dir = directory / "logs"
+    log_dir = directory / records.RESCUE_DIR
     log_dir.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
-    log_path = log_dir / f"rescue-{stamp}.log"
+    log_path = log_dir / records.rescue_log(stamp)
     log_path.write_text(console, encoding="utf-8")
 
     parsed = _extract_rescue_report(console) or {
@@ -6920,7 +7151,7 @@ def do_run_rescue(name: str, payload: dict) -> dict:
 # ------------------------------------------------------------- the stale-listing markdown
 
 
-MARKDOWNS = "markdowns"
+MARKDOWNS = cmd_reprice.DIRNAME
 _STAMP = re.compile(r"^[0-9]{8}-[0-9]{6}$")
 
 
@@ -8013,13 +8244,15 @@ def do_pricing_corpus() -> dict:
     """
     _refuse_lost_prices()
     book = _read_corpus()
+    clears = _clears_block(book)
     return {
         "corpus": book.to_payload(),
         "path": str(files.prices_path()),
         "revision": _corpus_revision(),
         "clearable": _clearable_block(book),
-        "last_clear": _last_clear_block(book),
-        "clears": _clears_block(book),
+        # THE NEWEST ALONE BESIDE THE WHOLE LIST (UN-11): the notice is one line on the screen.
+        "last_clear": clears[0] if clears else None,
+        "clears": clears,
     }
 
 
@@ -8073,55 +8306,52 @@ def _kept_clears(book: Optional[corpus.Corpus] = None) -> List[dict]:
     ]
 
 
-def _last_clear_block(book: corpus.Corpus) -> Optional[dict]:
-    """The newest kept clear a restore can still undo, or None (UN-11).
-
-    ONE, THE NEWEST, even when several are kept. The notice is one line on the screen, and an
-    older clear keeps its way back through its own toast's Undo until a send builds on it. A
-    clear a send has built on is never offered: the fix after it is to type the prices again.
-    The server decides this, never the screen.
-    """
-    stored = _newest_restorable(book)
-    if stored is None:
-        return None
-    return {"count": len(stored["cleared"]), "at": stored["at"], "id": stored["id"]}
-
-
 def _clears_block(book: corpus.Corpus) -> List[dict]:
     """EVERY kept clear a restore can still undo, newest first (the owner's standing undo
     ruling, "Anytime, from a history"). A kept clear with no control on the screen is not
     reachable, so the notice draws each one with its own Restore. A clear a send has built on
-    is left out."""
+    is never offered: the fix after it is to type the prices again. The server decides this,
+    never the screen."""
     return [
         {"count": len(stored["cleared"]), "at": stored["at"], "id": stored["id"]}
-        for stored in reversed(_kept_clears(book))
-        if not _clear_built_on(stored)
+        for stored in _restorable_clears(book)
     ]
+
+
+def _restorable_clears(book: Optional[corpus.Corpus] = None) -> List[dict]:
+    """The kept clears no send has built on, newest first. Their cards' postings are read once, together."""
+    kept = _kept_clears(book)
+    posted = _last_postings(sku for stored in kept for sku in stored["cleared"])
+    return [stored for stored in reversed(kept) if not _clear_built_on(stored, posted)]
 
 
 def _newest_restorable(book: Optional[corpus.Corpus] = None) -> Optional[dict]:
     """The newest kept clear no send has built on, or None."""
-    for stored in reversed(_kept_clears(book)):
-        if not _clear_built_on(stored):
-            return stored
-    return None
+    return next(iter(_restorable_clears(book)), None)
 
 
-def _clear_built_on(stored: dict) -> List[str]:
+def _last_postings(skus: Iterable[str]) -> Dict[str, int]:
+    """SKU -> when a send last posted it, for those of `skus` that one ever did, in one query."""
+    wanted = set(skus)
+    if not wanted:
+        return {}
+    conn = store_db.connect(files.inventory_dir())
+    try:
+        return store_db.last_posted(conn, wanted)
+    finally:
+        conn.close()
+
+
+def _clear_built_on(stored: dict, posted: Optional[Dict[str, int]] = None) -> List[str]:
     """The cleared SKUs a send has posted since the clear. Empty means the undo still holds.
 
     `>=`, because a posting and a clear in the same second cannot be ordered, and a restore
-    over a price that may already have gone out is the wrong way to be wrong.
+    over a price that may already have gone out is the wrong way to be wrong. `posted` is
+    `_last_postings` over at least this clear's cards, where the caller holds it already.
     """
-    conn = store_db.connect(files.inventory_dir())
-    try:
-        return sorted(
-            sku
-            for sku in stored["cleared"]
-            if any(int(row["at"]) >= stored["at"] for row in store_db.postings_for_sku(conn, sku))
-        )
-    finally:
-        conn.close()
+    if posted is None:
+        posted = _last_postings(stored["cleared"])
+    return sorted(sku for sku in stored["cleared"] if sku in posted and posted[sku] >= stored["at"])
 
 
 def _clearable_block(book: corpus.Corpus) -> dict:
@@ -10010,10 +10240,11 @@ def _prices_refresh_steps(
     trouble: List[str] = []
     for name, found in fetched.items():
         result = do_pipeline_step(name, "join", {"fetched": found})
-        if result["ok"]:
+        # A `sentence` beside `ok` is a join that recorded nothing, so it is not counted as joined.
+        if result["ok"] and not result.get("sentence"):
             joined += 1
         else:
-            trouble.append((result["console"].strip().splitlines() or [""])[-1])
+            trouble.append(result.get("sentence") or (result["console"].strip().splitlines() or [""])[-1])
     # RUNS WAITING AT PHASE JOIN are priced by the press that already joins them, which fetches or
     # reuses the game's export. A run whose last try left a problem is NOT tried again here (`do_run_match`
     # answers `problem_stands`, one fetch a day, D104): it stays waiting for its own "retry" press. That
@@ -10874,19 +11105,55 @@ def _scope_counts(directory: Path) -> Tuple[Dict[str, dict], Dict[str, dict]]:
     return by_game, catalogued
 
 
-def nothing_to_join(directory: Path) -> bool:
-    """True when every card this run holds was retired as an empty slot, or when it holds no card and only
-    answers written to none (`no_card`, `cli/cmd_identify.py`), so the run has no card to join and no game
-    to ask TCGplayer for. Both ways into a join ask this first: the `identify` press that just ended
-    (`cli/cmd_identify.py`), and `do_run_match`, which the screen calls for any run waiting at join. A run
-    whose cards cannot be read, or that holds one card still on hand, is not empty: the join runs as before."""
+def _set_key(game: str, hint: Optional[str]) -> str:
+    """A set hint as `tcg_export.match_sets` compares it, read without the set list: the game's alias applied,
+    then folded. '' for no hint."""
+    table = {setnames.fold(k): v for k, v in (game_registry.get(game).get("set_aliases") or {}).items()}
+    raw = setnames.fold(hint or "")
+    return setnames.fold(table.get(raw, raw))
+
+
+def _asks_for(directory: Path) -> Dict[int, Optional[Set[str]]]:
+    """What a match of this run asks TCGplayer for: per product line, its set keys, or None for the whole
+    category. `_scope_for_run`'s rule read off the claims alone, so nothing is requested. Empty where the match
+    would ask for nothing: it cannot count the run's cards, or one of its games must name a set first."""
     try:
-        saved = run_files.open_run(directory).read_identifications()
+        catalogued = _scope_counts(directory)[1]
+    except (PipelineRefusal, run_files.RunError):
+        return {}
+    asks: Dict[int, Optional[Set[str]]] = {}
+    for game, held in catalogued.items():
+        line = game_registry.get(game)["tcgplayer_category_id"]
+        by_policy = game_registry.export_scope(game) == "category"
+        if not by_policy and held["hints"] and held["hinted"] == held["cards"]:
+            sets = {_set_key(game, hint) for hint in held["hints"]}
+        elif not by_policy and game_registry.export_needs_hint(game):
+            return {}  # one refusal stops the whole match (`_match_exports`)
+        else:
+            sets = None
+        had = asks.get(line, set())
+        asks[line] = None if sets is None or had is None else had | sets
+    return asks
+
+
+def nothing_to_join(directory: Path) -> bool:
+    """True when every card this run holds was retired as an empty slot, or when it holds no card: only
+    answers written to none (`no_card`, `cli/cmd_identify.py`), or a collected send that no answer came back
+    for. The run then has no card to join and no game to ask TCGplayer for. Both ways into a join ask this
+    first: the `identify` press that just ended (`cli/cmd_identify.py`), and `do_run_match`, which the screen
+    calls for any run waiting at join. A run whose cards cannot be read, or that holds one card still on
+    hand, is not empty: the join runs as before."""
+    try:
+        run = run_files.open_run(directory)
+        saved = run.read_identifications()
     except run_files.RunError:
         return False
     cards = saved.get("cards") or {}
     if not cards:
-        return bool(saved.get("no_card"))
+        manifest = run.manifest
+        # Cards held unread for Review are no `cards` rows either, and they were not sent.
+        sent = manifest.get("collected") and manifest.get("batch_ids") and not manifest.get("held_for_review")
+        return bool(saved.get("no_card") or sent)
     held = Store().read().inventory.cards
     return all(
         key in held and held[key].state == master.RETIRED and held[key].retire_reason == master.EMPTY_SLOT
@@ -10901,9 +11168,15 @@ def settle_nothing_to_join(directory: Path) -> bool:
     if not nothing_to_join(directory):
         return False
     run = run_files.open_run(directory)
-    # NO CARD AT ALL is not an empty slot: every answer was for a card it could not be written to.
-    unwritten = not run.read_identifications().get("cards")
-    run.set(nothing_to_join=True, **({"nothing_written": True} if unwritten else {}))
+    # NO CARD AT ALL is not an empty slot: every answer was for a card it could not be written to, or none
+    # came back at all.
+    saved = run.read_identifications()
+    unwritten = not saved.get("cards")
+    run.set(
+        nothing_to_join=True,
+        **({"nothing_written": True} if unwritten else {}),
+        **({"nothing_answered": True} if unwritten and not saved.get("no_card") else {}),
+    )
     return True
 
 
@@ -12054,6 +12327,17 @@ def _match_locked(name: str, directory: Path, payload: dict, open_read: bool) ->
             "console": result["console"],
             "summary": _summary(directory),
         }
+    if result.get("sentence"):
+        # THE JOIN RECORDED NOTHING: cards were added to the run while it ran. It refused nothing, so the run's
+        # match record stays as it was and a later call joins again. The answer still says why it did not match.
+        return {
+            "ran": True,
+            "ok": False,
+            "reason": "not_recorded",
+            "problem": {"code": "match_not_recorded", "message": result["sentence"], "step": "join"},
+            "console": result["console"],
+            "summary": _summary(directory),
+        }
     _write_match(directory, {"at": at, "problem": None, "fetched": fetched})
     return {"ran": True, "ok": True, "console": result["console"], "summary": _summary(directory)}
 
@@ -12151,7 +12435,7 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
         argv += _exports_for_join(directory, payload)
         argv += _pricing_flags(payload)
         if payload.get("dry_run"):
-            argv.append("--dry-run")
+            argv += ["--dry-run", "--json"]
     elif step == "emit":
         argv += _exports_for_join(directory, payload)
         argv += _pricing_flags(payload)
@@ -12182,13 +12466,16 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
         argv.append(str(_store_upload(directory, staged, "staged-")))
 
     code, text = _run_sync(argv, STEP_TIMEOUT_S)
+    text, counts = _split_counts(text)
+    # A join can exit 0 and record nothing (`cli/cmd_join.py` `record_join`).
+    recorded = cmd_join.ADDED_MID_JOIN not in text
     # A JOIN THAT WORKED ENDS WHAT STOPPED THE AUTOMATIC MATCH, whoever pressed it. A run whose read is
     # still open stays on that step, so its record is all that says the cards were not matched.
-    if step == "join" and code == 0 and not payload.get("dry_run") and (_read_match(directory) or {}).get("problem"):
+    if step == "join" and code == 0 and recorded and not payload.get("dry_run") and (_read_match(directory) or {}).get("problem"):
         _write_match(directory, {"at": clock.now_iso(), "problem": None})
     # THE RUN PANEL CUTS A LONG LINE OFF, so a join the price file stopped says it short there.
     # The command keeps its whole message for a terminal. `sentence` is that line, which the panel draws in
-    # plain view.
+    # plain view. A join that has no price list, or that recorded nothing, says so there too.
     sentence = None
     if step == "join" and code != 0:
         if (lost := cmd_prices.lost_prices()) and lost in text:
@@ -12199,6 +12486,10 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
             except ValueError as said:
                 setting = hasattr(said, "setting")
                 text = sentence = cmd_prices.SETTING_JOIN_LINE if setting else cmd_prices.UNREADABLE_JOIN_LINE
+        elif run_resolve.NO_EXPORT_RECORDED in text:
+            sentence = run_resolve.NO_EXPORT_LINE
+    elif step == "join" and not payload.get("dry_run") and not recorded:
+        sentence = cmd_join.NOT_RECORDED_LINE
     return {
         "ok": code == 0,
         "exit_code": code,
@@ -12206,6 +12497,8 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
         "run": directory.name,
         "console": text,
         "sentence": sentence,
+        # What a preview of the join would do, as figures. Null for every other press.
+        "counts": counts,
         # A compare that ran and found mismatches exits non-zero too, and it did move what landed.
         "differences": step == "reconcile" and run_files.NOT_CLEAN in text,
         "dry_run": bool(payload.get("dry_run")) and step == "join",

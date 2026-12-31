@@ -56,6 +56,20 @@ Eight rules:
    all). `check_live_wire_flat` builds a live export, a reading, a first-live day and an archive bucket for every listing, on a
    fixture of its own, and holds the answered rows to the count.
 
+9. WORKLIST WORK. `GET /pipeline/pricing` does each piece of work once per read, on fixtures of its own. INCIDENT: it took
+   2.0 s of processor time at 3,000 rows and 3.3 s at 6,000, and it runs on every load of Pricing.
+   - `check_worklist_places_flat`: doubling the copies adds no statement and works out no box divider again.
+   - `check_worklist_ledger_index`: what one more run costs does not grow with the SKUs on the list.
+   - `check_worklist_walks_own_skus`: what one more run costs does not grow with the rows of its export.
+   - `check_worklist_runs_opened_once`: each run is opened once.
+   - `check_worklist_unused_run_work`: nothing is worked out per run that the answer then drops, and only the rows the
+     list draws are priced.
+   - `check_live_wire_asks_archive_for_figures`: the archive is asked, and a bucket built, only where a figure can come of it.
+   - `check_last_sales_builds_no_card`: the last sales parse no sold card.
+   - `check_worklist_unsent_per_run`: two runs that share a SKU still each count their own copies only.
+10. CLEARS READ ONCE. `GET /pricing` (`check_pricing_clears_one_query`) makes the same number of statements however many
+    cards the kept clears hold. It asked the store once per cleared card, twice over.
+
 Two checks hold the answer of those selections to the full scan (`sidecar.scan` over every photograph,
 then `narrow`):
 - `check_selection_scan_equivalence`: the answer equals the scan key for key, in the same order, for a
@@ -98,10 +112,13 @@ from __future__ import annotations
 import copy
 import csv
 import itertools
+import json
 import os
 import re
+import shutil
 import sqlite3
 import sys
+import time
 import tracemalloc
 from pathlib import Path
 
@@ -125,11 +142,12 @@ from harness.tests.t7.common import (
 )
 from cli import cmd_reprice, runs
 from identify import sidecar
-from pipeline import games, pricehistory, pricerefresh, selection as selection_mod, tcgcsv
+from pipeline import corpus, games, holdings, join, pricehistory, pricerefresh, selection as selection_mod, tcgcsv, worklist
 from server import capture_server, pipeline_routes, send_routes
 from store import db, files, master, orders as order_store, photos, rows
 from store.readings import Reading
 from store.session import Store
+from store.pricearchive import PriceArchive
 from store.skus import SkuRow
 
 TABLE_STAMP = "20260102-000000"  # the one markdown the table route reads; the other markdown routes keep their 404 stamp
@@ -355,7 +373,7 @@ BUDGET = {
     '/pricing': {"status": 200},
     # The bought count (D273) reads every order, one parse each, and their pulls by key: 2 statements.
     # The stood-down cards (D37) are 2 statements more.
-    '/pipeline/pricing': {"status": 200, 'sql': 45, 'json_loads': 163, 'store_read': 2, 'read_export': 3},
+    '/pipeline/pricing': {"status": 200, 'sql': 44, 'json_loads': 162, 'store_read': 2, 'read_export': 3},
     '/pipeline/value': {"status": 200, 'sql': 218, 'json_loads': 170, 'store_read': 3},
     # sql 13: the retired-cards read and the buried-lines read behind `collected` (the master-set spec, section 3).
     '/pipeline/sets': {"status": 200, 'sql': 13, 'store_read': 1},
@@ -387,7 +405,7 @@ BUDGET = {
     '/slabs': {"status": 200, 'sql': 12, 'json_loads': 15, 'store_read': 1},
     '_SLABS_ITEM_RE': {"status": 200, 'sql': 16, 'json_loads': 8, 'store_read': 1},
     # sql 13: the store open (11), then the two reads `_live_wire` makes through `cmd_reprice.last_sales`: the sold cards
-    # (`inventory.in_state`) and the `buried` lines (`inventory.buried_sales`). This fixture holds no live export, so the
+    # (`inventory.cards.select`) and the `buried` lines (`inventory.buried_sales`). This fixture holds no live export, so the
     # wire's per-listing work is not here: `check_live_wire_flat` holds that.
     '_MARKDOWN_TABLE_RE': {"status": 200, 'sql': 13, 'json_loads': 0, 'store_read': 1},
     '_MARKDOWN_HISTORY_RE': {"status": 404},
@@ -438,9 +456,9 @@ KNOWN_OVER = {
     ('/capture/sitting', 'sql'): (185, 341),
     ('/orders', 'sql'): (186, 336),
     ('/search', 'sql'): (175, 325),
-    # Four statements more at S and at 2S: the orders and their pulls for the bought count, and the stood-down
-    # cards (D37). The growth stays 3.
-    ('/pipeline/pricing', 'sql'): (45, 48),
+    # The statements include the orders and their pulls for the bought count, and the stood-down cards (D37).
+    # The growth stays 3.
+    ('/pipeline/pricing', 'sql'): (44, 47),
     ('/pipeline/pricing', 'read_export'): (3, 6),
     # One statement more at S and at 2S: the join binds the box 9 Articuno SKU at match (`cli/cmd_join.py` `_bind_matched`).
     # The growth stays 153.
@@ -877,8 +895,9 @@ def _row(counts: dict) -> str:
 
 
 # `detail=paid` over three keys, measured on the build: equal at S and 2S. One of them is the
-# set-aside look, one select per chunk of keys.
-DETAIL_PAID_SQL = 8
+# set-aside look, one select per chunk of keys. The rows' section and card numbers come from a walk of
+# their boxes only.
+DETAIL_PAID_SQL = 10
 
 
 def _detail_read(checks: Checks, size: int) -> tuple:
@@ -1913,11 +1932,14 @@ LIVE_WIRE_ROUTES = {
 }
 
 
-def _live_world(size: int) -> None:
+def _live_world(size: int, *, gaps: bool = False) -> None:
     """`size` live listings, SKU0.., each with everything `_live_wire` reads per listing: a row in the newest live export
     with a copy and an asking price, a reading, a first-live day, and an archive month bucket on that day. That is the hit
     path of `_market_on`. One transaction writes them all: `one_list_wire`'s `_set_listing`, `_market_reading` and `_bucket`
-    open one each, which is `size` times three opens here."""
+    open one each, which is `size` times three opens here.
+
+    `gaps` leaves `SKU0` with no first-live day and `SKU1` with no reading, and gives every listing a second month bucket
+    that starts after the first-live day."""
     from harness.tests.t7.common import FIXTURE_EXPORT
     from harness.tests.t7.one_list_wire import _day, _noon
     from store.pricearchive import RANGE_WIDTH_DAYS, Bucket
@@ -1937,12 +1959,19 @@ def _live_world(size: int) -> None:
     with Store().write() as snapshot:
         for n in range(size):
             sku = f"SKU{n}"
-            snapshot.inventory.listing(sku).first_seen_live = _noon(_day(5))
-            snapshot.readings.entries[sku] = Reading(market="1.25", at=1_700_000_000, source="t7", kind="run", low_with_shipping="1.40")
+            snapshot.inventory.listing(sku).first_seen_live = None if gaps and n == 0 else _noon(_day(5))
+            if not (gaps and n == 1):
+                snapshot.readings.entries[sku] = Reading(market="1.25", at=1_700_000_000, source="t7", kind="run", low_with_shipping="1.40")
         snapshot.archive.upsert({
             f"SKU{n}:month:{listed}": Bucket(f"SKU{n}", 4242, "month", RANGE_WIDTH_DAYS["month"], listed, "1.00", 5, 2, None, None, 0)
             for n in range(size)
         })
+        if gaps:
+            later = _day(2).isoformat()
+            snapshot.archive.upsert({
+                f"SKU{n}:month:{later}": Bucket(f"SKU{n}", 4242, "month", RANGE_WIDTH_DAYS["month"], later, "9.00", 5, 2, None, None, 0)
+                for n in range(size)
+            })
 
 
 def _live_wire_read(size: int) -> dict:
@@ -2000,6 +2029,361 @@ def check_live_wire_flat(checks: Checks) -> None:
     checks.ok(
         not problems,
         f"14. {len(LIVE_WIRE_ROUTES)} routes carry _live_wire in the same number of statements at S and 2S, while their live listings double",
+    )
+
+
+def check_live_wire_asks_archive_for_figures(checks: Checks) -> None:
+    """Rule 9. A market on the first-live day needs that day and a reading, so the archive is asked for those listings
+    only, and no bucket is built for a window that starts after the day."""
+    checks.note("")
+    checks.note("LIVE WIRE ARCHIVE — asked only where a market on the first-live day can come of it")
+    with run_folder() as folder, isolated_home(folder):
+        _live_world(4, gaps=True)
+        corpus.Corpus().write()
+        real_summaries, real_bucket_on = PriceArchive.summaries, pipeline_routes.realized.bucket_on
+        real_live_rows = worklist.live_rows
+        asked, built, figured = [], [], {}
+
+        def live_rows(listings, *args):
+            figured.update({one["sku"]: str(one["market_listed"]) for one in listings})
+            return real_live_rows(listings, *args)
+
+        def summaries(this, skus, ranges):
+            asked.extend(skus)
+            return real_summaries(this, skus, ranges)
+
+        def bucket_on(day, buckets):
+            held = list(buckets)
+            built.extend((b.start, day) for b in held)
+            return real_bucket_on(day, held)
+
+        PriceArchive.summaries, pipeline_routes.realized.bucket_on = summaries, bucket_on
+        worklist.live_rows = live_rows
+        try:
+            pipeline_routes._live_wire(Store().read(), corpus.Corpus.read())
+        finally:
+            PriceArchive.summaries, pipeline_routes.realized.bucket_on = real_summaries, real_bucket_on
+            worklist.live_rows = real_live_rows
+        checks.equal(
+            figured,
+            {"SKU0": "None", "SKU1": "None", "SKU2": "1.00", "SKU3": "1.00"},
+            "every listing is weighed with the market of its first-live day where it has a day and a reading",
+        )
+        checks.equal(
+            sorted(asked), ["SKU2", "SKU3"],
+            "the archive is asked for no listing that lacks a first-live day or a reading",
+        )
+        checks.ok(built != [], "the market on the day is read through `realized.bucket_on`")
+        checks.equal(
+            [(start, day) for start, day in built if start > day], [],
+            "no bucket is built for a window that starts after the first-live day",
+        )
+
+
+def check_last_sales_builds_no_card(checks: Checks) -> None:
+    """Rule 9. The last sale of each SKU is read off two columns, so no sold card is parsed."""
+    checks.note("")
+    checks.note("LAST SALES — no sold card is built, at 5 and 50 sold cards")
+    loads = {}
+    for size in (5, 50):
+        with run_folder() as folder, isolated_home(folder):
+            stamp = "2026-01-02T12:00:00+00:00"
+            with Store().write() as snapshot:
+                for n in range(size):
+                    card, _ = snapshot.inventory.allocate_capture(1, cid=fake_cid(f"sold-{n}"))
+                    card.sku, card.state, card.state_at = f"SKU{n}", master.SOLD, stamp
+            inventory = Store().read().inventory
+            with _Meter() as meter:
+                sold = cmd_reprice.last_sales(inventory)
+            loads[size] = meter.counts["json_loads"]
+            checks.equal(sold, {f"SKU{n}": stamp for n in range(size)}, f"each of {size} sold SKUs says when it sold")
+    checks.equal(loads[50], loads[5], "the read parses no more records for 50 sold cards than for 5")
+
+
+# --------------------------------------------------------------------------- the worklist's own work
+
+WORK_SKUS = (60, 240)  # the SKUs on the list, and four times as many
+WORK_RUNS = 8  # runs added beside the one that holds the cards
+WORK_EXPORT_ROWS = 2000  # rows no run holds, added to the export
+
+
+def _work(fn) -> int:
+    """The lines run and the frames entered in `server/pipeline_routes.py` while `fn` runs: a count of work, not of time.
+    A loop counts each turn and a generator each value it gives."""
+    target, count = pipeline_routes.__file__, [0]
+
+    def trace(frame, event, _arg):
+        if frame.f_code.co_filename != target:
+            return None
+        if event in ("call", "line"):
+            count[0] += 1
+        return trace
+
+    before = sys.gettrace()
+    sys.settrace(trace)
+    try:
+        fn()
+    finally:
+        sys.settrace(before)
+    return count[0]
+
+
+def _list_world(checks: Checks, skus: int, *, extra_runs: int = 0, export_extra: int = 0, same_list: bool = False) -> str:
+    """One joined run whose table lists `skus` SKUs, one card each, and `extra_runs` copies of it whose tables list
+    nothing, or the same SKUs with `same_list`. `export_extra` adds rows to the export that no card carries. Returns the first run's name."""
+    run = seam_run(checks, [(9, 1, "Articuno", "161", None)])[0]
+    table = run.path(runs.PRICING)
+    pricing = json.loads(table.read_text())
+    template = pricing["skus"][0]
+    listed = []
+    with Store().write() as snapshot:
+        for n in range(skus):
+            card, _ = snapshot.inventory.allocate_capture(2, cid=fake_cid(f"worklist-{n}"))
+            card.sku, card.run, card.state = f"SKU{n}", run.directory.name, master.IDENTIFIED
+            listed.append(dict(
+                template, sku=f"SKU{n}", positions=[{"box": card.box, "index": card.index}], add_to_quantity=1, copies=1,
+                row=dict(template["row"], **{tcgcsv.SKU_COLUMN: f"SKU{n}"}),
+            ))
+    table.write_text(json.dumps(dict(pricing, skus=listed)))
+    if export_extra:
+        for path in run.export_files.values():
+            export = tcgcsv.read_export(path)
+            one = dict(export.rows[0])
+            tcgcsv.write_csv(path, export.header, [dict(row) for row in export.rows] + [
+                dict(one, **{tcgcsv.SKU_COLUMN: f"ELSE{n}"}) for n in range(export_extra)
+            ])
+    for n in range(extra_runs):
+        other = run.directory.with_name(f"{run.directory.name}-x{n}")
+        shutil.copytree(run.directory, other)
+        (other / runs.PRICING).write_text(json.dumps(dict(pricing, skus=listed if same_list else [])))
+    return run.directory.name
+
+
+def _extra_run_work(checks: Checks, label: str, skus: int, export_extra: int = 0) -> int:
+    """The work `WORK_RUNS` more runs add to one worklist read, over a list of `skus` SKUs."""
+    out = []
+    for extra in (0, WORK_RUNS):
+        with run_folder() as folder, isolated_home(folder):
+            _list_world(checks, skus, extra_runs=extra, export_extra=export_extra)
+            answer = pipeline_routes.do_pipeline_worklist([])  # warm: the parsed files are held from here
+            checks.ok(
+                len(answer["roster"]) == 1 + extra and len(answer["skus"]) >= skus,
+                f"{label}: the list holds {skus} SKUs over {1 + extra} runs",
+                f"{len(answer['skus'])} rows over {len(answer['roster'])} runs, skipped {answer['skipped']}",
+            )
+            out.append(_work(lambda: pipeline_routes.do_pipeline_worklist([])))
+    return out[1] - out[0]
+
+
+def check_worklist_places_flat(checks: Checks) -> None:
+    """Rule 9. A box's layout is worked out once per read and its cards are read together, not once per copy."""
+    checks.note("")
+    checks.note("WORKLIST PLACES — one layout and one card read per box, however many copies it holds")
+    # A table written before the join named each place's card names none, and is read as long as its run is.
+    for form in ("a table that names its cards", "a table that names none"):
+        seen = {}
+        for copies in (12, 24):
+            with run_folder() as folder, isolated_home(folder):
+                run = seam_run(checks, [(1, n, "Articuno", "161", None) for n in range(1, copies + 1)], sections={1: [1, 6]})[0]
+                if form == "a table that names none":
+                    table = run.path(runs.PRICING)
+                    pricing = json.loads(table.read_text())
+                    for row in pricing["skus"]:
+                        for at in row["positions"]:
+                            at.pop("cid", None)
+                    table.write_text(json.dumps(pricing))
+                with Store().write() as snapshot:
+                    snapshot.inventory.cards[master.position_key(1, 2)].state = master.SOLD
+                pipeline_routes.do_pipeline_worklist([])
+                real, dividers = join.Position._divider, [0]
+
+                def counted(this, start, _real=real, _count=dividers):
+                    _count[0] += 1
+                    return _real(this, start)
+
+                join.Position._divider = counted
+                try:
+                    with _Meter() as meter:
+                        answer = pipeline_routes.do_pipeline_worklist([])
+                finally:
+                    join.Position._divider = real
+                row = next(r for r in answer["skus"] if r["sku"] == ARTICUNO_SKU)
+                labels = {at["index"]: at["label"] for at in row["positions"]}
+                seen[copies] = {"sql": meter.counts["sql"], "dividers": dividers[0]}
+                checks.equal(
+                    (len(labels), labels.get(3), labels.get(7)),
+                    (copies, "Box 1, Section 1, Card 2", "Box 1, Section 2, Card 2"),
+                    f"{form}: each of {copies} places says where its card stands, past a sold card in the box",
+                )
+        small, big = seen[12], seen[24]
+        checks.equal(
+            big["sql"], small["sql"],
+            f"{form}: the read makes the same number of statements for 24 copies as for 12",
+        )
+        checks.equal(
+            big["dividers"], small["dividers"],
+            f"{form}: the box's dividers are worked out the same number of times for 24 copies as for 12",
+        )
+
+
+def check_worklist_ledger_index(checks: Checks) -> None:
+    """Rule 9. A run's copies of a SKU are looked up, not searched for run by run for every SKU on the list."""
+    checks.note("")
+    checks.note("WORKLIST LEDGER — what one more run costs does not grow with the SKUs")
+    few, many = (_extra_run_work(checks, "ledger", skus) for skus in WORK_SKUS)
+    checks.ok(
+        many <= few * 1.5,
+        "the work of one more run does not grow with the SKUs on the list",
+        f"{WORK_RUNS} more runs add {few} steps over {WORK_SKUS[0]} SKUs and {many} over {WORK_SKUS[1]}",
+    )
+
+
+def check_worklist_walks_own_skus(checks: Checks) -> None:
+    """Rule 9. A run's live readings are taken for its own cards. Its export is not walked row by row."""
+    checks.note("")
+    checks.note("WORKLIST EXPORTS — what one more run costs does not grow with its export")
+    small, big = (_extra_run_work(checks, "export", 20, extra) for extra in (0, WORK_EXPORT_ROWS))
+    checks.ok(
+        big <= small * 1.5,
+        "the work of one more run does not grow with the rows of the export it was joined against",
+        f"{WORK_RUNS} more runs add {small} steps over the plain export and {big} with {WORK_EXPORT_ROWS} more rows in it",
+    )
+
+
+def check_worklist_runs_opened_once(checks: Checks) -> None:
+    """Rule 9. Opening a run copies its manifest, so one read opens each run once."""
+    checks.note("")
+    checks.note("WORKLIST RUNS — each run opened once per read")
+    with run_folder() as folder, isolated_home(folder):
+        _list_world(checks, 3, extra_runs=2)
+        pipeline_routes.do_pipeline_worklist([])
+        real, opened = runs.Run.__post_init__, {}
+
+        def counted(this):
+            opened[this.directory.name] = opened.get(this.directory.name, 0) + 1
+            real(this)
+
+        runs.Run.__post_init__ = counted
+        try:
+            answer = pipeline_routes.do_pipeline_worklist([])
+        finally:
+            runs.Run.__post_init__ = real
+        names = {row["run"] for row in answer["roster"]}
+        checks.equal(len(names), 3, "the read covers three runs")
+        checks.equal(
+            {name: n for name, n in opened.items() if n != 1}, {},
+            "no run is opened more than once in a read",
+        )
+
+
+def check_worklist_unused_run_work(checks: Checks) -> None:
+    """Rule 9. The worklist answers no run's `decisions` and no held-market figure, so it works out neither. The
+    single-run route still answers both."""
+    checks.note("")
+    checks.note("WORKLIST LEFTOVERS — nothing worked out per run and then dropped")
+    with run_folder() as folder, isolated_home(folder):
+        name = _list_world(checks, 3, extra_runs=2, same_list=True)
+        pipeline_routes.do_pipeline_worklist([])
+        real_scoped, real_cutoff = corpus.Corpus.scoped_to, holdings.held_market_cutoff
+        real_prices = pipeline_routes._rule_prices
+        scoped, cutoffs, priced = [], [], []
+
+        def rule_prices(rows, book, run_name):
+            rows = list(rows)
+            priced.extend(rows)
+            return real_prices(rows, book, run_name)
+
+        def scoped_to(this, *args, **kwargs):
+            scoped.append(1)
+            return real_scoped(this, *args, **kwargs)
+
+        def held_market_cutoff(*args, **kwargs):
+            cutoffs.append(1)
+            return real_cutoff(*args, **kwargs)
+
+        corpus.Corpus.scoped_to, holdings.held_market_cutoff = scoped_to, held_market_cutoff
+        pipeline_routes._rule_prices = rule_prices
+        try:
+            answer = pipeline_routes.do_pipeline_worklist([])
+        finally:
+            corpus.Corpus.scoped_to, holdings.held_market_cutoff = real_scoped, real_cutoff
+            pipeline_routes._rule_prices = real_prices
+        checks.ok(
+            len(answer["roster"]) == 3 and all("presets" in row and "rule_price" in row for row in answer["skus"]),
+            "the list still prices every row, over three runs",
+        )
+        checks.equal(
+            len(priced), len(answer["skus"]),
+            "three runs list the same SKUs and only the rows the list draws are priced",
+        )
+        checks.ok(
+            len(scoped) <= 3,
+            "each run's answers are narrowed once at most: the list sends none of them",
+            f"{len(scoped)} times for 3 runs",
+        )
+        checks.equal(len(cutoffs), 0, "the list works out no held-market cutoff: it sends none")
+        one = pipeline_routes.do_pipeline_pricing(name)
+        checks.ok(
+            one["decisions"] is not None and "held_market_cutoff" in one and "held_market_readings" in one,
+            "the single-run route still answers its decisions and its held-market figures",
+        )
+
+
+def check_worklist_unsent_per_run(checks: Checks) -> None:
+    """Rule 9. A count over some runs holds those runs' copies only, also where another run holds the same SKU."""
+    checks.note("")
+    checks.note("WORKLIST COUNTS — two runs that share a SKU")
+    with run_folder() as folder, isolated_home(folder):
+        first = seam_run(checks, [(3, n, "Articuno", "161", None) for n in range(1, 4)])[0].directory.name
+        second = seam_run(checks, [(4, n, "Articuno", "161", None) for n in range(1, 3)])[0].directory.name
+
+        def can_go(wanted: list) -> int:
+            answer = pipeline_routes.do_pipeline_worklist(wanted)
+            return next(r for r in answer["skus"] if r["sku"] == ARTICUNO_SKU)["add_to_quantity"]
+
+        roster = pipeline_routes.do_pipeline_worklist([])["roster"]
+        checks.equal(
+            {row["run"]: row["unsent"] for row in roster}, {first: 3, second: 2},
+            "each run says how many copies of its own are unsent",
+        )
+        checks.equal(
+            (can_go([first]), can_go([second]), can_go([])), (3, 2, 5),
+            "one run alone offers its own copies, and both together offer all five",
+        )
+
+
+def check_pricing_clears_one_query(checks: Checks) -> None:
+    """Rule 10. `GET /pricing` asks the store about the cleared cards together. A price posted after a clear for any
+    one of its cards, the last one too, still takes that clear off the list."""
+    checks.note("")
+    checks.note("KEPT CLEARS — statements per read, at 5 and 40 cleared cards")
+    statements = {}
+    for size in (5, 40):
+        with run_folder() as folder, isolated_home(folder):
+            corpus.Corpus().write()
+            now = int(time.time())
+            older = corpus.write_last_clear({f"OLD{n}": {"value": "1.00"} for n in range(size)}, now - 100)
+            newer = corpus.write_last_clear({f"NEW{n}": {"value": "2.00"} for n in range(size)}, now - 50)
+            pipeline_routes.do_pricing_corpus()
+            with _Meter() as meter:
+                read = pipeline_routes.do_pricing_corpus()
+            statements[size] = meter.counts["sql"]
+            checks.equal(
+                ([c["id"] for c in read["clears"]], [c["count"] for c in read["clears"]], read["last_clear"]["id"]),
+                ([newer, older], [size, size], newer),
+                f"both clears of {size} cards are offered, the newest first",
+            )
+            with Store().write() as snapshot:
+                snapshot.postings.record(sku=f"NEW{size - 1}", price="2.00", source="emit")
+            read = pipeline_routes.do_pricing_corpus()
+            checks.equal(
+                ([c["id"] for c in read["clears"]], (read["last_clear"] or {}).get("id")),
+                ([older], older),
+                f"a price posted for the last of {size} cards takes that clear off the list",
+            )
+    checks.equal(
+        statements[40], statements[5],
+        "the read makes the same number of statements for 40 cleared cards as for 5",
     )
 
 
@@ -2728,6 +3112,15 @@ CHECKS = (
     check_queue_read_flat,
     check_box_digest_reads,
     check_live_wire_flat,
+    check_live_wire_asks_archive_for_figures,
+    check_last_sales_builds_no_card,
+    check_worklist_places_flat,
+    check_worklist_ledger_index,
+    check_worklist_walks_own_skus,
+    check_worklist_runs_opened_once,
+    check_worklist_unused_run_work,
+    check_worklist_unsent_per_run,
+    check_pricing_clears_one_query,
     check_memo_run_files_rereads,
     check_memo_sends_and_trends_rereads,
     check_memo_markdown_facts_rereads,

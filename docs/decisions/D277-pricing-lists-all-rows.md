@@ -1,6 +1,6 @@
 # D277 — Pricing lists all rows, needs first
 
-**The owner's rulings, 2026-09-23, in the Pricing re-interview.** The first round of the UX
+**Pricing lists all rows, with the rows that need action first.** The first round of the UX
 review held Pricing back for its own interview. A deliberation walked the screen, drew a
 proposal and put ten questions (Q1 to Q10). The owner answered all ten. The owner also ruled
 the double-send guard and the refusal when the live check cannot run. The send entry records

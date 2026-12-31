@@ -897,7 +897,8 @@ def check_backup_default_destination_is_the_icloud_folder(checks: Checks) -> Non
 
 @robust
 def check_backup_writes_one_last_run_line(checks: Checks) -> None:
-    """The job leaves one line, replaced each run, and nothing else on the machine: no log that grows."""
+    """The job leaves one line, replaced each run, and nothing else on the machine: no log that grows. A line
+    it cannot write is said on standard error, and the run's exit code stands."""
     case = Case("last-run")
     seed_store(case)
     seed_files(case, {k: v for k, v in FILES.items() if k.startswith("photos/")})
@@ -916,6 +917,16 @@ def check_backup_writes_one_last_run_line(checks: Checks) -> None:
     others = sorted(p.name for p in machine.iterdir() if not p.name.endswith(".lock")) if machine.is_dir() else None
     wanted = sorted({"backup-last-run", sidecar_name()} - {None})
     checks.equal(others, wanted, "a run writes the last-run file and the counts sidecar (if the job names one) in the machine folder, and no log, beside an optional lock")
+
+    case.last_run_file.unlink(missing_ok=True)
+    case.last_run_file.mkdir(parents=True)  # a folder where the line's file stands: the line cannot be written
+    gone = case.root / "no-such-parent" / "Banchi backup"
+    for night, dest, code in (("a good night", DEFAULT, 0), ("a failed night", gone, 1)):
+        ran = run_job(case, dest=dest)
+        told = [ln for ln in ran.err.splitlines() if "was not written" in ln]
+        checks.equal(ran.code, code, f"{night} whose last-run line cannot be written keeps its exit code")
+        checks.ok(len(told) == 1 and "backup-last-run was not written: [Errno 21]" in told[0],
+                  f"and {night} says so once on standard error", said(ran))
 
 
 def status_line_under_test(name: str):
