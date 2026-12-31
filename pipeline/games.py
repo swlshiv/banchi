@@ -532,7 +532,7 @@ GAMES = (
         # or bundle set stands among the base rows until it is added. This line settles nothing.
         "promo_sets": (
             "Gift of the Rift Bundle",
-            "Riftbound Bundles",
+            
             "Riftbound Judge Promotional Cards",
             "Riftbound Organized Play Promotional Cards",
             "Riftbound Promotional Cards",
