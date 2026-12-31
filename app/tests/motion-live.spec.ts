@@ -442,7 +442,7 @@ test('arming motion is visible, and the machine fires on a settled card', async 
   // `press C` beside its label and the track cell says only `key`, so the selector
   // follows the control. The key trigger is back, the HUD is gone, the cell released.
   await page.getByRole('button', { name: /Trigger/ }).click()
-  await page.getByRole('button', { name: 'key', exact: true }).click()
+  await page.getByRole('button', { name: /^(key|manual)$/i }).click()
   await expect(page.locator('.capture-trigger')).toHaveAttribute('data-trigger', 'manual:c')
   await expect(hud(page)).toHaveCount(0)
 })

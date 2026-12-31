@@ -108,8 +108,8 @@ card's photo is taken.
   COMPLETE with no sign of a card. A debt that ends with a sign of a card and no photo cancels a waiting Start, with
   the no-photo line. A card that never landed is owed nothing. A card whose only fire came before its COMPLETE ends in the no-photo stop below, never in silence. Where the word is END, a fire before it holds nothing: the push is empty.
 - A save that rejects is retried once with the same bytes. A second failure stops the dealer, sends STOP
-  and says "Stopped: a photo was not saved." The screen names the card that failed ("Box 5, Card 1 was not
-  saved") and offers Retry saving. Saves queued behind a failure never send. Retry saving re-sends the held
+  and says "Stopped: a photo was not saved." The screen names the card that failed ("Box 5, Section 1, Card 1 was not
+  saved", with the card's number in its section, D260) and offers Retry saving. Saves queued behind a failure never send. Retry saving re-sends the held
   frames in capture order. No card is lost silently. A photo that Retry saving cannot send is offered no
   Retry saving (`docs/specs/capture-app.md`).
 - A photo the store already holds (`photo_already_stored`) is not sent again. Where the first save finds it, the

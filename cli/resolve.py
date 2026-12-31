@@ -27,10 +27,11 @@ import functools
 import hashlib
 from collections import Counter, OrderedDict
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path, PurePosixPath
 from typing import (
-    Any, Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union, Set,
+    Any, Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple, Union,
 )
 
 from cli import runs
@@ -38,7 +39,8 @@ from identify.matchconst import UNREAD_EMPTY_SLOT
 from pipeline import games, join, orders, pricing, routing, sendguard, setnames, tcgcsv, variant
 from pipeline import skus as skus_walk
 from pipeline.identity_binding import claim_corrected, claims_disagree, set_hint_replaced
-from store import files, master, photos, queues
+from store import clock, files, master, photos, queues
+from store import orders as order_store
 from store.cache import ENGINE_MATCHER
 from store.session import Store
 
@@ -835,6 +837,7 @@ class _SkuCardRow(NamedTuple):
     captured_at: Optional[str]
     state_at: Optional[str]
     run: Optional[str]
+    capture_id: Optional[str] = None  # what a pull records, for `_claim_out`
     # The card's read and the act that bound its SKU, for the disputed-read hold on the worklist.
     # None from `_rows_for`, whose callers count copies only.
     read_name: Optional[str] = None
@@ -863,20 +866,20 @@ def _cards_by_sku(inventory: master.Inventory) -> Dict[str, List[_SkuCardRow]]:
     the returned dict's keys exactly the set of real, non-empty SKUs the store holds.
     """
     grouped: Dict[str, List[_SkuCardRow]] = {}
-    for key, (sku, state, box, index, captured_at, state_at, run, read_name, bound_by) in inventory.cards.select(
-        ("sku", "state", "box", "idx", "captured_at", "state_at", "run", "read_name", "bound_by")
+    for key, (sku, state, box, index, captured_at, state_at, run, capture_id, read_name, bound_by) in inventory.cards.select(
+        ("sku", "state", "box", "idx", "captured_at", "state_at", "run", "capture_id", "read_name", "bound_by")
     ):
         if not sku:
             continue
         grouped.setdefault(str(sku), []).append(
-            _SkuCardRow(key, state, box, index, captured_at, state_at, run, read_name, bound_by)
+            _SkuCardRow(key, state, box, index, captured_at, state_at, run, capture_id, read_name, bound_by)
         )
     return grouped
 
 
 def _rows_for(inventory: master.Inventory, skus: Iterable[str]) -> Dict[str, List[_SkuCardRow]]:
     """`_cards_by_sku` for the named SKUs only: one indexed read per SKU, never a walk."""
-    columns = ("state", "box", "idx", "captured_at", "state_at", "run")
+    columns = ("state", "box", "idx", "captured_at", "state_at", "run", "capture_id")
     return {
         sku: [_SkuCardRow(key, *values) for key, values in inventory.cards.select(columns, sku=sku)]
         for sku in skus
@@ -889,6 +892,7 @@ def _copies_out(
     *,
     by_sku: Optional[Mapping[str, Sequence[_SkuCardRow]]] = None,
     skus: Optional[Iterable[str]] = None,
+    bought: Optional[Mapping[str, order_store.Bought]] = None,
 ) -> Tuple[Dict[str, int], Dict[str, int]]:
     """Per SKU: how many copies TCGplayer is holding right now, live AND pending (D59) —
     and, beside it, the `live` figure that answer was computed from.
@@ -911,6 +915,12 @@ def _copies_out(
     Returns `(copies_out, live_now)`: the first is what the cap subtracts, the second the
     live figure it was built on, per SKU.
 
+    `bought` IS `bought_copies`' ANSWER. A caller that will offer copies for sale passes it, so a
+    copy bought out of the claim does not stand in the claim as well as in `bought`.
+
+    A claim that recorded its first reading is not aged by this formula: `_claim_out` counts it
+    forward from that reading (D147). The rest of this docstring is about a claim that recorded none.
+
     THE CEILING IS PHYSICAL, AND IT IS WHAT CORRECTS A STUCK `pushed`. `Listing.held` is a
     claim this Mac made when it wrote a CSV; `cli/cmd_reconcile.py` is the only thing that
     clears it, and an operator who never exports from Staged never does. Once the import
@@ -929,9 +939,11 @@ def _copies_out(
     for sku in set(live_by_sku) | set(inventory.listings) if skus is None else skus:
         entry = inventory.listings.get(sku)
         reading = live_by_sku.get(sku)
-        # A sale only ages a claim, so a SKU that claims nothing reads no history.
-        buried = inventory.buried_sales().get(sku, ()) if entry is not None and entry.held else ()
-        figure, live = _out_for(entry, reading, by_sku.get(sku, ()), buried)
+        # A sale ages a claim, and a counted sale can be a pull the reading already holds
+        # (`_pulls_the_reading_holds`). A SKU with neither reads no history.
+        needs = entry is not None and (entry.held or (entry.sold_here and sku in (bought or {})))
+        buried = inventory.buried_sales().get(sku, ()) if needs else ()
+        figure, live = _out_for(entry, reading, by_sku.get(sku, ()), buried, (bought or {}).get(sku))
         if reading is not None or entry is not None:
             live_now[sku] = live
         if figure is not None:
@@ -939,11 +951,292 @@ def _copies_out(
     return out, live_now
 
 
+def _read_at(entry: Optional[master.Listing], reading: Optional[LiveReading]) -> Optional[str]:
+    """When the live figure `_out_for` counts for one SKU was read."""
+    offered, as_of = (reading.quantity, reading.as_of) if reading else (None, None)
+    return entry.reading_taken_at(offered, as_of) if entry is not None else as_of
+
+
+def read_times(
+    inventory: master.Inventory, live_by_sku: Mapping[str, LiveReading]
+) -> Callable[[str], Optional[str]]:
+    """SKU -> when the live figure `_copies_out` counts for it was read, for `bought_copies`.
+
+    A claim's first send read TCGplayer itself, and the store may hold no reading that new. An order
+    placed before that send is inside what it read, so the later of the two times is the answer."""
+
+    def when(sku: str) -> Optional[str]:
+        entry = inventory.listings.get(sku)
+        read_at = _read_at(entry, live_by_sku.get(sku))
+        if entry is None or entry.first_reading is None or entry.held <= 0:
+            return read_at
+        first = entry.first_reading[1] or entry.pushed_at
+        return first if read_at is not None and master.newer_stamp(first, read_at) is True else read_at
+
+    return when
+
+
+def bought_copies(
+    inventory: master.Inventory,
+    ledger: order_store.Ledger,
+    read_at: Callable[[str], Optional[str]],
+    skus: Optional[Iterable[str]] = None,
+    by_sku: Optional[Mapping[str, Sequence[_SkuCardRow]]] = None,
+) -> Dict[str, order_store.Bought]:
+    """SKU -> what orders have bought of it as of `read_at(sku)` (`Ledger.bought`), for each SKU an
+    order names. `skus` scopes the answer, and `by_sku` is the card rows a caller already read.
+    Every reader of the unsent count takes this beside `_copies_out` (D147, D273)."""
+    index = ledger.lines_by_sku()
+    pulled = functools.lru_cache(maxsize=None)(ledger.pulled_copies)  # one walk, however many SKUs ask
+    out: Dict[str, order_store.Bought] = {}
+    for sku in index if skus is None else {str(sku) for sku in skus} & set(index):
+        answer = ledger.bought(
+            sku,
+            read_at(sku),
+            functools.partial(_sold_marks, inventory, sku),
+            index[sku],
+            pulled,
+            functools.partial(_captured, inventory, sku, by_sku),
+        )
+        if answer.orders or answer.marks or answer.lines:
+            out[sku] = answer
+    return out
+
+
+def _captured(
+    inventory: master.Inventory, sku: str, by_sku: Optional[Mapping[str, Sequence[_SkuCardRow]]]
+) -> List[Optional[str]]:
+    """When each copy of `sku` that is on hand was captured."""
+    rows = _rows_for(inventory, [sku])[sku] if by_sku is None else by_sku.get(sku, ())
+    return [row.captured_at for row in rows if master.is_on_hand(row)]
+
+
+def _sold_marks(inventory: master.Inventory, sku: str) -> List[Tuple[Optional[str], datetime]]:
+    """(capture id, when) for each copy of `sku` marked sold, pulled or by hand, a deleted box's
+    too (`Inventory.buried_sales`). The sold cards are read as columns, never loaded."""
+    sales = [
+        (capture_id, state_at)
+        for _key, (state, capture_id, state_at) in inventory.cards.select(
+            ("state", "capture_id", "state_at"), sku=sku
+        )
+        if state == master.SOLD
+    ]
+    sales += inventory.buried_sales().get(sku, ())
+    return [(capture_id, at) for capture_id, at in ((c, clock.parse(a)) for c, a in sales) if at is not None]
+
+
+#: The order in which `_claim_out` takes events of one moment. An order placed at a send's own
+#: moment buys from what that send added, and one placed at a reading's moment is inside it.
+_SENT, _ORDERED, _SOLD, _READ = range(4)
+
+
+def _claim_out(
+    entry: master.Listing,
+    rows: Sequence[_SkuCardRow],
+    buried: Sequence[Tuple[Optional[str], Optional[str]]],
+    bought: order_store.Bought,
+    read_at: Optional[str],
+    newest: int,
+) -> Optional[int]:
+    """What TCGplayer holds of a claim that recorded its first reading (D147), before the newest
+    reading's floor. None where that claim has no readable time.
+
+    It starts at the copies live at the first reading, adds each send, takes off each order placed
+    since and each card sold that no order stands for, and is never under 0 at any step. So a sale
+    of a copy that was never listed takes nothing from a later send. An order takes off only the
+    copies that something else accounts for (`OrderedLine.leaves`): a copy that went out with no
+    card recorded stays in the claim.
+
+    A CARD SOLD BY HAND BESIDE AN ORDER THAT HAS NO CARD YET IS THAT ORDER'S CARD where
+    `store/orders.py` `stands_for` allows. An order placed before the first reading is inside it, so its
+    card takes nothing off, also a card marked before that reading, which is spent on it. An order with
+    no readable time takes nothing off, a pull of its card included.
+
+    A card sold by hand is not a copy that a later order still owes (`Bought.unseen`), and it can be
+    the card of an order with no readable time that was filled by hand (`Bought.undated_fills`).
+
+    `newest` is the newest reading's figure and `read_at` when it was taken. WITH NOTHING LIVE, a
+    sale counts only if it came before that reading (D150): a later one cannot have been a listed
+    copy. It can still be the card of an order's line, which then takes that copy off."""
+    nothing_live = newest <= 0
+    if entry.first_reading is None:
+        return None
+    live_then, read_then = entry.first_reading
+    sent = clock.parse(entry.pushed_at)
+    start = clock.parse(read_then) or sent
+    if sent is None or start is None:
+        return None
+    first = entry.held - sum(added for _at, added, *_rest in entry.later_sends)
+    # COPIES THAT LEFT THE CLAIM PAST WHAT THE FIRST SEND AND ITS READING HOLD come off the later
+    # sends, oldest first.
+    short = max(0, -(max(0, int(live_then)) + first))
+    # (WHEN, RANK, FIGURES)
+    events: List[Tuple[datetime, int, Tuple[Any, ...]]] = [(sent, _SENT, (0, first))]
+    for at, added, _send, floor, floor_read in entry.later_sends:
+        gone = min(short, added)
+        short, added = short - gone, added - gone
+        moment = clock.parse(at) or sent
+        if floor_read is None:
+            events.append((moment, _SENT, (floor, added)))
+        else:
+            taken = clock.parse(floor_read) or moment
+            if taken > start:  # an older reading is superseded by the first one
+                events.append((taken, _READ, (floor,)))
+            events.append((moment, _SENT, (0, added)))
+
+    # CARD BY CARD, WHICH ORDER HOLDS EACH PULLED ONE: one before the first reading (`before`), one
+    # whose sale takes nothing more off (`since`), or one with no order event (`apart`).
+    before: Set[str] = set()
+    since: Set[str] = set()
+    apart: Set[str] = set()
+    # THE ORDERED COPIES WITH NO CARD RECORDED, each as (its line, the close that bounds its mark,
+    # when each card its line takes was marked).
+    waiting: List[Tuple[order_store.OrderedLine, Optional[str], List[datetime]]] = []
+    for line in bought.lines:
+        placed = clock.earliest_moment(line.placed_at)
+        took: List[datetime] = []
+        cardless = [(line, closed, took) for closed in line.cardless]
+        if placed is None:
+            # AN ORDER WITH NO READABLE TIME HOLDS WHAT IT ASKS FOR AND NEVER LOWERS THE CLAIM: nothing
+            # shows that it bought from it, so a pull of its card takes nothing off. The offer may be
+            # one copy too low for such an order, never one too high.
+            since.update(line.pulled)
+        elif placed < start:
+            before.update(line.pulled)
+            waiting += cardless
+        elif line.read or line.closed_at:
+            # A closed line holds nothing as bought, so what it takes comes off here, whenever it was read.
+            since.update(line.pulled)
+            events.append((placed, _ORDERED, (line, took, cardless)))
+        else:
+            apart.update(line.pulled)
+
+    # A DELETED BOX'S SALE KEEPS ITS CAPTURE ID (`Inventory.buried_sales`), so a pulled card is known
+    # by its id whether or not its record stands.
+    sold = [(row.capture_id, row.state_at) for row in rows if row.state == master.SOLD]
+    for capture_id, at in sold + list(buried):
+        when = clock.parse(at)
+        card = str(capture_id) if capture_id else None
+        if when is None or card in before or card in since:
+            continue
+        read_since = master.newer_stamp(read_at, at) is True
+        # A SALE THAT ONLY SPENDS A LINE'S COPY: the first reading already shows it, or it came after a
+        # reading of nothing. It takes nothing off, but a hand mark can still be an order's card.
+        spends = when <= start or (nothing_live and not read_since)
+        if spends and when > start and card in apart:
+            continue
+        events.append((when, _SOLD, (card not in apart, read_since, spends)))
+    seen = clock.parse(read_at)
+    if seen is not None and seen > start and not nothing_live:
+        events.append((seen, _READ, (newest,)))
+
+    turns = sorted(events, key=lambda event: (event[0], event[1]))
+    # WHICH LINE TAKES EACH HAND MARK. A mark that a line takes is its card and takes nothing off.
+    cards: Set[int] = set()
+    loose: List[int] = []  # the hand marks since the first reading that no line takes
+    for n, (moment, rank, figures) in enumerate(turns):
+        if rank == _ORDERED:
+            waiting += figures[2]
+        elif rank == _SOLD and figures[0]:
+            fits = [
+                each
+                for each, (line, closed, took) in enumerate(waiting)
+                if order_store.stands_for(moment, line.placed_at, closed, line.idle, line.quantity, took)
+            ]
+            # THE LINE THAT CLOSES FIRST TAKES IT, so a later mark still finds a line that can.
+            holder = min(fits, key=lambda each: (waiting[each][1] is None, waiting[each][1] or ""), default=None)
+            if holder is not None:
+                waiting.pop(holder)[2].append(moment)
+                cards.add(n)
+            elif not figures[2]:
+                loose.append(n)
+
+    def counted(cards: Set[int]) -> int:
+        """The claim after every event, where the sales `cards` take nothing off."""
+        # A PULL FOR AN ORDER THE READING CANNOT SHOW STILL HOLDS ITS LISTED COPY until its own sale.
+        unseen = bought.unseen + sum(1 for _at, rank, figures in turns if rank == _SOLD and not figures[0])
+        out = max(0, int(live_then))
+        shown = out  # the copies the latest reading showed live that no sale has taken since
+        for n, (_moment, rank, figures) in enumerate(turns):
+            if rank == _SENT:
+                floor, added = figures
+                out = max(0, max(out, floor) + added)
+                shown = max(shown, floor)
+            elif rank == _READ:
+                out, shown = max(out, figures[0]), figures[0]
+            elif rank == _ORDERED:
+                # THE READING LOST EVERY COPY THE ORDER BOUGHT, AND THE CLAIM ONLY THOSE ACCOUNTED FOR.
+                line, took, _cardless = figures
+                out, shown = max(0, out - line.leaves(len(took))), shown - line.quantity
+            else:
+                by_hand, read_since, spends = figures
+                unseen -= 0 if by_hand else 1
+                if n not in cards and not spends and (not by_hand or read_since or shown > unseen):
+                    # A HAND SALE TAKES A COPY OFF ONLY WHERE ONE CAN HAVE BEEN LIVE (D59, D150): the
+                    # latest reading left one that no order it cannot show holds, or a reading since
+                    # holds the sale.
+                    out, shown = max(0, out - 1), shown - 1
+        return out
+
+    # AN ORDER WITH NO READABLE TIME THAT WAS FILLED BY HAND HAS ITS CARD AMONG THE MARKS NO LINE TAKES.
+    # Nothing says which, so each such copy is given the mark that leaves the most out.
+    for _ in range(min(bought.undated_fills, len(loose))):
+        cards.add(max((n for n in loose if n not in cards), key=lambda n: counted(cards | {n})))
+    return counted(cards)
+
+
+def _pulls_the_reading_holds(
+    bought: order_store.Bought,
+    rows: Sequence[_SkuCardRow],
+    buried: Sequence[Tuple[Optional[str], Optional[str]]],
+    read_at: Optional[str],
+) -> int:
+    """The counted sales that are cards pulled for an order the reading can show (`OrderedLine.read`)
+    and that the reading is not shown to hold: an order with no readable time, whose sale takes the
+    press's time, and an order with a date alone on the reading's day. The reading may already show
+    that sale, so it is not taken off again. A copy wrongly held is safer than one sold twice.
+
+    A sale's time is the order's, else the card's (`_order_sold_at`, `Listing.sale`)."""
+    placed = {card: line.placed_at for line in bought.lines if line.read for card in line.pulled}
+    sales = [(row.capture_id, row.state_at) for row in rows if row.state == master.SOLD] + list(buried)
+    return sum(1 for card, at in sales if card in placed and not master.reading_holds(read_at, placed[card] or at))
+
+
+def _claim_left(entry: master.Listing, claim: int, sold: Sequence[Optional[str]]) -> Tuple[int, List[Optional[str]]]:
+    """What is left of a claim that recorded no first reading after the sales `sold`, and the sales
+    that took a copy off it.
+
+    A SALE TAKES FROM WHAT HAD BEEN SENT BY THEN, never under 0, so an old sale takes nothing from
+    a later send. Each later send stands on the live figure it was sized on (`Listing.push`). A sale
+    with no readable time takes only from the copies no later send added."""
+    later = entry.later_sends
+    first = claim - sum(added for _at, added, *_rest in later)
+    # COPIES THAT LEFT THE CLAIM PAST WHAT NO LATER SEND ADDED come off the later sends, oldest first.
+    short = max(0, -first)
+    never = datetime.max.replace(tzinfo=timezone.utc)
+    events: List[Tuple[datetime, int, Any]] = []
+    for at, added, _send, floor, _floor_read in later:
+        gone = min(short, added)
+        short -= gone
+        events.append((clock.parse(at) or never, _SENT, (floor, added - gone)))
+    events += [(clock.parse(at) or datetime.min.replace(tzinfo=timezone.utc), _SOLD, at) for at in sold]
+    out = max(0, first)
+    used: List[Optional[str]] = []
+    for _moment, rank, figure in sorted(events, key=lambda event: (event[0], event[1])):
+        if rank == _SENT:
+            out = max(out, figure[0]) + figure[1]
+        elif out > 0:
+            out -= 1
+            used.append(figure)
+    return out, used
+
+
 def _out_for(
     entry: Optional[master.Listing],
     reading: Optional[LiveReading],
     rows: Sequence[_SkuCardRow],
     buried: Sequence[Tuple[Optional[str], Optional[str]]],
+    bought: Optional[order_store.Bought] = None,
 ) -> Tuple[Optional[int], int]:
     """`_copies_out` for one SKU: `(copies out, live)`. The first is None where nothing was read
     and nothing was claimed. `buried` is the SKU's `Inventory.buried_sales`. `entry` may be a
@@ -972,6 +1265,15 @@ def _out_for(
         else (reading.quantity if reading else 0)
     )
     read = max(0, int(read))
+    # A HAND MARK THAT STANDS FOR A COPY AN ORDER HAD BOUGHT BY THE READING IS THAT SALE, which
+    # the reading already shows. It is marked after the reading, so it is counted as pending,
+    # and it is not taken off again.
+    read_at = _read_at(entry, reading)
+    seen = clock.parse(read_at)
+    pending = entry.sales_pending(as_of) if entry is not None else 0
+    if bought:
+        held = bought.marked_after(seen) + bought.undated_fills + _pulls_the_reading_holds(bought, rows, buried, read_at)
+        pending = max(0, pending - held)
     # THE ESTIMATE, ARBITRATED BY THE SAME TWO RULES THE STORE WRITES BY (D115).
     # `live_reading` picks which READING to believe and `sales_pending` picks which SALES
     # survive it, so this line and `Listing.observe_live` cannot answer differently about
@@ -983,7 +1285,9 @@ def _out_for(
     # and the estimate is the ONLY arm of the `max` below that can refill a SKU after a
     # sale. On the reading alone, four live and two sold gives `max(4, -2) = 4`, no room,
     # and D7's refill is silently retired.
-    live = max(0, read - (entry.sales_pending(as_of) if entry is not None else 0))
+    # AN ORDER THE READING CANNOT SHOW TAKES ONE OF THE COPIES IT COUNTS, so a hand sale cannot
+    # take that copy too.
+    live = max(min(read, bought.unseen if bought else 0), read - pending)
     claim = entry.held if entry is not None else 0
     # THE SKIP READS THE READING, SO THIS MAP'S KEY SET DOES NOT MOVE. A SKU whose reading
     # is 1 and whose estimate is 0 must be RECORDED as zero rather than dropped: absent
@@ -992,6 +1296,13 @@ def _out_for(
     # silently, on exactly the rows a sale just touched.
     if read <= 0 and claim <= 0:
         return None, live
+    # A CLAIM THAT RECORDED ITS FIRST READING IS COUNTED FORWARD FROM IT (D147). Everything below
+    # is for a claim that recorded none, which can only be aged by the sales, each against what had
+    # been sent by its time (`_claim_left`).
+    if entry is not None and entry.first_reading is not None and claim > 0:
+        counted = _claim_out(entry, rows, buried, bought or order_store.Bought(), read_at, read)
+        if counted is not None:
+            return max(live, counted), live
     # THE CEILING IS THE SALES, NOT THE STAMPED COPIES, AND THAT CHANGED UNDER THIS
     # BRANCH. It was `max(live, len(copies_not_sold(sku)))`, on the premise that we
     # cannot have SENT more copies than we own and have not sold — which held only while
@@ -1058,19 +1369,31 @@ def _out_for(
     # "was this sale before the reading" of a reading that was not used is how the two
     # halves of one arbitration come apart. `Listing.reading_taken_at` is the same three
     # branches, so they cannot.
-    read_at = entry.reading_taken_at(offered, as_of) if entry is not None else as_of
     # THE SAME TWO ARMS `positions_for_sku`/`copies_not_sold`/`sales_before` COMPUTED,
     # over the rows the caller read once, instead of three separate per-SKU
     # store reads each time the SKU is visited.
     # `Inventory.sales` over the rows already read: the sold rows, and `buried`.
     stamps = [row.state_at for row in rows if row.state == master.SOLD]
     stamps += [at for _capture_id, at in buried]
-    if read > 0:
-        sold = len(stamps)
-    else:
-        # `sales_before(sku, read_at)` exactly: strictly before the reading.
-        sold = sum(1 for at in stamps if master.newer_stamp(read_at, at) is True)
-    return max(live, claim - sold), live
+    if read <= 0:
+        # `sales_before(sku, read_at)` exactly: strictly before the reading. A hand mark made after
+        # it counts too where it is the sale of an order placed since the claim.
+        stamps = [at for at in stamps if master.newer_stamp(read_at, at) is True]
+        if bought and entry is not None and entry.claim_since is not None:
+            stamps += [clock.iso(at) for at in bought.marks_after(seen, entry.claim_since)]
+    if entry is None:
+        return max(live, claim - len(stamps)), live
+    left, used = _claim_left(entry, claim, stamps)
+    # A COPY BOUGHT AND NOT YET PULLED HAS LEFT THE CLAIM AS A SOLD ONE HAS: it is counted off
+    # beside this figure (`sendguard.unsent`), so it may not stand in the claim too. ONLY WHERE the
+    # reading shows copies live: an order cannot have bought a copy TCGplayer was not showing. And
+    # only as far as `Bought.taken_from` allows.
+    if bought and read > 0:
+        pulled = {card for line in bought.lines for card in line.pulled}
+        marks = [row.state_at for row in rows if row.state == master.SOLD and str(row.capture_id) not in pulled]
+        marks += [at for capture_id, at in buried if str(capture_id) not in pulled]
+        left -= bought.taken_from(claim, used, entry.claim_since, entry.later_sends, marks)
+    return max(live, left), live
 
 
 class Pool(NamedTuple):
@@ -2723,7 +3046,10 @@ def _resolve(
     down = snapshot.stood_down()
     stood_down: List[str] = []
     readings = _live_by_sku(parsed, {p: str(src["mtime"]) for p, src in sources.items()})
-    copies_out, live_now = _copies_out(snapshot.inventory, readings, by_sku=by_sku)
+    bought = bought_copies(
+        snapshot.inventory, snapshot.ledger, read_times(snapshot.inventory, readings), by_sku=by_sku
+    )
+    copies_out, live_now = _copies_out(snapshot.inventory, readings, by_sku=by_sku, bought=bought)
     # D58's label coordinates, off the same snapshot for the same reason — one read, and
     # every position this run renders counted against the box as it stands right now.
     # Bounded to exactly the boxes THIS RUN'S OWN positions name —
@@ -2971,7 +3297,7 @@ def _resolve(
             threshold=threshold,
             live_now=live_now,
         )
-        _fill_pools(report, snapshot.inventory, by_sku, readings, down)
+        _fill_pools(report, snapshot.inventory, by_sku, readings, bought, down)
         joins_out[game] = GameJoin(
             game=game,
             export=catalog.export,
@@ -3004,14 +3330,17 @@ def _fill_pools(
     inventory: master.Inventory,
     by_sku: Mapping[str, Sequence[_SkuCardRow]],
     readings: Mapping[str, LiveReading],
+    bought: Mapping[str, order_store.Bought],
     down: Set[str],
 ) -> None:
     """Give every match the pool it shares with every other run and box of its SKU (D147):
-    the copies on hand, as keys, so a merged send can union them. A stood-down copy (`down`)
-    is in no pool, so no send counts it as one that can go."""
+    the copies on hand, as keys, so a merged send can union them, and the copies of it that
+    orders have bought. A stood-down copy (`down`) is in no pool, so no send counts it as one
+    that can go."""
     for sku, match in report.matches.items():
         matched = [_key(position) for position in match.uncommitted_positions]
         match.pool_keys = sendguard.on_hand_keys(by_sku.get(sku, ()), inventory.cards, matched, sku) - down
+        match.bought = bought[sku].copies if sku in bought else 0
         # A READABLE READING WITH NOTHING OUT IS ZERO OUT, not an unanswered figure: without
         # this the row's own column would answer (`SkuMatch.copies_out`). A cell nobody could
         # read stays unanswered, and `live_before` refuses it.

@@ -1038,10 +1038,9 @@ function BoxSheet({
                     : boundHelp
                 }
               />
-              {/* THE TWO FIGURES KEEP NO NOTE (UX-259, cut list #17), and the second is named
-                  for what it is to the owner, never the store's "index" (D196). */}
+              {/* THE FIGURE KEEPS NO NOTE (UX-259, cut list #17). The store's next index has no tile: it counts
+                  the cards that left, so it is no card number. */}
               <SettingsCensus label="Fill" value={known(record.fill)} help="The highest card position ever captured in this box." />
-              <SettingsCensus label="Next capture" value={known(record.next_index)} help="Where the next card captured into this box lands." />
             </SettingsFigures>
 
             {record.sections.length > 0 && record.sections_detail.length === 0 ? (
