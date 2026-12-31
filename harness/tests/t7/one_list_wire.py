@@ -1118,6 +1118,11 @@ def check_emit_suggestion_columns_differ(checks: Checks) -> None:
       One     one run named and nothing else to send. The row is in Riftbound, a game no run of the send files, so it is
               written with the sent game's header. Refused `not_sendable`, naming the card and the next step.
       Several no run named, so the file takes the canonical header. Both prices are counted and named in the refusal.
+      Both    one run named, Dunsparce's row in a Product Line Banchi files no game for and Articuno's row in the run's
+              game. Each cause is said.
+
+    Every refusal carries the SKUs with no file as data (`no_file`), which is all the screen takes off its counts, and
+    in `no_game` the ones among them with no game, so each list that names a card says its own cause.
       Rest    a run with a new copy beside two kept suggestions. The copy goes, both prices are left out on the receipt.
 
     The same columns in another order files the row.
@@ -1127,27 +1132,35 @@ def check_emit_suggestion_columns_differ(checks: Checks) -> None:
     odd = [column for column in tcgcsv.CANONICAL_HEADER if column != "Photo URL"] + ["Extra Note"]
     dunsparce = {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}
     articuno = {"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03", "source": "suggested"}
-    for label, runs_named, prices, count, names in (
-        ("one price, one run", True, [dunsparce], "1 new price cannot go", ("Dunsparce",)),
-        ("several prices, no run", False, [dunsparce, articuno], "2 new prices cannot go", ("Dunsparce", "Articuno")),
+    for label, runs_named, prices, line, gameless, parts in (
+        ("one price, one run", True, [dunsparce], RIFTBOUND_PRODUCT_LINE, [], ("1 new price cannot go", "Dunsparce")),
+        ("several prices, no run", False, [dunsparce, articuno], None, [],
+         ("2 new prices cannot go", "Dunsparce", "Articuno")),
+        ("one price of each cause, one run", True, [dunsparce, articuno], "Magic", [DUNSPARCE_SKU],
+         ("TCGplayer's file for that card does not match the file Banchi writes (Articuno",
+          "Banchi files no game for that card (Dunsparce")),
     ):
         with run_folder() as run, isolated_home(run), send_portal() as portal:
             _seed_sync()
             with _case(checks, f"emit: live columns differ, {label}"):
                 run_dir = _one_copy_live(checks, portal)
                 _seed_send_suggestions()
-                if runs_named:
-                    _live_product_line(run, portal, DUNSPARCE_SKU, RIFTBOUND_PRODUCT_LINE)
+                if line:
+                    _live_product_line(run, portal, DUNSPARCE_SKU, line)
                 _live_columns(run, portal, odd)
                 before = (_postings(DUNSPARCE_SKU), _postings(ARTICUNO_SKU))
                 try:
                     send_routes.do_send({"runs": [run_dir.name] if runs_named else [], "confirm": True, "prices": prices})
-                    code, said = "answered", ""
+                    code, said, data = "answered", "", {}
                 except pipeline_routes.PipelineRefusal as caught:
-                    code, said = caught.code, str(caught)
+                    code, said, data = caught.code, str(caught), caught.data or {}
                 checks.equal(code, "not_sendable", f"{label}: with nothing else to send, the press is refused. Said: {said}")
-                checks.equal([part for part in (count, *names, "at TCGplayer") if part not in said], [],
-                             f"{label}: the count, each card and the next step are said. Said: {said}")
+                checks.equal(sorted(data.get("no_file") or []), sorted(price["sku"] for price in prices),
+                             f"{label}: and it names by SKU exactly the prices with no file")
+                checks.equal(sorted(data.get("no_game") or []), gameless,
+                             f"{label}: and by SKU exactly the ones with no game")
+                checks.equal([part for part in (*parts, "at TCGplayer") if part not in said], [],
+                             f"{label}: the count, each card, its cause and the next step are said. Said: {said}")
                 checks.equal(_rows(portal), {}, f"{label}: TCGplayer receives no row")
                 checks.equal((_postings(DUNSPARCE_SKU), _postings(ARTICUNO_SKU)), before,
                              f"{label}: and no posting is written")
@@ -1210,7 +1223,8 @@ def check_send_refused_price_says_card_cause_and_step(checks: Checks) -> None:
          (articuno, "$22.50 is under your floor of $25.00", "Type a price of $25.00 or more")),
         ("under the floor, no run", True, ARTICUNO_SKU, "22.50", "22.03", "25.00",
          (articuno, "$22.50 is under your floor of $25.00", "Type a price of $25.00 or more")),
-        ("not in this send", False, DUNSPARCE_SKU, "2.60", "2.50", None,
+        # A SKU TCGplayer does not list: a live listing outside the open batch is priced by the send.
+        ("not in this send", False, "999999999", "2.60", "2.50", None,
          ("One card on this list", "this send does not price that card", "Reload the list")),
     ):
         with run_folder() as run, isolated_home(run), send_portal() as portal:
@@ -2263,6 +2277,10 @@ def check_send_typed_price_with_no_new_copy(checks: Checks) -> None:
       24.00, reading from today    answered: a price-only row, posted "emit-price", replacing 22.03
       24.00, reading from yesterday  refused readings_stale; no row, no posting
       40.00, reading from today    refused suggestion_past_cap (82% from 22.03); no row, no posting
+
+    A fourth press names a batch that does not hold Articuno, as the screen narrowed to one batch does: the typed price
+    goes beside that batch's new copy, as it does with no batch narrowed. The screen saves no price for a card outside its
+    batches, so the published send saves it, where a copy of the card is still in a box.
     """
     checks.note("")
     checks.note("SEND, TYPED PRICE ONLY — a live listing's typed price needs no new copy, and meets the same checks")
@@ -2299,6 +2317,41 @@ def check_send_typed_price_with_no_new_copy(checks: Checks) -> None:
         checks.equal(outcome, ("refused", "suggestion_past_cap"),
                      "a typed price more than the cap from the live price is refused suggestion_past_cap")
         checks.equal((rows, postings), ({}, [("22.03", None, "emit")]), "and nothing reaches TCGplayer or the postings")
+    with _case(checks, "send: typed price on a card outside the open batch"), run_folder() as run, isolated_home(run), send_portal() as portal:
+        _seed_sync()
+        _one_copy_live(checks, portal)
+        other, _ = seam_run(checks, [(4, 1, "Dunsparce", "120", "reverse_holo")])
+        portal["live"] = _live_export_priced(
+            {ARTICUNO_SKU: 1, DUNSPARCE_SKU: 1, DUNSPARCE_REVERSE_SKU: 0},
+            {ARTICUNO_SKU: "22.03", DUNSPARCE_SKU: "2.50"},
+        )
+        checks.equal(_answer_for(ARTICUNO_SKU), None, "precondition: the screen saved no price for this card")
+        outcome = _outcome(lambda: send_routes.do_send({
+            "runs": [other.directory.name],
+            "confirm": True,
+            "prices": [{"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03"}],
+        }), any_error=True)
+        checks.ok(outcome[0] == "answered", "the press the screen counted is answered, not refused",
+                  f"refused: {outcome[1]}")
+        if outcome[0] == "answered":
+            checks.equal(_rows(portal).get(ARTICUNO_SKU), ("0", "24.00"),
+                         "the typed price goes as a price-only row")
+            checks.ok(DUNSPARCE_REVERSE_SKU in _rows(portal), "and the open batch's new copy goes with it",
+                      f"rows sent: {_rows(portal)!r}")
+        held = corpus.Corpus.read().answers.get(ARTICUNO_SKU)
+        checks.equal(None if held is None else (held.value, held.source), ("24.00", None),
+                     "the sent typed price is saved as the card's price, as one he typed")
+    with _case(checks, "send: typed price on a card with no copy in a box"), run_folder() as run, isolated_home(run), send_portal() as portal:
+        _seed_sync()
+        _one_copy_live(checks, portal)
+        with Store().write() as writable:
+            for card in writable.inventory.copies_on_hand(ARTICUNO_SKU):
+                writable.inventory.set_state(master.position_key(card.box, card.index), master.SOLD)
+        checks.equal(Store().read().inventory.copies_on_hand(ARTICUNO_SKU), [], "precondition: no copy is in a box")
+        _market_reading(ARTICUNO_SKU, "22.03", "22.98")
+        send_routes.do_send({"runs": [], "confirm": True, "prices": [{"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03"}]})
+        checks.equal(_rows(portal).get(ARTICUNO_SKU), ("0", "24.00"), "precondition: the typed price went")
+        checks.equal(_answer_for(ARTICUNO_SKU), None, "a listing with no copy in a box saves nothing")
 
 
 def check_live_listing_rewritten_under_one_name(checks: Checks) -> None:
@@ -2525,7 +2578,7 @@ def check_send_saves_the_suggestion_only_once_live(checks: Checks) -> None:
 
     posted: list = []  # each press's Dunsparce postings, before the line leaves any out
 
-    def press(*, mode: str = "", price: str = "2.06", check_finds: Optional[int] = None) -> tuple:
+    def press(*, mode: str = "", price: str = "2.06", check_finds: Optional[int] = None, typed: bool = False) -> tuple:
         with run_folder() as run, isolated_home(run), send_portal() as portal:
             _seed_sync()
             _one_copy_live(checks, portal)
@@ -2534,7 +2587,8 @@ def check_send_saves_the_suggestion_only_once_live(checks: Checks) -> None:
             if mode == "failed":
                 portal["refuse"].add("movetolive")
             body = {"runs": [], "confirm": True,
-                    "prices": [{"sku": DUNSPARCE_SKU, "price": price, "was": "2.50", "source": "suggested"}]}
+                    "prices": [{"sku": DUNSPARCE_SKU, "price": price, "was": "2.50",
+                                **({} if typed else {"source": "suggested"})}]}
             if mode == "download":
                 body = {"runs": [], "download": True, "prices": body["prices"]}
             outcome = _outcome(lambda: send_routes.do_send(body), any_error=True)
@@ -2572,6 +2626,10 @@ def check_send_saves_the_suggestion_only_once_live(checks: Checks) -> None:
         outcome, saved, line = press(mode="download")
         checks.ok(outcome[0] == "answered", "precondition: the download is written", f"refused: {outcome[1]}")
         checks.equal(saved, "2.75", "a download leaves the older price")
+    for label, mode in (("turned away", "failed"), ("a download", "download")):
+        with _case(checks, f"send: a typed price, {label}, saves nothing"):
+            outcome, saved, line = press(mode=mode, typed=True)
+            checks.equal(saved, "2.75", f"a typed price that did not publish ({label}) leaves the older price")
     with _case(checks, "send: a published price the live check does not find leaves the asking line"):
         outcome, saved, line = press(check_finds=1)
         checks.ok("2.06" in posted[-1], "precondition: the press wrote its posting", f"{posted[-1]!r}")
@@ -2580,27 +2638,32 @@ def check_send_saves_the_suggestion_only_once_live(checks: Checks) -> None:
         outcome, saved, line = press(check_finds=0)
         checks.equal(line[-1:], ["2.06"], "a published price the live check lists as gone stays on the line")
 
-    with run_folder() as run, isolated_home(run), send_portal() as portal:
-        _seed_sync()
-        with _case(checks, "send: an answer saved while the press ran is not written over"):
-            _one_copy_live(checks, portal)
-            _seed_send_suggestions()
-            _typed(DUNSPARCE_SKU, "2.75")
-            real = send_routes._write_and_send
+    for what, source, meanwhile in (
+        ("an answer saved while the press ran is not written over", {"source": "suggested"}, "9.99"),
+        ("a price saved while a typed price was sent is not written over", {}, "9.99"),
+        ("a hold saved while a typed price was sent is not written over", {}, {"withheld": "keeping"}),
+    ):
+        with run_folder() as run, isolated_home(run), send_portal() as portal:
+            _seed_sync()
+            with _case(checks, f"send: {what}"):
+                _one_copy_live(checks, portal)
+                _seed_send_suggestions()
+                _typed(DUNSPARCE_SKU, "2.75")
+                real = send_routes._write_and_send
 
-            def saved_meanwhile(*args, **kwargs):
-                answer = real(*args, **kwargs)
-                _typed(DUNSPARCE_SKU, "9.99")
-                return answer
+                def saved_meanwhile(*args, real=real, meanwhile=meanwhile, **kwargs):
+                    answer = real(*args, **kwargs)
+                    _typed(DUNSPARCE_SKU, meanwhile)
+                    return answer
 
-            send_routes._write_and_send = saved_meanwhile
-            try:
-                send_routes.do_send({"runs": [], "confirm": True, "prices": [
-                    {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}]})
-            finally:
-                send_routes._write_and_send = real
-            checks.equal(_rows(portal), {DUNSPARCE_SKU: ("0", "2.06")}, "precondition: the suggestion went")
-            checks.equal(_answer_for(DUNSPARCE_SKU), "9.99", "the price saved during the press stands")
+                send_routes._write_and_send = saved_meanwhile
+                try:
+                    send_routes.do_send({"runs": [], "confirm": True, "prices": [
+                        {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", **source}]})
+                finally:
+                    send_routes._write_and_send = real
+                checks.equal(_rows(portal), {DUNSPARCE_SKU: ("0", "2.06")}, "precondition: the price went")
+                checks.equal(_answer_for(DUNSPARCE_SKU), meanwhile, "what was saved during the press stands")
 
     kept = {DUNSPARCE_SKU: "2.06", ARTICUNO_SKU: "19.99"}
     both = {"prices": {DUNSPARCE_SKU: "2.06"}, "copies": {ARTICUNO_SKU: 1}}

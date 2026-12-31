@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Protects: The weekly demo mirror never publishes a bundle that names a card whose photograph it did not commit, and removes its throwaway worktree on every exit path. The public demo shows a buyer's full name and still refuses any address-shaped value; a deploy holds the last good demo when the recording's wire digest differs from the tree's; the mirror refreshes weekly.
-"""The weekly mirror ships every photograph its bundle names (D295, D172).
+"""The weekly mirror ships every photograph its bundle names (D172).
 Incident: `.gitignore`'s bare `photos` also matched demo-assets/mirror/photos/, `git add` skipped
 the new photographs without a word, and the bundle merged naming cards with no photograph.
 Three cases, each red on the old code.
@@ -16,7 +16,7 @@ remain.
 
 A tree the janitor reports a session in is the exception: it stays, with its files, and the log says why.
 
-The last block, `policy_rulings()`, holds the owner's demo rulings (D295): buyer names, the
+The last block, `policy_rulings()`, holds the owner's demo rulings: buyer names, the
 `assert_scrubbed` check, the deploy hold and the weekly refresh. Its docstring says what each proves.
 Run: python3 scripts/demo-mirror-daily-photos-selftest.py"""
 import ast
@@ -807,7 +807,7 @@ else:
 
 
 def policy_rulings():
-    """The owner's demo rulings (D295), each red before its build. Nothing here touches the real HOME,
+    """The owner's demo rulings, each red before its build. Nothing here touches the real HOME,
     PATH, launchd or store.
 
       names    `demo-mirror.py`'s `build()` keeps a buyer's full name, "Jordan Miller" stays "Jordan

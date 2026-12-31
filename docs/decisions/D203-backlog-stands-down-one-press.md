@@ -1,8 +1,15 @@
 # D203 — Backlog stands down by one previewed press
 
-**Stale open orders are stood down by one explicit press, with a preview and the count in its label, over a cutoff the operator sees.** Never by a rule that runs on every fetch. `Completed - Paid` cannot join `TERMINAL_STATUSES` (`store/orders.py:is_terminal_status`), since a payment clearing does not prove a card shipped. That leaves two years of history open (513 `Completed - Paid` orders fulfilled through `#/inventory` before the orders screen existed) beside 14 live `Ready to Ship` orders.
+Kind: build
+Plan: docs/decisions/D203-backlog-stands-down-one-press.md#d203--backlog-stands-down-by-one-previewed-press (web)
 
-- **The predicate is never the status string.** A candidate is an order that is open (D63's narrowing), has recorded nothing against any of its lines, and was placed before the cutoff. Zero recorded is load bearing, since a part-pulled order is live work. The 14 `Ready to Ship` orders also record zero, so a naive cutoff would sweep them. The guard is not a hard-coded status exclusion, which would reintroduce the client branching D91 refused. It is the preview's breakdown, which groups candidates by the feed's own status string with counts.
+**Stale open orders are stood down by one explicit press, with the count in its label.** Never by a rule that runs on every fetch. Only a cancel and a completion close an order by themselves (D63), so a shipped order stays open until a person stands it down.
+
+- **Shipped orders have their own press** (`app/src/Orders.tsx` `BacklogPrompt`, D113). It takes every open order whose status says shipped, one with a copy marked sold too: the recorded sale stays, and only the copies still owed are stood down. Its receipt's Undo reopens exactly the lines it closed. Pricing's press stands down the orders whose sent cards were sold with no pull.
+
+- **Old orders have a previewed press over a cutoff the operator sees.** The rules below are this press's.
+
+- **The predicate is never the status string.** A candidate is an order that is open (D63's narrowing), has recorded nothing against any of its lines, and was placed before the cutoff. Zero recorded is load bearing, since a part-pulled order is live work. A live `Ready to Ship` order also records zero, so a naive cutoff would sweep it. The guard is not a hard-coded status exclusion, which would reintroduce the client branching D91 refused. It is the preview's breakdown, which groups candidates by the feed's own status string with counts.
 
 - **The write is `Ledger.close_line` with `CLOSE_SHIPPED_ELSEWHERE` and nothing else** ("it went out; this store did not track it"). Not `record_fill`. Many shipped from copies still on the shelf as `identified`. A fill would claim a copy left while it stays offered to the next buyer. It claims no copy and touches no count. The physical reconcile is `#/inventory`'s job.
 
