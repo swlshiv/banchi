@@ -18070,3 +18070,44 @@ test.describe('box panels: at 820 wide with a touch pointer', () => {
     expect(lands, 'the press target is under 40px tall: [above, below]').toEqual([true, true])
   })
 })
+
+for (const height of [820, 810, 800, 790, 780]) test(`PROBE grow ${height}`, async ({ page }) => {
+  await setViewport(page, { width: 820, height })
+  const dialog = await openCopyDialog(page, 'Retire', 9)
+  await settleAnimations(page)
+  for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+  const r = await page.evaluate(() => {
+    const s = document.querySelector('.bn-toasts')!
+    const b = (q: string) => { const x = document.querySelector(q)!.getBoundingClientRect(); return [Math.round(x.top), Math.round(x.bottom), Math.round(x.left), Math.round(x.right)].join(',') }
+    return `over=${s.hasAttribute('data-over')} beside=${s.hasAttribute('data-beside')} cell=${s.hasAttribute('data-cell')} stack=${b('.bn-toasts')} dlg=${b('[role="dialog"] .inv-dialog-foot')} body=${b('[role="dialog"] .inv-dialog-body')}`
+  })
+  const choices = (await dialog.locator('.inventory-retire-reason').all()).map((at, n): Control => [`r${n + 1}`, at])
+  expect(`${r} covered=${await covered(page, choices)}`).toBe('')
+})
+
+for (const width of [820, 1440]) test(`PROBE words ${width}`, async ({ page }) => {
+  await setViewport(page, { width, height: 900 })
+  const { store, sell } = sellableStore()
+  await open(page, BOXES, store, () => PRICING, movesOnSale((undo) => { if (!undo) sell('2/1') }))
+  await copyRow(page, CARD_1).getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(receiptToast(page)).toContainText(/sold/i)
+  await settled(page)
+  await settleAnimations(page)
+  const r = await receiptToast(page).first().evaluate((el) => [el.getBoundingClientRect().width, ...[...el.querySelectorAll('.bn-toast-title, .bn-toast-body')].map((p) => { const g = document.createRange(); g.selectNodeContents(p); return `${p.textContent}|${new Set(Array.from(g.getClientRects(), (x) => Math.round(x.top))).size}|${Math.round(p.getBoundingClientRect().width)}` })].join(' ; '))
+  expect(r).toBe('')
+})
+
+test('PROBE tips', async ({ page }) => {
+  for (const width of [1440, 820]) {
+    await setViewport(page, { width, height: 900 })
+    await open(page)
+    await settled(page)
+    const chips = await page.locator('.browse-hero-chip').all()
+    const out: string[] = []
+    for (const chip of chips) {
+      await chip.focus()
+      out.push(await chip.evaluate((el) => { const b = (x: Element) => { const q = x.getBoundingClientRect(); return [Math.round(q.left), Math.round(q.right), Math.round(q.top), Math.round(q.bottom)].join(',') }; const p = el.closest('.browse-card')!; return `${el.firstChild!.textContent} chip=${b(el)} tip=${b(el.querySelector('[role=tooltip]')!)} card=${b(p)} side=${p.scrollWidth - p.clientWidth}` }))
+    }
+    expect.soft(out.join(' / ')).toBe('')
+  }
+})
