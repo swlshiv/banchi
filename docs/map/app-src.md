@@ -327,14 +327,14 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D296`, `D103`, `D91`, `D181`, `D313`, `D193`, `D221`, `D24`, `D220`, `D218`
 - `app/src/position.ts` — The position ARITHMETIC with no component in it — `spansOf`, `sentenceOf`, `sectionDepthOf`, their types and the shared `clamp`.
   - Decisions: `D58`, `D313`, `D181`, `D218`, `D41`, `D259`, `D260`, `D68`, `D132`, `D310`, `D299`, `D24`, `D092`, `D284`, `D5`, `D10`, `D20`, `D155`
+- `app/src/pressSaves.ts` — The one holder of the saves a screen has pressed and the store has not answered, held at module level so they outlive the screen: each goes out in the screen's write line, once unless the caller turns the second send on, with Undo, a skip for a press behind a save that did not go through, and the failures kept for the next screen.
+  - Decisions: `D329`
 - `app/src/pricingSource.ts` — WHERE `#/pricing`'s ROWS CAME FROM, AND WHAT MAY BE ASKED ABOUT THEM (D103).
   - Decisions: `D103`, `D99`, `D101`, `D115`, `D59`, `D87`, `D100`, `D28`, `D278`, `D86`, `D277`
 - `app/src/readiness.ts` — What `emit` would refuse this run for, on this side of the wire — a second implementation of pipeline/decisions.py:blocking, chosen so the pricing screen's readiness line settles on the keystroke that answers it rather than a round trip later.
   - Decisions: `D54`, `D277`, `D9`, `D16`, `D86`
 - `app/src/reasons.ts` — The review queue's fourteen reason codes and their human labels, in one file because TWO screens read them — #/review works them in order, and #/inventory's card panel says whether the selected card has an open question.
   - Decisions: `D3`, `D23`, `D35`, `D37`, `D4`, `D16`
-- `app/src/reviewSaves.ts` — The saves Review has pressed and the store has not answered, held at module level so they outlive the screen: each goes out in the screen's write line, a save with no answer is sent once more, and a save that fails with no screen up is kept for the next one.
-  - Decisions: `D329`
 - `app/src/revenueMath.ts` — The gross arithmetic `Revenue.tsx` draws, moved out unchanged so a test can call it: `salesOf` turns orders into sales, `sum` adds their gross.
   - Decisions: `D214`, `D298`, `D225`
 - `app/src/runHandoff.ts` — The one module that reads or writes the run scope carried from #/inventory to #/runs — key `banchi.run-scope`, D27's carve-out.

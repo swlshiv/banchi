@@ -60,8 +60,8 @@ Inventory follows the same receipt rule: a newer receipt with an Undo, whether a
 pressed while a write is out on its screen queues behind that write and shows the queued state (D329, the press
 queued state, one write line per screen in `app/src/writeLine.ts`). Inventory, Review and Fulfillment queue this
 way, as the walk does (§10). On Review a `U` on an answer still waiting to be sent takes it back there and then, and
-nothing is sent for it (`app/src/reviewSaves.ts`). A `U` on an answer on its way that the store then does not confirm
-sends nothing, and a toast says so. A save with no answer is sent once more. Where that second send finds the card no
+nothing is sent for it (`app/src/pressSaves.ts`). A `U` on an answer on its way that the store then does not confirm
+sends nothing, and a toast says so. On Review a save with no answer is sent once more. Where that second send finds the card no
 longer waiting, it proves no write of the first: the recent answer goes with no Undo, and a notice names the card. While
 a Review `U` that brings a card back waits or is out, no answer, close or group answer is taken, and the screen says
 what it waits for. One exception: a newer receipt does not spend the Try Again on a move's Undo that did not

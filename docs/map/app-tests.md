@@ -230,6 +230,8 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D193`, `D69`
 - `app/tests/unit/position-sentences.unit.ts` — The sentence of a sold copy whose section holds no card now: the section is empty, never that its part of the box is not recorded. The product's own functions are lifted from `position.ts`.
   - Decisions: `D155`
+- `app/tests/unit/press-saves.unit.ts` — The shared save holder, run without a browser: one send unless the second is turned on, an Undo that drops an unsent save or waits for the answer of a sent one, no reversal of a refused save, and a press behind a refused save that is not sent and says so.
+  - Decisions: `D329`
 - `app/tests/unit/pricing-send-refusals.unit.ts` — Every refusal the Send press raises before TCGplayer is asked has its own sentence in SendCard, so none falls to the line that blames TCGplayer.
   - Decisions: `D196`
 - `app/tests/unit/route-reach.unit.ts` — Every route the capture server answers has a client call in `server.ts`, or a row with a reason in its list.

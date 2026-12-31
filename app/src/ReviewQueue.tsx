@@ -87,7 +87,7 @@ import {
 } from './kit'
 import { toast } from './kit/toast'
 import { isQueued, queueWrite, sayQueued, writeOut, writesInLine, type LineJob } from './writeLine'
-import { saveHolder, type Save, type SaveEvent, type Unsaved } from './reviewSaves'
+import { saveHolder, type Save, type SaveEvent, type Unsaved } from './pressSaves'
 import { LogWell } from './RunsLog'
 import { useRereadOnWrite } from './afterWrite'
 import { usePoll } from './usePoll'
@@ -110,7 +110,7 @@ import { ABSENT_SENTENCE, AbsentPhotoNote, isMovedCid, noPhotoSentence } from '.
 
 /* THE REVIEW QUEUE — the judgement screen. One card at a time: the photograph on a dark
  * stage, the question it poses, the evidence, and one row per answer with a keycap on it.
- * A press advances at once and its write goes out behind it, one at a time (`reviewSaves.ts`);
+ * A press advances at once and its write goes out behind it, one at a time (`pressSaves.ts`);
  * the newest answer stands beside the rows with its undo, and older ones in the session list.
  *
  *   GET  /queues                      both standing queues, in worked order
@@ -969,6 +969,8 @@ const saves = saveHolder<Press>(LINE, (press, outcome) => {
 /** What a save that did not go through says. One with no answer may have written, so it never says that nothing was.
  *  `away` is for a person on another screen, where none of Review's presses is there to name. */
 function unsavedRefusal(outcome: Unsaved, label: string | null, at: string, thing: string, again: string, away: boolean): Refusal {
+  /* A press that was not sent has no reply from the server to read. */
+  if (outcome.kind === 'skipped') return { failure: { code: 'not_sent', message: outcome.said }, at }
   const failure = describeFailure(outcome.error)
   if (outcome.kind === 'refused') return { failure: saidHere(failure, label), at }
   /* A card that no longer waits does not come back. The server's own sentence then says that nothing was written, or
@@ -1118,7 +1120,7 @@ export function ReviewQueue() {
     receiptsRef.current = next(receiptsRef.current)
     setReceipts(receiptsRef.current)
   }, [])
-  /* THE CARDS WHOSE SAVE IS STILL OUT (`reviewSaves.ts`). They are off the screen until the store answers. */
+  /* THE CARDS WHOSE SAVE IS STILL OUT (`pressSaves.ts`). They are off the screen until the store answers. */
   const [holding, setHolding] = useState(saves.held)
   const [sitting] = useState(() => ({}))
   /** The cards that came back, at the front of what is left, newest first. */
@@ -1601,7 +1603,8 @@ export function ReviewQueue() {
       setRefusal((prev) => (prev?.sticky === true ? prev : null))
       setReasons((prev) => new Map([...prev].filter(([position]) => !positions.includes(position))))
       setFront((prev) => prev.filter((position) => !positions.includes(position)))
-      const save = saves.hold({ ...kept, sitting, pressed: presses.current }, positions, what, send, settledCode)
+      /* The server refuses a second answer or close of one card, so a save with no answer may be sent once more. */
+      const save = saves.hold({ ...kept, sitting, pressed: presses.current }, positions, what, send, { again: { settledCode } })
       remember({ ...kept.receipt, save })
       count(kept.receipt.counts, positions.length)
       setHolding(saves.held())
@@ -1633,7 +1636,7 @@ export function ReviewQueue() {
       const { receipt, gone } = kept.landed(event.result)
       answered(gone)
       standing(receipt)
-      const short = save.positions.length - new Set(gone.map((row) => row.entry.position)).size
+      const short = save.keys.length - new Set(gone.map((row) => row.entry.position)).size
       if (counted && short > 0) count(counts, -short)
       const leftOut = kept.leftOut
       if (leftOut !== undefined && leftOut.size > 0) setFactExempt((held) => new Set([...held, ...leftOut]))
@@ -1644,12 +1647,12 @@ export function ReviewQueue() {
     } else {
       const { refusal, back } = kept.refused(event, false)
       standing(null)
-      if (counted) count(counts, -save.positions.length)
+      if (counted) count(counts, -save.keys.length)
       /* A card the store has moved past is never put back. A group whose check still draws its cards shows them already. */
-      if (back) bringBack(save.positions, !mine)
+      if (back) bringBack(save.keys, !mine)
       else answered(kept.rows)
       /* No later card is up: the check still stands, or the queue has none, or it shows the card pressed on. */
-      const stillUp = mine || current === null || save.positions.includes(current.entry.position)
+      const stillUp = mine || current === null || save.keys.includes(current.entry.position)
       const answers = counted && stillUp ? kept.pressed : undefined
       const filteredOut = reasonFilter !== null && oneCardPerPosition(kept.rows)[0]?.entry.reason !== reasonFilter
       /* The queue of a later visit may not list the card, so an earlier visit's save is said over the screen. So is one
@@ -1657,12 +1660,12 @@ export function ReviewQueue() {
       if (back && kept.onCard && counted && !filteredOut) {
         setReasons((prev) => {
           const next = new Map(prev)
-          for (const position of save.positions) next.set(position, { ...refusal, answers })
+          for (const position of save.keys) next.set(position, { ...refusal, answers })
           return next
         })
       } else {
         /* A notice over the screen may stand beside another card, so one about a single card names it. */
-        const unnamed = save.positions.length === 1 && !namesCardPlace(refusal.failure.message)
+        const unnamed = save.keys.length === 1 && !namesCardPlace(refusal.failure.message)
         const failure = unnamed ? { ...refusal.failure, message: `${kept.rows[0]?.entry.label}: ${refusal.failure.message}` } : refusal.failure
         /* Held until he dismisses it where a press could take it off unread, or where the card does not come back, so
            nothing else records it. A group whose check he has left is one he has pressed past. */
@@ -1773,7 +1776,7 @@ export function ReviewQueue() {
             }
           },
           refused: (outcome, away) => ({
-            back: outcome.kind === 'unconfirmed' ? outcome.settled !== true : !isStale(outcome.error),
+            back: outcome.kind === 'unconfirmed' ? outcome.settled !== true : outcome.kind === 'skipped' || !isStale(outcome.error),
             refusal: unsavedRefusal(outcome, row.entry.label, row.entry.label, 'answer', 'answer the card again', away),
           }),
         },
@@ -1971,8 +1974,8 @@ export function ReviewQueue() {
       const save = receipt.save
       if (save !== undefined && saves.takeBack(save)) {
         commitReceipts((held) => held.filter((standing) => standing.key !== receipt.key))
-        if (save.press.sitting === sitting) count(receipt.counts, -save.positions.length)
-        bringBack(save.positions, false)
+        if (save.press.sitting === sitting) count(receipt.counts, -save.keys.length)
+        bringBack(save.keys, false)
         if (checking?.save === save) leaveGroup()
         setHolding(saves.held())
         return
