@@ -1,0 +1,50 @@
+{
+  "added": "2026-12-31T11:12:03Z",
+  "alone": true,
+  "context": "Problem (cannot undo): GitHub now lets banchi's main branch be deleted, and changing that is a repository setting that needs your word.\nBased on (ruling): claude-md/grant-acts-the-cloud-refuses (2026-10-30 16:20), may be stale: it also drops a required check that banchi's merge queue now needs.\nDeparts from: main can be deleted today \u2014 adds a rule that blocks deleting and force-pushing main.\nWaiting on: nothing stopped; the triage session adds the rule on a yes.\nRead on Dec 31: the classic protection allows deletion and already refuses force-push; the ruleset main-merge-queue holds only the merge queue and the all-jobs-passed check. The new rule would be a separate ruleset, so neither of those changes.",
+  "home": "step full-run-once",
+  "kind": "decision",
+  "n": 328,
+  "options": [
+    {
+      "gain": "Main cannot be deleted or rewritten by a slip or a script.",
+      "how": "A new ruleset on main blocks deletion and force-push.",
+      "id": "block-both",
+      "key": "a",
+      "label": "Yes, block both",
+      "lose": "A deliberate rewrite of main needs the rule turned off first.",
+      "source": "unmeasured: checked GitHub's two protection reads; they do not count how often main was rewritten"
+    },
+    {
+      "gain": "No setting of yours is touched.",
+      "how": "Nothing changes.",
+      "id": "not-now",
+      "key": "b",
+      "label": "Not now",
+      "lose": "Main can still be deleted.",
+      "source": "(measured 2026-12-31, classic protection reads allow_deletions true)"
+    }
+  ],
+  "rank": 10,
+  "rankAt": "2026-12-31T11:12:03Z",
+  "rankWhy": "It guards the main branch, and another session waits for the outcome.",
+  "recommended": "a",
+  "ref": "step full-run-once (the CI change that stops a repeat full run)",
+  "repo": "swlshiv/banchi",
+  "short": "Protect main",
+  "shown": [
+    {
+      "id": "block-both",
+      "key": "a",
+      "label": "Yes, block both"
+    },
+    {
+      "id": "not-now",
+      "key": "b",
+      "label": "Not now"
+    }
+  ],
+  "status": "open",
+  "title": "May I block deleting and force-pushing banchi's main branch on GitHub?",
+  "why": "It adds safety and takes nothing you use."
+}
