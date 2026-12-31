@@ -2481,8 +2481,12 @@ const UNKNOWN_CAUSES = [
   {
     what: 'a save with no answer',
     code: 'unreachable',
-    // The status read is dropped too: a server that still answers it names the page's address, not a lost reply.
-    refuse: (page: Page) => page.route(/\/(capture|status)$/, (route) => route.abort('connectionreset')),
+    refuse: (page: Page) =>
+      page.route(/\/capture$/, async (route) => {
+        // The status read after the lost reply is dropped too: a server that answers it names the page's address.
+        await page.route(/\/status$/, (probe) => probe.abort('connectionreset'), { times: 1 })
+        await route.abort('connectionreset')
+      }),
   },
 ] as const
 
@@ -2500,6 +2504,9 @@ for (const { what, code, refuse } of UNKNOWN_CAUSES) test(`${what} falls back to
   await expect.soft(words, 'the words do not name Retry saving as the press').toContainText('Retry saving will not save it twice.')
   await expect.soft(words, 'the words ask for Resume before Retry saving').not.toContainText(/resume, then/i)
   await expectRetrySavingFirst(page.locator('.capture-halt'), page.getByRole('button', { name: /^Resume captures/ }))
+  // A lost reply draws the shell's offline banner, which the next status read takes down.
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(page.locator('.bn-banner')).toHaveCount(0)
 })
 
 /* F5, THE PR 2 INTEGRATION REVIEW: A DEGRADED PLACE CARRIES `box_total: 0`, AND THAT IS "NO
