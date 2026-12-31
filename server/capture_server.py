@@ -9248,7 +9248,7 @@ def _catalog_matches(catalog, game: str, query: str, card=None) -> List[dict]:
         else:
             continue
         scored.append((-join.claim_matches(row, card), rank, name, row))
-    scored.sort(key=lambda item: (item[0], item[1], item[2]))
+    scored.sort(key=lambda item: (item[0], item[1], item[2], "Promotional" in item[3].get(tcgcsv.SET_COLUMN, "")))
     return [_catalog_row(row) for _claim, _rank, _name, row in scored]
 
 
