@@ -1127,7 +1127,12 @@ for (const width of [1440, 820]) {
       return Promise.all(still.map((one) => one.boundingBox()))
     }
     let held: Awaited<ReturnType<typeof boxes>> = []
-    const first: ShippingBatch = { ...threeKinds(), name: HELD_HYPHENS }
+    /* Filled already, so the press keeps one label and the second fill moves nothing of its own. */
+    const first: ShippingBatch = {
+      ...threeKinds(),
+      name: HELD_HYPHENS,
+      stamps: { ledger_orders: 2, matched: 2, stamped: 2, unstamped: 0 },
+    }
     await replaceWith(
       page,
       NOT_CSV,
@@ -1135,11 +1140,12 @@ for (const width of [1440, 820]) {
         /* Measured before the fill: the wait for still boxes outlasts a toast. */
         held = await boxes()
         await page.route(/\/shipping\/batches\/[^/]+\/stamps$/, async (route) => {
-          const filled: ShippingBatch = { ...first, stamps: { ledger_orders: 2, matched: 2, stamped: 2, unstamped: 0 } }
-          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(filled) })
+          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(first) })
         })
-        await page.getByRole('button', { name: 'Locations', exact: true }).click()
-        await expect(page.locator('.shipping-ship')).toContainText('2 of 2')
+        const answered = page.waitForResponse(/\/stamps$/)
+        await page.getByRole('button', { name: 'Refill', exact: true }).click()
+        await answered
+        await expect(page.locator('a.shipping-download')).not.toHaveAttribute('aria-disabled', 'true')
       },
       { first, name: WRONG_HYPHENS },
     )
