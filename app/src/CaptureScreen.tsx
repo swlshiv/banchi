@@ -7923,14 +7923,16 @@ export function CaptureScreen() {
             {/* Asked, never enforced: after a stop in mid-stack the dealt cards lie there too. The words claim no
                 card: where one lay at arm time, the stand that differs is the empty one. The press waits for the
                 run to end: while pushes go on, a dealt card on the stand would become the empty picture. The
-                sentence keeps its room under the shorter words, so the line never grows over the camera view. */}
+                waiting words stand in the sentence's room, so the line never grows over the camera view. */}
             {!emptyStand && !haltShown && missedNow === 0 && triggerMode !== 'manual' && standChanged ? (
               <div className="capture-stage-warn" role="alert">
                 <Icon name="alert" size={16} />
                 <p className="capture-refused">
                   <span className="bn-room" data-room={SAID_CLEAR_STAND}>
                     <span>
-                      {dealer.state === 'dealing' || dealer.waiting ? 'Stop the dispenser first.' : SAID_CLEAR_STAND}
+                      {dealer.state === 'dealing' || dealer.waiting
+                        ? 'Check the stand. Stop the dispenser first.'
+                        : SAID_CLEAR_STAND}
                     </span>
                   </span>
                 </p>
