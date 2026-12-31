@@ -3023,6 +3023,176 @@ def check_empty_section_starts(checks: Checks) -> None:
             "(f) control, a middle card: the next capture goes behind the divider, as card 3",
         )
 
+    # The same for the NEWEST card: its removal releases the number, so the divider must not count its place.
+    with isolated_home():
+        capture_server.do_create_box(dict(box=1, name="A"))
+        for _ in range(3):
+            capture_server.do_capture(capture_payload(1))
+        capture_server.do_open_section(1, dict())
+        capture_server.do_remove_card(1, 3, {"cid": cid_at(1, 3)})
+        checks.equal(
+            last(capture_server.do_boxes()["boxes"][0]), (2, 2, 3, 0),
+            "(f) the newest card removed after S: the empty last section starts at the next card, 3",
+        )
+        capture_server.do_capture(capture_payload(1))
+        checks.equal(
+            last(capture_server.do_boxes()["boxes"][0]), (3, 2, 3, 1),
+            "(f) control, the newest card: the next capture goes behind the divider, as card 3",
+        )
+
+    # What a delete of the newest card does to the dividers, and to the U that follows an S.
+    def shelf(cards):
+        capture_server.do_create_box(dict(box=1, name="A"))
+        for _ in range(cards):
+            capture_server.do_capture(capture_payload(1))
+
+    def layout():
+        return list(Store().read().inventory.box(1).sections)
+
+    def answered(call):
+        """What the call answers, or the name of its refusal, so a refusal fails the check and does not end it."""
+        try:
+            return call()
+        except Exception as err:  # noqa: BLE001
+            return type(err).__name__
+
+    def s_after_first():
+        token = Store().read().inventory.layout_token(1)
+        capture_server.do_open_section(1, {"after": "1", "layout_token": token})
+
+    def remove(index):
+        return answered(lambda: capture_server.do_remove_card(1, index, {"cid": cid_at(1, index)}))
+
+    def undo_capture(index):
+        return capture_server.do_delete_card(1, index, cid_at(1, index))
+
+    # The capture undo, with no dividers editor between: it moves the divider and says so.
+    with isolated_home():
+        shelf(3)
+        capture_server.do_open_section(1, dict())
+        said = undo_capture(3)
+        checks.equal(
+            (layout(), said.get("dividers_moved")), ([1, 3], [{"from": "4", "to": "3"}]),
+            "(g) the capture of the newest card undone after S: the divider comes down and the answer names the move",
+        )
+
+    # A PLANNED DIVIDER is a typed one. The next card goes in behind it, and the delete of that card keeps the plan.
+    for cards, planned, delete in ((5, 51, undo_capture), (3, 5, remove)):
+        with isolated_home():
+            shelf(cards)
+            with Store().write() as snapshot:
+                snapshot.inventory.set_sections(1, [1, planned])
+            capture_server.do_capture(capture_payload(1))
+            scope = last(capture_server.do_boxes()["boxes"][0])
+            delete(cards + 1)
+            checks.equal(
+                (scope[3], layout()), (1, [1, planned]),
+                f"(h) a card captured behind the planned divider {planned} and deleted: the divider stays",
+            )
+
+    # S behind that card too: the delete moves neither divider, so the typed one is not halved and U keeps it.
+    for delete in (undo_capture, remove):
+        with isolated_home():
+            shelf(5)
+            with Store().write() as snapshot:
+                snapshot.inventory.set_sections(1, [1, 51])
+            capture_server.do_capture(capture_payload(1))
+            capture_server.do_open_section(1, dict())
+            said = delete(6)
+            kept = (layout(), said.get("dividers_moved"))
+            undone = answered(lambda: capture_server.do_close_section(1, "52") and layout())
+            checks.equal(
+                (kept, undone), (([1, 51, 52], None), [1, 51]),
+                f"(h) {delete.__name__} of the card behind a planned divider with S behind it: "
+                "no divider moves, and U keeps the planned one",
+            )
+
+    # Only the card that went in behind the plan holds still: a later card's delete brings the S divider down.
+    with isolated_home():
+        shelf(5)
+        with Store().write() as snapshot:
+            snapshot.inventory.set_sections(1, [1, 51])
+        capture_server.do_capture(capture_payload(1))
+        capture_server.do_capture(capture_payload(1))
+        capture_server.do_open_section(1, dict())
+        remove(7)
+        checks.equal(
+            layout(), [1, 51, 52],
+            "(h) control, a second card behind the planned divider removed: the S divider comes down",
+        )
+
+    # TWO EMPTY SECTIONS behind the newest card: they cannot share a key, so the front one goes halfway down.
+    with isolated_home():
+        shelf(3)
+        capture_server.do_open_section(1, dict())
+        s_after_first()
+        remove(3)
+        checks.equal(
+            layout(), [1, 2.5, 3],
+            "(i) the newest card removed behind two empty sections: the front divider goes halfway down",
+        )
+
+    # U AFTER S reads past the move that the delete made.
+    with isolated_home():
+        shelf(3)
+        capture_server.do_open_section(1, dict())
+        remove(3)
+        undone = answered(lambda: capture_server.do_close_section(1, "3") and layout())
+        checks.equal(
+            undone, [],
+            "(j) S on an undeclared box, the newest card removed, then U: the box holds no declared section again",
+        )
+
+    with isolated_home():
+        shelf(3)
+        capture_server.do_open_section(1, dict())
+        s_after_first()
+        remove(3)
+        middle = master.divider_key(layout()[1])
+        undone = answered(lambda: capture_server.do_close_section(1, middle) and layout())
+        checks.equal(
+            undone, [1, 3],
+            "(j) S behind a pick, the newest card removed, then U: the divider of that S still goes",
+        )
+
+    # A screen that did not see the delete names the divider by the key that S answered with.
+    for deletes in ((3,), (3, 2)):
+        with isolated_home():
+            shelf(3)
+            capture_server.do_open_section(1, dict())
+            made = master.divider_key(layout()[-1])
+            for index in deletes:
+                remove(index)
+            scope = master.divider_key(layout()[-1])
+            undone = answered(lambda made=made: capture_server.do_close_section(1, made) and layout())
+            checks.equal(
+                (scope != made, undone), (True, []),
+                f"(j) S, then the newest card removed {len(deletes)} time(s) elsewhere, then U by the old key",
+            )
+
+    with isolated_home():
+        shelf(3)
+        capture_server.do_open_section(1, dict())
+        s_after_first()
+        made = master.divider_key(layout()[1])
+        remove(3)
+        scope = master.divider_key(layout()[1])
+        undone = answered(lambda: capture_server.do_close_section(1, made) and layout())
+        checks.equal(
+            (scope != made, undone), (True, [1, 3]),
+            "(j) S behind a pick, the newest card removed elsewhere, then U by the old key",
+        )
+
+    # A rewrite with no line of its own between S and the delete: an old key names no divider any more.
+    lines = [
+        {"freed": True, "sections_from": [1.0, 2.0, 4.0], "sections_to": [1.0, 2.0, 3.0]},
+        {"sections_from": [1.0], "sections_to": [1.0, 4.0]},
+    ]
+    checks.equal(
+        answered(lambda: master.made_before_deletes(lines, 4.0)[1]), 4.0,
+        "(j) control: after a rewrite with no line, the asked key is not mapped onto another divider",
+    )
+
 
 def check_s_refuses_empty_last_section(checks: Checks) -> None:
     """S refuses while the last section holds no card ON HAND, so two empty sections in a row

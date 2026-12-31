@@ -54,7 +54,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
 - `app/tests/deleted-boxes.spec.ts` — Inventory's Deleted boxes shelf and `CardHero.tsx:movedFromFact`, in a browser (D134 point `5`).
   - Decisions: `D134`, `D196`, `D313`, `D259`
 - `app/tests/demo-coverage.spec.ts` — The BUILT public demo (`dist-demo/`), served on this checkout's own origin under its base path as a static host serves it, or read from a running preview when `DEMO_PREVIEW_URL` is set.
-  - Decisions: `D183`, `D227`, `D271`, `D277`, `D298`, `D295`, `D301`, `D213`
+  - Decisions: `D183`, `D227`, `D271`, `D277`, `D298`, `D301`, `D213`
 - `app/tests/did-you-mean-coverage.spec.ts` — Reads the screen sources: every file that runs the one matcher or the store's search must draw the Did you mean hint, unless it is named a non-list search.
   - Decisions: `D271`
 - `app/tests/dispenser.spec.ts` — The dispenser control on the real capture screen with the same fake: the reason shows in Manual, "Needs Chrome" with no Bluetooth, and a fire with no box stops dealing with STOP the last write.
@@ -71,7 +71,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D132`, `D5`
 - `app/tests/filters/index.html` — A test page the dev server serves and the build never ships: it mounts `FilterSpecimens` and a small view-state demo, so `filters.spec.ts` does not wait on a real screen to mount either.
   - Decisions: `D5`
-- `app/tests/focusHeld.ts` — One helper, `heldFocus`, the one way a test reads which element holds focus: the held element's class, or its tag (`BODY`) once focus has dropped.
+- `app/tests/focusHeld.ts` — How a test reads where the focus is. `heldFocus` gives the held element's class, or its tag (`BODY`) once focus has dropped, and `focusUnderDialog` says whether it stands in the open dialog or a message, or dropped to the page behind.
 - `app/tests/fontsReady.ts` — One helper, `settleFonts`, awaited after every `page.goto` in the seven specs that measure type — it said FOUR, and the three that joined since arrived with nothing reading the sentence.
   - Decisions: `D124`, `D16`, `D38`, `D50`
 - `app/tests/fulfillment.spec.ts` — All nine rows of the Fulfillment constraints table against the rendered view, with every contrast ratio computed from the colors the page actually painted rather than from a number published in docs/DESIGN.md.
@@ -163,7 +163,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
 - `app/tests/revenue.spec.ts` — `#/revenue`'s own suite (`D217`): the empty and failure states, every column's sort and its reverse, the search field, the month strip's cross-filter and its Clear, a drill-down's nested orders table, a custom range's week-granularity switch, the in-progress bucket mark, and full state round-tripping through the URL, including a reload.
   - Decisions: `D278`, `D201`, `D214`, `D217`, `D225`, `D196`, `D298`, `D271`, `D89`, `D301`, `D313`, `D50`, `D103`, `D193`, `D277`
 - `app/tests/review.spec.ts` — The review queue's geometry and its two guarantees: the photograph at >=`23%` of the viewport with a >=`700px` long edge, zero page scroll for one card, every candidate row on screen beside the photo, D28's frame not moving between cards, the `1`:`1` loupe — HIDDEN AT REST, aimed by the pointer.
-  - Decisions: `D23`, `D24`, `D28`, `D32`, `D77`, `D218`, `D13`, `D16`, `D35`, `D136`, `D37`, `D284`, `D29`, `D291`, `D76`, `D174`, `D221`, `D313`, `D4`, `D41`, `D329`
+  - Decisions: `D23`, `D24`, `D28`, `D32`, `D77`, `D218`, `D13`, `D16`, `D35`, `D136`, `D37`, `D284`, `D29`, `D291`, `D76`, `D174`, `D221`, `D313`, `D4`, `D41`, `D329`, `D167`, `D252`
 - `app/tests/routeExclusions.ts` — `EXCLUDED_FROM_SWEEP` (`#/fulfillment`, `#/gallery`), a REGEX rather than a quoted `'#/…'` string literal, read by `text-checks.spec.ts`.
   - Decisions: `D69`, `D70`, `D284`
 - `app/tests/routeFixtures.ts` — The fixture BUILDERS `run-panel.spec.ts`, `orders.spec.ts` and `shipping.spec.ts` already wrote — `runRow`, `place`/`pick`/`line`/`order`/`payloadOf`, `shippingRow`/`batchOf` — moved here so a fourth file could reuse the same proven shapes instead of a competing copy, plus two fresh ones (`codeEntry`/`codeLedgerOf`, `departedCard`) for `#/codes` and `#/graveyard`, which no existing spec seeded at all.
@@ -212,7 +212,6 @@ The Playwright specs and unit tests of the app, and the helpers they share.
 - `app/tests/unit/demo-aim.unit.ts` — The demo server's copy of the card aim against the server's: the same refusal codes and statuses, and every demo route that names a card by position calls the aim before it writes.
   - Decisions: `D172`
 - `app/tests/unit/demo-dev-data.unit.ts` — Starts the demo dev server on a free port and fails when it serves no recorded data or no photograph.
-  - Decisions: `D295`
 - `app/tests/unit/dispenser.unit.ts` — `dealer.ts`'s link and paced loop against a fake `navigator.bluetooth` that replays tcg-dealer's recorded sequences (paced loop, empty hopper) plus labeled synthetic ones (fault, silence, lost link, Stop mid-write), and the one-card-one-photo cases: `mayPhotograph` replayed against an owner trace.
   - Decisions: `D316`, `D19`
 - `app/tests/unit/double-fire.fixture.json` — Per deal of an owner motion trace, the ms after START at which the trigger fired; `dispenser.unit.ts` replays it through the dealer.
