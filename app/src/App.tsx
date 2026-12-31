@@ -192,7 +192,6 @@ const INVENTORY_KEYS: ScreenKeys = {
     { keys: ['←', '→'], does: 'Step to the card before or after this one' },
     { keys: ['PgUp', 'PgDn'], does: 'Jump by section', when: 'with the card list focused' },
     { keys: ['Home', 'End'], does: 'Go to the first or last card', when: 'with the card list focused' },
-    { keys: ['Esc'], does: 'Close the open sheet or panel' },
     { keys: ['U'], does: 'Undo the newest sale, retirement, or move' },
     { keys: ['U'], does: 'Undo the section move', when: 'on the Map, while its receipt is open' },
     { keys: ['Esc'], does: 'Put the picked-up section down', when: 'on the Map' },

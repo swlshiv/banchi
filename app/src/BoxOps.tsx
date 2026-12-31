@@ -728,6 +728,9 @@ function BoxSheet({
   const picker =
     pool.length === 0 ? null : <CardPicker
         whole="Whole Box"
+        /* A move reaches on-hand cards only, and Claims reaches sold records too: the two figures differ, and each
+           says what it counts. */
+        noun={editing === 'move' ? { one: 'on Hand', many: 'on Hand' } : undefined}
         sections={pool}
         picked={narrowed}
         onChange={(next, fresh) => {
@@ -1200,7 +1203,7 @@ function BoxSheet({
                     ? 'No card is picked.'
                     : selection.length > 0
                       ? `Moves the ${count(selection.length, 'selected card', 'selected cards')}. The positions here stay permanently empty.`
-                      : `Moves all ${count(record.on_hand ?? 0, 'card', 'cards')} on Hand in ${record.name ?? UNNAMED_BOX}.`}
+                      : `Moves all ${count(record.on_hand ?? 0, 'card', 'cards')} on hand in ${record.name ?? UNNAMED_BOX}.`}
                 </p>
               </div>
             )}

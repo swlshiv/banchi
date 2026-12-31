@@ -276,12 +276,15 @@ export type PickGroup = {
  * `picked` is null for all, or the list of picked indices. */
 export function CardPicker({
   whole,
+  noun = { one: 'Card', many: 'Cards' },
   sections,
   picked,
   onChange,
 }: {
   /** What the unnarrowed choice is called: "Whole box". The screen says its own noun. */
   whole: string
+  /** What that choice's figure counts, where the items are not simply every card. */
+  noun?: { readonly one: string; readonly many: string }
   sections: readonly PickGroup[]
   picked: readonly number[] | null
   /** `fresh` lists the indices picked anew as a set (the switch, "All", a group's own box). */
@@ -304,7 +307,7 @@ export function CardPicker({
         label="Cards to include"
         value={picked === null ? 'all' : 'some'}
         options={[
-          { value: 'all', label: `${whole}, ${count(all.length, 'Card', 'Cards')}` },
+          { value: 'all', label: `${whole}, ${count(all.length, noun.one, noun.many)}` },
           { value: 'some', label: 'Some Cards' },
         ]}
         onChange={(next) => onChange(next === 'all' ? null : all, all)}

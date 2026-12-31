@@ -7852,7 +7852,7 @@ def do_reclaim_box_photos(box: int, payload: dict) -> dict:
                 HTTPStatus.CONFLICT,
                 "nothing_to_reclaim",
                 f"{join.said_place(inventory, box)} holds no sold card with a photograph still on disk"
-                + (f", and {len(already)} {'was' if len(already) == 1 else 'were'} reclaimed already" if already else "")
+                + (f", and {len(already)} {'was' if len(already) == 1 else 'were'} deleted already" if already else "")
                 + ". Only sold cards give up their photographs. Retired cards keep theirs, "
                 "and cards on hand need theirs for the pull preview.",
             )
