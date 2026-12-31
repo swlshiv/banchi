@@ -2131,9 +2131,9 @@ def _spare_copies_cover_live(checks: Checks) -> None:
                 act(box, undo=True)
             checks.equal(_listing_and_card(key, old_sku), before, f"{tag} once: a second Undo adds nothing")
 
-    def refuses(box: int, key: str, take_down: int, why: str) -> None:
+    def refuses(box: int, key: str, take_down: int, why: str, press=None) -> None:
         before = _listing_and_card(key, old_sku)
-        outcome = _refusal_text(lambda: act(box, sku=new_sku))
+        outcome = _refusal_text(press or (lambda: act(box, sku=new_sku)))
         code, said = outcome or ("", "")
         checks.equal(code, "old_sku_still_live", f"{why}: the correction waits")
         checks.ok(
@@ -2151,33 +2151,77 @@ def _spare_copies_cover_live(checks: Checks) -> None:
         with isolated_home() as home:
             refuses(box, shelf(home, box, copies, stamp, pushed=copies, live=live), take_down, why)
 
-    # A copy sold here after the live reading is no longer live, so the sale counts once: the reading still
-    # says 4, three are live now, and three stay once the new, unsent capture leaves.
-    def sold_one(home, box: int) -> None:
+    # A HAND MARK LOWERS NOTHING that may be live (D100, D115): the copy marked sold may have sold away
+    # from TCGplayer. A fresh read of 3 then lets the correction through.
+    def sold_one(home, box: int) -> str:
         shelf(home, box, 5, pushed=4, live=4)
         capture_server.do_mark_sold(box, 2, {"cid": cid_at(box, 2)})
+        return master.position_key(box, 5)
 
     def correct_new(box: int):
         return capture_server.do_correct_answer(box, 5, {"sku": new_sku, "cid": cid_at(box, 5)})
 
-    with isolated_home() as home:
-        sold_one(home, 30)
-        listing = Store().read().inventory.listings[old_sku]
-        checks.equal(
-            (_counts(old_sku), listing.live_estimate),
-            ((4, 0, 4), 3),
-            "scope: 4 sent, the reading says 4 live, and one has sold since",
-        )
-        if answers(
-            checks,
-            lambda: correct_new(30),
-            "4 sent and live, 1 then sold, 1 unsent stored wrong: the 3 that stay cover the 3 still live",
-        ) is not None:
+    def moved(box: int, live: int, label: str) -> None:
+        """The unsent fifth copy moves, and no sent copy is given up."""
+        if answers(checks, lambda: correct_new(box), label) is not None:
             checks.equal(
-                (Store().read().inventory.cards["30/5"].sku, _counts(old_sku)),
-                (new_sku, (4, 0, 4)),
-                "the unsent card moves and no sent copy is given up",
+                (Store().read().inventory.cards[master.position_key(box, 5)].sku, _counts(old_sku)),
+                (new_sku, (4, 0, live)),
+                f"{label}: the unsent card moves and no sent copy is given up",
             )
+
+    with isolated_home() as home:
+        key = sold_one(home, 30)
+        checks.equal(_counts(old_sku), (4, 0, 4), "scope: 4 sent, the reading says 4 live, and 1 is marked sold")
+        refuses(
+            30, key, 1, "4 live, 1 marked sold by hand, 3 stay: the mark lowers nothing",
+            press=lambda: correct_new(30),
+        )
+        with Store().write() as snapshot:
+            snapshot.inventory.listings[old_sku].observe_live(3, "2999-01-01T00:00:00+00:00")
+        moved(30, 3, "a fresh read of 3 live, which the 3 that stay cover, lets it through")
+
+    # AN ORDER PLACED AFTER THE READING COUNTS ONCE: it lowers what may be live, and holds a copy that stays.
+    with isolated_home() as home:
+        shelf(home, 34, 5, pushed=4, live=4)
+        _open_order(old_sku, 1, "O-NEW")
+        moved(34, 4, "4 live, 1 newly ordered, 1 unsent stored wrong: the order counts once, 3 stay for 3 live")
+
+    # The same once the order's card is pulled: the card is sold, and the reading still says 4.
+    with isolated_home() as home:
+        shelf(home, 37, 5, pushed=4, live=4)
+        _open_order(old_sku, 1, "O-PULLED")
+        with Store().write() as snapshot:
+            # A pull refuses a copy with no stored identity, and the fixture's cards carry none.
+            snapshot.inventory.cards[master.position_key(37, 2)].capture_id = "cap-pulled"
+        capture_server.do_order_pull({
+            "source": "TCGplayer", "number": "O-PULLED", "sku": old_sku,
+            "targets": [{"box": 37, "index": 2, "cid": cid_at(37, 2)}],
+        })
+        moved(37, 4, "4 live, 1 ordered and pulled since the reading: the sale counts once")
+
+    # A read that leaves the figure as it was moves no `live_as_of`, and is still the latest reading.
+    with isolated_home() as home:
+        key = shelf(home, 35, 5, pushed=4, live=4)
+        live = _live_export_bytes({old_sku: 4}).decode("utf-8")
+        read = pipeline_routes.do_reconcile_live({"export": {"name": "live.csv", "content": live}, "write": True})
+        checks.equal(
+            (read.get("wrote"), _listing_and_card(key, old_sku)[1]),
+            (True, (4, 0, 4, old_reading)),
+            "scope: a later read held the listing and left its figure and its stamp",
+        )
+        _open_order(old_sku, 1, "O-BEFORE-READ", placed_at="2021-01-01T00:00:00+00:00")
+        refuses(
+            35, master.position_key(35, 5), 1,
+            "an order older than the last read that held the listing is already in its figure",
+            press=lambda: correct_new(35),
+        )
+
+    # A shipped order with no card pulled leaves its card counted as staying, so it lowers nothing either.
+    with isolated_home() as home:
+        key = shelf(home, 36, 4, pushed=4, live=4)
+        _open_order(old_sku, 1, "O-SHIPPED", status="Shipped - In Transit")
+        refuses(36, key, 1, "an order shipped with no card pulled, 3 to stay for 4 live")
 
     # An order newer than the reading takes one of the three: one copy is to come down, not two.
     with isolated_home() as home:
@@ -2203,7 +2247,7 @@ def _spare_copies_cover_live(checks: Checks) -> None:
     # What open orders still owe is not left on the shelf to cover a live copy.
     with isolated_home() as home:
         key = shelf(home, 25, 4, live=3)
-        _open_order(old_sku, 1, "O-SPARE")
+        _open_order(old_sku, 1, "O-SPARE", placed_at="2019-01-01T00:00:00+00:00")
         refuses(25, key, 1, "an open order holds the one spare copy, and no copy was sent")
 
     with isolated_home() as home:
@@ -2222,7 +2266,7 @@ def _spare_copies_cover_live(checks: Checks) -> None:
 
     with isolated_home() as home:
         key = shelf(home, 28, 5, pushed=5, live=3)
-        _open_order(old_sku, 2, "O-TWO")
+        _open_order(old_sku, 2, "O-TWO", placed_at="2019-01-01T00:00:00+00:00")
         refuses(28, key, 1, "5 on hand, 3 live, 2 owed")
 
     # A stood-down copy is on the shelf but backs no listing (D37).
@@ -2306,6 +2350,12 @@ def check_correct_answer_waits_for_live(checks: Checks) -> None:
             "then says to correct the card again",
             f"said: {said!r}",
         )
+        checks.ok(
+            re.search(r"new read of TCGplayer decides.*If it still waits, take 1 copy down", said, re.DOTALL)
+            is not None,
+            "and it says a new read decides, and only then, if it still waits, to take the copy down",
+            f"said: {said!r}",
+        )
         checks.equal(
             _listing_and_card(key, old_sku),
             before,
@@ -2342,6 +2392,11 @@ def check_correct_answer_waits_for_live(checks: Checks) -> None:
         checks.ok(
             "Take 1 Copy Off TCGplayer" in said and "next visit to Pricing" in said,
             "and it says where the check after the press runs",
+            f"said: {said!r}",
+        )
+        checks.ok(
+            "reads TCGplayer first and takes off only what is still too many" in said,
+            "and it says the press reads first and may take nothing off",
             f"said: {said!r}",
         )
         checks.ok(
