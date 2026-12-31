@@ -30,7 +30,7 @@
   .runs-body .runs-trouble-said { display: none; }
   /* A press's answer says the banner's sentence at the press, so the banner goes. It keeps its room, so no row
      of the list moves. */
-  .runs-body:has(.runs-press-said) .runs-master .runs-trouble { visibility: hidden; }
+  .runs-body:has(.runs-press-said) .runs-master .runs-trouble { display: none; }
 }
 /* Under the two-column width the list is the screen; a run opens as a pushed page. With no
    run open the "pick a run" panel is not drawn — it would only repeat, under the list, the
