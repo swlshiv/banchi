@@ -204,6 +204,10 @@ export function PositionBar({
               style={{ flexGrow: span.end - span.start + 1 }}
               title={span.section === null || span.section === undefined ? undefined : `Section ${span.section}`}
             >
+              {/* MOUNTED EVEN WITH NOWHERE TO STAND (D313): the mark eases out on the render that
+                  sells the card instead of being deleted between two frames. BEFORE THE NUMBER, so
+                  the number is drawn over the mark and stays readable where they meet. */}
+              {inOwnChip && span === own ? boxMarker : null}
               {/* THE SECTION NUMBERS BEFORE AND AFTER, on the strip itself. A chip too narrow for
                   its digits clips them (the stylesheet), and the chip still marks the run. */}
               {sectionDepth && span.section !== null && span.section !== undefined ? (
@@ -211,9 +215,6 @@ export function PositionBar({
                   {span.section}
                 </span>
               ) : null}
-              {/* MOUNTED EVEN WITH NOWHERE TO STAND (D313): the mark eases out on the render that
-                  sells the card instead of being deleted between two frames. */}
-              {inOwnChip && span === own ? boxMarker : null}
             </span>
           ))
         )}

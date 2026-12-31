@@ -246,7 +246,7 @@ Capture is 50% of the pain, a wrong sale 30%, a wrong Review answer 20%. "Q" nam
 |---|---|---|---|---|---|
 | UN-1 | The capture strip lists the whole sitting, newest first, in a scrolling strip. | Fast | `app/src/CaptureScreen.tsx`, its CSS, `app/tests/capture-undo.spec.ts` | A 36-shot case reaches capture 24 both ways. | Q1 |
 | UN-2 | A reload does not end the sitting. The store rebuilds it by the 30-minute gap. | Fast | `server/capture_server.py` (`GET /capture/sitting`), `app/src/server.ts`, `app/src/types.ts`, `CaptureScreen.tsx` | Capture, reload, and the strip still lists the sitting. | no |
-| UN-3 | "Remove just this card?" keeps its confirm. Its words say the removal is permanent and deletes the photo. | Confirm | `app/src/CaptureScreen.tsx`, `app/tests/capture-undo.spec.ts` | The dialog's text names both facts. | Q2 |
+| UN-3 | "Delete just this card?" keeps its confirm. Its words say the delete is permanent and deletes the photo. | Confirm | `app/src/CaptureScreen.tsx`, `app/tests/capture-undo.spec.ts` | The dialog's text names both facts. | Q2 |
 | UN-4 | The demo seed logs the state lines that a real capture, answer and sale log. | Both | `scripts/demo-seed.py`, a demo self-test | Every seeded card has an origin. | no |
 | UN-5 | The newest sale keeps Undo in its row and on the page. Rank replaces the clock. | Fast | `app/src/Inventory.tsx`, `Orders.tsx`, `Fulfillment.tsx`, their specs | Undo still works after a faked 60 s. A newer sale moves it. | Q1 |
 | UN-6 | A sold copy keeps its place, and its control becomes Undo (D57). The walk never advances itself. | Fast | `app/src/OrdersWalkPane.tsx`, `Fulfillment.tsx`, their specs | A rect-diff after a pull: no other row moves (D313). | no |

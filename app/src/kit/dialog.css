@@ -80,7 +80,7 @@
 
 /* dialog */
 .inv-dialog { padding: 0; }
-.inv-dialog-head { padding: var(--bn-5) var(--bn-5) 0; border-bottom: 1px solid var(--bn-line); display: flex; flex-direction: column; gap: var(--bn-1); }
+.inv-dialog-head { padding: var(--bn-5) var(--bn-5) var(--bn-3); border-bottom: 1px solid var(--bn-line); display: flex; flex-direction: column; gap: var(--bn-1); }
 .inv-dialog-title {
   font-family: var(--bn-font-display);
   font-size: var(--bn-fs-xl);

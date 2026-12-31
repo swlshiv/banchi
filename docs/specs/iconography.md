@@ -166,7 +166,7 @@ these rows, or that names a vocabulary icon `PATHS` does not draw.
 **Collisions to fix, by owner lane. This is the record of what changed and why, for the lane
 that owns the screen:**
 - `x` as a write:
-  - Capture "Remove just this card" → trash.
+  - Capture "Delete just this card" → trash.
   - Review "Close" (it stands a question down) → words, no glyph.
 - `undo` where the press is not an undo:
   - Review "Back to rows" → arrowLeft.

@@ -33,8 +33,8 @@
  *
  * `CardDetailsSection` IS MOVED WHOLE — `BoxBrowse.tsx`'s own `<details className="bn-panel
  * browse-details">` block, unchanged, now owning its own open/closed state instead of reading
- * it off `BoxBrowse.tsx`'s local `detailsOpen` — the same default (open unless `phone`) and
- * the same manual-wins-until-toggled behaviour, just kept inside the component that draws it.
+ * it off `BoxBrowse.tsx`'s local `detailsOpen`. The fold starts shut, since it repeats the head
+ * and holds a run id, and a toggle stands until the screen goes.
  */
 
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
@@ -653,16 +653,25 @@ export function CardHeroHead({
       <div className="browse-hero-text">
         <div className="browse-hero-titlerow">
           <h2 className={name === null ? 'browse-hero-name is-unnamed' : 'browse-hero-name'}>{name ?? 'Not Identified Yet'}</h2>
-          {/* THE RE-SORT BUTTON sits beside Actions, the same IconButton at the same size, so the row's
-              height is the same with it or without it (D313). Shown only while the order is stale;
-              the staleness sentence is its tooltip and accessible name. */}
-          {/* ITS ROOM IS KEPT WHILE IT IS ABSENT (D313): the button mounts after a sale, and on a wide
-              face the name wrapped to a second line to make room, growing the hero. */}
-          {figures?.rerank?.say == null ? (
-            <span className="browse-hero-rerank-room" aria-hidden="true" style={{ inlineSize: 28, flex: 'none' }} />
-          ) : (
-            <IconButton icon="refresh" className="browse-hero-rerank" label={`${figures.rerank.say}. Re-rank`} onClick={figures.rerank.onRerank} />
-          )}
+          {/* THE RE-SORT BUTTON sits beside Actions, as tall as it, so the row's height is the same with
+              it or without it (D313). It says its word, since a bare ring reads as a reload. Shown only
+              while the order is stale; the staleness sentence is its tooltip and accessible name. */}
+          {/* ITS ROOM IS KEPT WHILE IT IS ABSENT (D313): the same button stands there unseen, so the
+              name never wraps to a second line when a sale brings it. */}
+          <Button
+            variant="ghost"
+            size="sm"
+            icon="refresh"
+            className={figures?.rerank?.say == null ? 'browse-hero-rerank-room' : 'browse-hero-rerank'}
+            style={{ flex: 'none', visibility: figures?.rerank?.say == null ? 'hidden' : undefined }}
+            aria-hidden={figures?.rerank?.say == null ? true : undefined}
+            tabIndex={figures?.rerank?.say == null ? -1 : undefined}
+            title={figures?.rerank?.say ?? undefined}
+            aria-label={figures?.rerank?.say == null ? undefined : `${figures.rerank.say}. Re-Sort`}
+            onClick={figures?.rerank?.onRerank}
+          >
+            Re-Sort
+          </Button>
           {actions}
         </div>
         {/* THE META LINE: number, set, game, then rarity and finish as outline pills on the SAME
@@ -1115,8 +1124,8 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
 /* ----------------------------------------------------------------------------- the details */
 
 /** `identity · claims · provenance` — `BoxBrowse.tsx`'s own disclosure, moved whole. Owns its
- *  open/closed state (default open unless `phone`, same as before) rather than reading it off
- *  the caller, so both screens get the identical control with no prop to keep in step.
+ *  open/closed state (shut at first) rather than reading it off the caller, so both screens get
+ *  the identical control with no prop to keep in step.
  *
  *  `correctable` IS THE SCREEN'S OWN WORD, on the owner's ruling (D252):
  *  "Inventory only" — the listing-correction control shows on `#/inventory` and not on
@@ -1132,7 +1141,6 @@ export function CardDetailsSection({
   card,
   market,
   listings,
-  phone,
   boxes = [],
   correctable = false,
   standDown,
@@ -1141,14 +1149,12 @@ export function CardDetailsSection({
   readonly card: InventoryCard
   readonly market: MarketRead | undefined
   readonly listings: Readonly<Record<string, Listing>>
-  readonly phone: boolean
   readonly boxes?: readonly BoxRecord[]
   readonly correctable?: boolean
 }) {
-  const [openState, setOpenState] = useState<boolean | null>(null)
-  const open = openState ?? !phone
+  const [open, setOpen] = useState(false)
   return (
-    <details className="bn-panel browse-details" open={open} onToggle={(event) => setOpenState(event.currentTarget.open)}>
+    <details className="bn-panel browse-details" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="browse-details-summary">
         <Icon name="chevronRight" size={14} className="browse-details-chev" />
         <span className="bn-section-title">Details</span>
@@ -1518,9 +1524,8 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
           ) : (
             <div
               className="bn-panel card-correction-panel"
-              // `CatalogPanel`'s own copy promises `Esc` goes back — true on `#/review`, where
-              // the container already binds it, and not true here without this. Bound on the
-              // panel rather than the document, so it never reaches past this control.
+              // `Esc` closes the search, whose field holds the keys from its first frame. Bound on
+              // the panel rather than the document, so it never reaches past this control.
               onKeyDown={(event) => {
                 if (event.key === 'Escape') setOpen(false)
               }}
@@ -1538,6 +1543,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
                   onSearch={() => search(typed)}
                   onChoose={choose}
                   overruling
+                  takesFocus
                   busy={busy}
                 />
               </div>

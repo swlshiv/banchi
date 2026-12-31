@@ -310,7 +310,7 @@ export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestio
       className="producthistory-chart"
       viewBox={`${-GUTTER_L} 0 ${w + GUTTER_L + gutterR} ${h + GUTTER_B}`}
       role="img"
-      aria-label={`${RANGE_LABEL[range.range] ?? range.range} market buckets, with the owner's own sales marked`}
+      aria-label={`${RANGE_LABEL[range.range] ?? range.range} market prices, with your sales marked`}
     >
       {/* THREE PRICE TICKS AND THREE DATE TICKS (B7), faint guides, in reserved gutters: the viewBox
           holds them from the first paint, so nothing moves on load (D313). */}
@@ -419,23 +419,15 @@ function RangeSection({ range, fills, live, newestDay, reach }: { range: Product
   return (
     <section className="producthistory-range">
       <header className="producthistory-range-head">
-        <div className="producthistory-range-title">
-          <h3>{label}</h3>
-          <span className="producthistory-machine" data-typed>{range.range}</span>
-        </div>
+        <h3>{label}</h3>
         <span className="producthistory-span">
           {range.from ? dayDate(range.from) : '?'} → {to ? dayDate(to) : '?'}
           {width !== null ? (
-            <span className="producthistory-bucket-width">{`${width}-day bucket${width === 1 ? '' : 's'}${live ? ', as read today' : ''}`}</span>
+            <span className="producthistory-bucket-width">{`${width}-day average${width === 1 ? '' : 's'}${live ? ', as read today' : ''}`}</span>
           ) : null}
         </span>
       </header>
       <ProductChart range={range} fills={fills} lastDay={lastDay} reach={reach} />
-      <p className="producthistory-note">
-        Reported precision decays over time for a fixed sale — the same sale sits in a finer
-        bucket today than it will in a few months. This range currently reads at{' '}
-        {width ?? '?'} day{width === 1 ? '' : 's'} per bucket.
-      </p>
     </section>
   )
 }
@@ -444,11 +436,11 @@ function RangeSection({ range, fills, live, newestDay, reach }: { range: Product
 function Legend({ onRetrySales, busy }: { readonly onRetrySales?: () => void; readonly busy: boolean }) {
   return (
     <div className="producthistory-legend">
-      <span><span className="producthistory-legend-line" /> Market bucket (aggregate — many transactions this store never saw)</span>
+      <span><span className="producthistory-legend-line" /> Market price</span>
       {onRetrySales ? (
         <UnreadLine words="Your sales could not be read" onRetry={onRetrySales} busy={busy} />
       ) : (
-        <span><span className="producthistory-legend-diamond" aria-hidden="true" /> Your sale (exact — one order, one price)</span>
+        <span><span className="producthistory-legend-diamond" aria-hidden="true" /> Your sale</span>
       )}
     </div>
   )
@@ -536,7 +528,12 @@ export function historyFailureTitle(code: string): string {
  *  split at `history_begins`. Neither frame around it fetches or computes anything twice. */
 /** THE PRICES AND SALES BLOCK SITS ABOVE THE HISTORY (spec 7b), so the sheet and the routed page both
  *  get it, and it opens at once: it reads local files only. */
-export function ProductHistoryView(props: { readonly sku: string; readonly onSwitchSku: (sku: string) => void }) {
+export function ProductHistoryView(props: {
+  readonly sku: string
+  readonly onSwitchSku: (sku: string) => void
+  /** The frame's own title already says the card's name, so the view does not say it again. */
+  readonly named?: boolean
+}) {
   /* ONE ANSWER TO "DID THIS SELL": when the block above shows sales, the older notice below stays out. */
   const [sold, setSold] = useState(false)
   /* One cause, said once: a full disk or a damaged store is said by the first notice that meets it. */
@@ -549,7 +546,7 @@ export function ProductHistoryView(props: { readonly sku: string; readonly onSwi
   )
 }
 
-function HistoryBody({ sku, onSwitchSku, hasSales, saidAbove }: { readonly sku: string; readonly onSwitchSku: (sku: string) => void; readonly hasSales: boolean; readonly saidAbove: string | null }) {
+function HistoryBody({ sku, onSwitchSku, named, hasSales, saidAbove }: { readonly sku: string; readonly onSwitchSku: (sku: string) => void; readonly named?: boolean; readonly hasSales: boolean; readonly saidAbove: string | null }) {
   /* TWO READS, EACH WITH ITS OWN FAILURE: the history still draws when only the sales cannot be read. */
   const history = useRead(() => getProductHistory(sku.trim()), sku.trim())
   const sales = useRead(async () => (await getOrders()).orders, sku.trim())
@@ -596,11 +593,12 @@ function HistoryBody({ sku, onSwitchSku, hasSales, saidAbove }: { readonly sku: 
   return (
     <div className="producthistory-body">
       <header className="producthistory-product">
-        <h2>{payload.name ?? <span className="bn-mono">{payload.sku}</span>}</h2>
+        {named ? null : <h2>{payload.name ?? <span className="bn-mono">{payload.sku}</span>}</h2>}
         <div className="producthistory-product-meta">
           {payload.set_name ? <Pill tone="default">{payload.set_name}</Pill> : null}
           {payload.condition ? <Pill tone="default">{payload.condition}</Pill> : null}
-          <Pill tone={payload.source === 'archive' ? 'ok' : 'default'}>
+          {/* A date is never green: the reading's age is a fact, not a good state. */}
+          <Pill tone="default">
             {payload.source === 'archive' ? (through === null ? 'Saved history' : `Saved history, through ${dayDate(through)}`) : 'Read live, just now'}
           </Pill>
         </div>
@@ -633,6 +631,8 @@ function HistoryBody({ sku, onSwitchSku, hasSales, saidAbove }: { readonly sku: 
           {ranges.map((range) => (
             <RangeSection key={range.range} range={range} fills={withinHistory} live={payload.source === 'live'} newestDay={latestPriced(payload.ranges)?.to ?? null} reach={through} />
           ))}
+          {/* ONE CAVEAT FOR EVERY CHART: a sale's bucket widens as it ages. */}
+          <p className="producthistory-note">The market groups older sales into longer periods, so a sale shows less exactly as it ages.</p>
         </>
       ) : null}
 
@@ -682,7 +682,7 @@ function RealizedSection({ sku, saidAbove }: { readonly sku: string; readonly sa
     return (
       <section className="producthistory-realized">
         <h3>What You Got</h3>
-        <p className="producthistory-note">Start Banchi with an OrderWand sales export to compare your sales with the market.</p>
+        <p className="producthistory-note">No sales export loaded.</p>
       </section>
     )
   }
@@ -873,7 +873,7 @@ function ProductSheet({ sku, name, open = true, onClose }: SheetProps['product']
         <IconButton icon="external" label="Open as page" onClick={openAsPage} />
       }
     >
-      <ProductHistoryView sku={activeSku} onSwitchSku={setActiveSku} />
+      <ProductHistoryView sku={activeSku} onSwitchSku={setActiveSku} named={Boolean(name)} />
     </Sheet>
   )
 }

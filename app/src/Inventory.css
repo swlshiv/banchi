@@ -137,7 +137,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--bn-2);
+  justify-content: center;
   min-height: 72px;
   padding: var(--bn-3);
   border-radius: var(--bn-r-lg);
@@ -151,7 +151,5 @@
 .inventory-retire-reason:active:not(:disabled) { transform: translateY(0) scale(0.99); }
 .inventory-retire-reason:disabled { opacity: var(--bn-disabled); }
 .inventory-retire-reason[data-wide] { grid-column: 1 / -1; }
-.inventory-retire-text { display: flex; flex-direction: column; gap: var(--bn-0-5); }
 .inventory-retire-label { font-size: var(--bn-fs-base); font-weight: 700; }
-.inventory-retire-said { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
 

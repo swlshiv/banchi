@@ -241,10 +241,14 @@
   /* The scroller's bottom edge reads as a fade into the key hints rather than a cut row; the
      padding keeps the last row whole once the list is scrolled to its end. */
   padding-bottom: var(--bn-5);
+  /* The room the focus ring takes outside the list, inside the panel that clips it. */
+  margin: 0 var(--bn-0-5) var(--bn-1-5);
   mask-image: linear-gradient(to bottom, currentColor calc(100% - 18px), transparent);
   -webkit-mask-image: linear-gradient(to bottom, currentColor calc(100% - 18px), transparent);
 }
-.browse-list:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: -2px; }
+/* OUTSIDE THE LIST: drawn inside, the sticky section heads cover its top and bottom. The fade masks
+   everything past the list's edge, so it is off while the ring is drawn. */
+.browse-list:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: 0; mask-image: none; -webkit-mask-image: none; }
 
 /* THE PREVIOUS DRAWER, DIMMED, WHILE THE NEW ONE IS IN FLIGHT (owner's ruling, 2026-09-19).
  * `--bn-disabled` is the one opacity token this file already has for "on screen but not the

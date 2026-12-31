@@ -3602,7 +3602,6 @@ export function BoxBrowse({
                     card={panelRow.card}
                     market={panelRow.card.run === null ? undefined : priced[panelRow.card.run]}
                     listings={listings}
-                    phone={phone}
                     boxes={boxRecords}
                     // "Inventory only" (owner's ruling, D252): `correctable`
                     // defaults false — an allow-list of one screen — so this is the one call
@@ -3993,7 +3992,7 @@ function CardOps({
               rereadNow()
             }}
           >
-            <Icon name="refresh" size={16} /> Reread
+            <Icon name="refresh" size={16} /> Read Card Again
           </button>
           {moved ? (
             <p className="browse-menu-note">This card moved. This place keeps only the record of the move.</p>
@@ -4036,8 +4035,8 @@ function CardOps({
               )}
               <p className="browse-menu-note">
                 {terminal
-                  ? 'This card has left inventory, so it cannot be removed from its box.'
-                  : 'This card has no usable place in its box, so it cannot be removed from here.'}
+                  ? 'This card has left inventory, so it cannot be deleted from its box.'
+                  : 'This card has no usable place in its box, so it cannot be deleted from here.'}
               </p>
               {/* The note above says why an unknown origin is refused, so the server's sentence sits behind its fold. */}
               {soldSince !== null ? (
@@ -4082,7 +4081,7 @@ function CardOps({
                   setOpen('delete')
                 }}
               >
-                <Icon name="trash" size={16} /> Remove
+                <Icon name="trash" size={16} /> Delete
               </button>
             </>
           )}
@@ -4120,7 +4119,7 @@ function CardOps({
       )}
 
       {open !== 'delete' ? null : (
-        <Overlay kind="dialog" label="Remove this card" onClose={() => setOpen(null)}>
+        <Overlay kind="dialog" label="Delete this card" onClose={() => setOpen(null)}>
           <div className="inv-dialog-head">
             <span className="bn-eyebrow bn-facts">
               <span>{placeHead(row)}</span>

@@ -96,7 +96,7 @@ two names for one inode. The digest is read again from the new name before the o
 Killed anywhere, the bytes exist under at least one name, and a re-run finishes the move. No state
 exists in which a photograph has no name.
 
-**Remove and move refuse until this is done.** While the store is not stamped and a photograph is
+**Delete and move refuse until this is done.** While the store is not stamped and a photograph is
 still at a legacy address, a card that changed its number would take another card's photograph. So
 `server/capture_server.py` `_refuse_unmoved_photos` refuses, and names this command. A photograph is
 matched by its bytes, so a store whose records already shifted still moves.
