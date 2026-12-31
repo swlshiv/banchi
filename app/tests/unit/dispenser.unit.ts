@@ -1128,6 +1128,9 @@ test('Stop after an END ends it at once: the pushes the dealer makes by itself s
   await late.stop()
 })
 
+/** How a run that dealt no card ends; a run that dealt cards says only their count. */
+const SAID_OUT_OF_NONE = 'Out of cards after 0. If a card is on the stand, take it off, then press Re-baseline.'
+
 test('a COMPLETE with no landing is an empty push: it counts no card, and six end the run', async () => {
   const marks: Marks = []
   const dealer = await byHand(marks)
@@ -1141,7 +1144,7 @@ test('a COMPLETE with no landing is an empty push: it counts no card, and six en
   }
   await advance(10_000)
   expect(starts()).toBe(6)
-  expect(read(dealer).said).toBe('Out of cards after 0')
+  expect(read(dealer).said, 'a run of no cards does not say what to do about a card on the stand').toBe(SAID_OUT_OF_NONE)
   expect(marks, 'a photo of a card that never landed').not.toContain('photo-taken')
   expect(heard(dealer, marks), 'the trace holds no word of an empty push').toMatch(/empty/i)
 })
@@ -1242,7 +1245,7 @@ test('a fire the dealer refuses is no landing: END after it counts no card', asy
     await say('MOTOR:END', 540)
   }
   await advance(10_000)
-  expect(`${starts()} pushes, ${read(dealer).said}`).toBe('6 pushes, Out of cards after 0')
+  expect(`${starts()} pushes, ${read(dealer).said}`).toBe(`6 pushes, ${SAID_OUT_OF_NONE}`)
   expect(camera(dealer)[0], 'the log calls an END push with a bare fire a landing').toBe('fired')
 
   // the same fire, and then a COMPLETE with no landing: the log must not say why the photo is missing with `landed`
@@ -1430,7 +1433,8 @@ async function play(order: Word[]): Promise<string | null> {
     await advance(10_000)
     if (starts() !== n) return `a push after the run was over (${over})`
     if (read(dealer).state === 'dealing') return `still dealing after the run was over (${over})`
-    if (over === 'out' && read(dealer).said !== `Out of cards after ${cards}`) return `said "${read(dealer).said}"`
+    const out = cards === 0 ? SAID_OUT_OF_NONE : `Out of cards after ${cards}`
+    if (over === 'out' && read(dealer).said !== out) return `said "${read(dealer).said}"`
     if (over === 'unsaved' && !/not saved/i.test(read(dealer).said)) return `said "${read(dealer).said}"`
   }
   if (rig.overlaps > 0) return 'two pushes unanswered at once'
