@@ -3290,6 +3290,9 @@ def run() -> Result:
     )
 
     _check_rank_by_claims(c)
+    _check_offer_puts_a_promo_after_a_base_card(c)
+    _check_offer_puts_the_claimed_finish_first(c)
+    _check_offer_keeps_the_printed_card_first(c)
     _check_name_alternatives_ranks_before_cut(c)
     _check_widen_scoped_to_named_reasons(c)
     _check_near_mint_candidates(c)
@@ -3443,6 +3446,184 @@ def _check_set_code_breaks_a_tie_only_without_conflict(c: Checks) -> None:
         _rune_outcome(fixture, _rune_card(hint="Unleashed")),
         (False, ("Unleashed",)),
         "control: the hint alone settles exactly as it did before the code existed",
+    )
+
+
+# ------------------------------------------------------------ the order of a queued card's offer
+#
+# Invented names and SKUs on rows cloned off one real row each. The export order is the order the
+# rows are written in, so each case can put the row that must not stand first at the top.
+BUNDLE_SET = "Secret Garden"
+STARTER_SET = "Origins: Proving Grounds"  # a real set that `set_aliases` does not name by code
+
+
+def _offer_row(sku, set_name, number="001/298", name="Zorblat Keeper", foil=False, rarity="Common",
+               fixture=RIFTBOUND_FIXTURE):
+    base = next(
+        r for r in tcgcsv.read_export(REPO_ROOT / fixture).rows
+        if r[tcgcsv.CONDITION_COLUMN] == "Near Mint" and r[tcgcsv.NUMBER_COLUMN]
+    )
+    return dict(base, **{
+        tcgcsv.SKU_COLUMN: sku, tcgcsv.SET_COLUMN: set_name, tcgcsv.NAME_COLUMN: name,
+        tcgcsv.NUMBER_COLUMN: number, tcgcsv.RARITY_COLUMN: rarity,
+        tcgcsv.CONDITION_COLUMN: "Near Mint Foil" if foil else "Near Mint",
+    })
+
+
+def _pair(prefix, set_name, **kwargs):
+    """One printing's two rows, normal before foil, as an export writes them."""
+    return [
+        _offer_row(f"{prefix}-normal", set_name, **kwargs),
+        _offer_row(f"{prefix}-foil", set_name, foil=True, **kwargs),
+    ]
+
+
+def _check_offer(c, what, rows, reason, order, game="riftbound", **fields) -> None:
+    """Join one card over `rows` and read the queue entry the store keeps."""
+    header = tcgcsv.read_export(REPO_ROOT / RIFTBOUND_FIXTURE).header
+    catalog = join.Catalog.from_export(tcgcsv.Export(header=header, rows=tuple(rows)), game)
+    card = join.IdentifiedCard(**{
+        "position": join.Position(box=BOX, index=401), "name": "Zorblat Keeper",
+        "number": "001/298", "printed_total": None, "photo": f"captures/box{BOX}/0401.jpg",
+        "confidence": "high", "game": game, **fields,
+    })
+    report = join.join_batch([card], catalog, router=join.default_router())
+    entry = resolve.queue_entry(report.queued[0]) if report.queued else None
+    c.equal(
+        (list(report.matches), entry.reason if entry else None),
+        ([], reason),
+        f"{what}: the card is asked for the same reason, and nothing is listed",
+    )
+    c.equal(
+        [row["sku"] for row in entry.candidates] if entry else [],
+        order,
+        f"{what}: the order of the offered cards",
+    )
+
+
+def _check_offer_puts_a_promo_after_a_base_card(c: Checks) -> None:
+    c.note("")
+    c.note("QUEUE OFFER — a promo or bundle card never stands before a base card (pipeline/join.py)")
+    promo = _offer_row("promo", PROMO_SET)
+    bundle = _offer_row("bundle", BUNDLE_SET)
+    base = _offer_row("base", "Origins")
+    _check_offer(
+        c, "a base card, a promo and a bundle card of one number",
+        [promo, bundle, base], routing.SET_AMBIGUOUS, ["base", "promo", "bundle"],
+    )
+    _check_offer(
+        c, "Proving Grounds is a real set, and ties keep the export's order",
+        [promo, _offer_row("starter", STARTER_SET), base], routing.SET_AMBIGUOUS,
+        ["starter", "base", "promo"],
+    )
+    _check_offer(
+        c, "no claim, base sets only: the export's order, not the names'",
+        [_offer_row("unleashed", "Unleashed"), base, _offer_row("spiritforged", "Spiritforged")],
+        routing.SET_AMBIGUOUS, ["unleashed", "base", "spiritforged"],
+    )
+    _check_offer(
+        c, "a Promo rarity claim puts the promo first, and the base card still beats the bundle",
+        [bundle, base, _offer_row("claimed-promo", PROMO_SET, rarity="Promo")],
+        routing.SET_AMBIGUOUS, ["claimed-promo", "base", "bundle"],
+        rarity_claim=("Promo",),
+    )
+    # The name's rows before the number's row (D253). Within the name's rows the same order holds.
+    named = [
+        _offer_row("name-bundle", BUNDLE_SET, number="002/298"),
+        _offer_row("name-promo", PROMO_SET, number="003/298"),
+        _offer_row("name-base", "Origins", number="004/298"),
+        _offer_row("number-row", "Spiritforged", number="050/298", name="Quillon Drake"),
+    ]
+    _check_offer(
+        c, "a disputed name: the name's base card leads, the number's card stays last",
+        named, routing.NAME_DISPUTED, ["name-base", "name-bundle", "name-promo", "number-row"],
+        number="050/298",
+    )
+    _check_offer(
+        c, "a set hint for the promo's set puts the promo first",
+        named, routing.NAME_DISPUTED, ["name-promo", "name-base", "name-bundle", "number-row"],
+        number="050/298", set_hint=PROMO_SET,
+    )
+    # Riftbound only: Pokemon's set table is partial, so it says nothing about promos there.
+    pokemon = {"number": "001/100", "fixture": SOURCE_FIXTURE}
+    _check_offer(
+        c, "Pokemon: a set the table does not name keeps its place",
+        [
+            _offer_row("unlisted", "SV07: Stellar Crown", **pokemon),
+            _offer_row("listed", "SV09: Journey Together", **pokemon),
+        ],
+        routing.SET_AMBIGUOUS, ["unlisted", "listed"],
+        game="pokemon", number="001", printed_total="100",
+    )
+
+
+def _check_offer_puts_the_claimed_finish_first(c: Checks) -> None:
+    c.note("")
+    c.note("QUEUE OFFER — the camera's claimed finish orders it, with or without a rarity claim")
+    one_set = _pair("base", "Origins")
+    unsure = join.MatcherPick(code="below_floor")
+    foil_first = ["base-foil", "base-normal"]
+    _check_offer(
+        c, "second look unsure, foil claimed, no rarity claim",
+        one_set, routing.SECOND_LOOK_UNSURE, foil_first,
+        metadata_finish=("foil",), second_look=unsure,
+    )
+    _check_offer(
+        c, "second look unsure, foil claimed, with a rarity claim",
+        one_set, routing.SECOND_LOOK_UNSURE, foil_first,
+        metadata_finish=("foil",), second_look=unsure, rarity_claim=("Common",),
+    )
+    _check_offer(
+        c, "low confidence, foil claimed",
+        one_set, routing.LOW_CONFIDENCE, foil_first,
+        metadata_finish=("foil",), confidence="low",
+    )
+    _check_offer(
+        c, "low confidence, no claim: the export's order",
+        one_set, variant.AMBIGUOUS_NO_SIGNAL, ["base-normal", "base-foil"],
+        confidence="low",
+    )
+    # The promo order comes before the finish order.
+    _check_offer(
+        c, "foil claimed, the promo listed first: every base row leads, its foil first",
+        _pair("promo", PROMO_SET) + _pair("base", "Origins"), routing.SET_AMBIGUOUS,
+        ["base-foil", "base-normal", "promo-foil", "promo-normal"],
+        metadata_finish=("foil",),
+    )
+    _check_offer(
+        c, "foil claimed, a disputed name: both orders inside the name's rows, the number's row last",
+        _pair("name-promo", PROMO_SET, number="002/298")
+        + _pair("name-base", "Origins", number="003/298")
+        + _pair("number", "Spiritforged", number="050/298", name="Quillon Drake"),
+        routing.NAME_DISPUTED,
+        ["name-base-foil", "name-base-normal", "name-promo-foil", "name-promo-normal",
+         "number-foil"],
+        number="050/298", metadata_finish=("foil",),
+    )
+    # The paid read's rows stay before the free reader's pick, though the pick is a base-set foil.
+    _check_offer(
+        c, "two readers differ, foil claimed: the paid card's rows, then the free pick",
+        _pair("paid-promo", PROMO_SET)
+        + [_offer_row("pick-foil", "Origins", number="002/298", name="Quillon Drake", foil=True)],
+        routing.READERS_DISAGREE, ["paid-promo-foil", "paid-promo-normal", "pick-foil"],
+        metadata_finish=("foil",),
+        second_look=join.MatcherPick(
+            code="below_floor", name="Quillon Drake", number="002/298", set="Origins"
+        ),
+    )
+
+
+def _check_offer_keeps_the_printed_card_first(c: Checks) -> None:
+    c.note("")
+    c.note("QUEUE OFFER — `print_disagrees` keeps its order: the printed card, then the other")
+    _check_offer(
+        c, "the print names another card, foil claimed",
+        _pair("printed", "Origins", number="002/298", name="Quillon Drake")
+        + _pair("stored", "Origins"),
+        routing.PRINT_DISAGREES,
+        ["printed-foil", "printed-normal", "stored-foil", "stored-normal"],
+        metadata_finish=("foil",),
+        printed=join.PrintRead(code="OGN", number="002/298", names=("Quillon Drake",)),
     )
 
 
