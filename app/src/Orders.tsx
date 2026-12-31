@@ -3406,7 +3406,7 @@ function BacklogPrompt({
   /* IT MATCHES THE POSITIVE AND FAILS CLOSED (`isShipped`, D113). A live order swept into a bulk close is
      the one outcome this control must never produce, so a status it does not recognize, and none at all,
      are left open and visible. */
-  const candidates = useMemo(() => open.filter((row) => isShipped(row.status)), [open])
+  const candidates = useMemo(() => open.filter((row) => isShipped(row.status) || /^completed/i.test(row.status ?? '')), [open])
   const statuses = useMemo(
     () => [...new Set(candidates.map((row) => row.status))].sort(),
     [candidates],
@@ -4106,7 +4106,7 @@ function PullStage({
   }, [viewQuery])
   const [restAtMount] = useState(() => !['show', 'status', 'buyer', 'order', 'q', 'unknown'].some((key) => viewQuery.has(key)))
   const pullableAtRest = restAtMount && !IS_DEMO
-  const [hideUnpullable, setHideUnpullable] = useViewFlag('pullable', pullableAtRest)
+  const [hideUnpullable, setHideUnpullable] = useViewFlag('pullable', false)
 
   /* THE SECOND TIER'S CACHE: real picks and places, fetched on demand for exactly the orders
    *  this screen is looking at (`POST /orders/picks`, `server/capture_server.py:do_orders`'s
@@ -4327,7 +4327,7 @@ function PullStage({
      view was last set by an explicit input (the same moment `take` below is retaken), and stays
      shown until the next one. A buyer who BECOMES pullable still shows at once. */
   const kept = (group: BuyerGroup) => groupPullable(group) || pinned.has(group.key)
-  const passesPullable = (group: BuyerGroup) => !hideUnpullable || kept(group)
+  const passesPullable = (group: BuyerGroup) => (!hideUnpullable || kept(group)) && !(restAtMount && group.open.length > 0 && group.open.every((o) => /^(shipped|completed)/i.test(o.status ?? '')))
   const passesHide = (group: BuyerGroup) => passesHideUnknown(group, hideUnknown, answers) && passesPullable(group)
   /* A shortage two buyers share is neither buyer's own, so their pills stay as they are. "Partly picked" still lists
      them: Home counts their orders (`missingCopies`), and its press opens this list. */
