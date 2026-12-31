@@ -30,7 +30,7 @@ process.env.BANCHI_HARNESS ??= '1'
 // So reuse now needs proof, not a port: `globalSetup` runs after the `webServer` is up and
 // refuses the whole run unless that server names THIS checkout (`checkoutIdentity.ts`).
 export default defineConfig({
-  testDir: './tests',
+  testDir: './tests', repeatEach: 60,
   globalSetup: './checkoutIdentity.ts',
   fullyParallel: true,
   // TWO REPORTERS, AND THE SECOND ONE IS FOR A READER WHO IS NOT WATCHING.

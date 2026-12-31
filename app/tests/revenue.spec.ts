@@ -2383,6 +2383,7 @@ for (const width of [1440, 820]) {
     const press = page.locator('.revenue-bar-head .bn-sort .bn-pick')
     const panel = page.locator('[data-bn-pick-panel]')
     await expect(page.locator('.revenue-table tbody tr')).toHaveCount(3)
+    await settleMotion(page)
 
     await press.evaluate((el) => el.scrollIntoView({ block: 'start' }))
     await press.click()
