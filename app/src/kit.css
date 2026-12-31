@@ -1489,6 +1489,13 @@ button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through
   .bn-notice-tight:has(.bn-notice-body) .bn-notice-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
+/* ---- a press's answer ------------------------------------------------------------------- */
+/* What a press answered, on a ground in the tone of the pill that names it. The screen lays it out. */
+.bn-result { border-radius: var(--bn-r-lg); }
+.bn-result-ok { background: var(--bn-ok-tint); }
+.bn-result-warn { background: var(--bn-warn-tint); }
+.bn-result-danger { background: var(--bn-danger-tint); }
+
 /* ---- the status slot (Page) ---------------------------------------------------------------
    AT LEAST one notice high whether or not a notice is in it (D313), and that height is exactly
    what the one-line notice above draws at this tier. */
