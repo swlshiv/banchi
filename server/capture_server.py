@@ -9695,10 +9695,11 @@ def _sent_copy_listing(
     ONE PHYSICAL COPY IS NEVER LISTED UNDER TWO SKUS. So the act waits only where the copies left
     for sale under the old SKU are fewer than `live`: the copies on hand that can back it, less
     those `leaving`, less those open orders hold. `live` counts at its face value, whatever its
-    age. Where enough stay, a copy counts as sent only where its SKU has fewer copies unsent than
-    are `leaving` (D147): nothing says which copy went, so while enough are unsent the act takes
-    those. `leaving` is more than one only for an act that moves several copies off one SKU. An
-    unreadable count raises.
+    age, and so does each copy sent since what is live was last read
+    (`server/send_routes.unchecked_sent`). Where enough stay, a copy counts as sent only where its
+    SKU has fewer copies unsent than are `leaving` (D147): nothing says which copy went, so while
+    enough are unsent the act takes those. `leaving` is more than one only for an act that moves
+    several copies off one SKU. An unreadable count raises.
 
     A STOOD-DOWN CARD CAN BACK NO LISTING (D37). It is in no pool, so it keeps no other copy's
     listing alive, and moving it takes nothing out of the pool.
@@ -9716,19 +9717,22 @@ def _sent_copy_listing(
     if unsent and moving <= 0:
         return None
     stay = len(pool.keys) - moving - snapshot.ledger.open_quantity(card.sku)
-    take_down = min(entry.live, entry.live - stay)
+    unchecked, receipts = send_routes.unchecked_sent(str(card.sku), entry, snapshot.send_claims)
+    live = entry.live + unchecked
+    take_down = min(live, live - stay)
     if take_down > 0:
-        raise _still_live(snapshot, key, card, take_down, leaving, then=then)
+        raise _still_live(snapshot, key, card, take_down, leaving, receipts, then=then)
     return None if unsent else entry
 
 
 def _still_live(
-    snapshot, key: str, card: master.Card, take_down: int, leaving: int, *, then: str
+    snapshot, key: str, card: master.Card, take_down: int, leaving: int, unchecked: List[dict], *, then: str
 ) -> BadRequest:
     """The `old_sku_still_live` refusal: how many live copies must come down, and the way to do it.
     With a seller sign-in that way is the app's own take-off, and `data.take_offs` carries what the
     screen needs to offer the press (`server/send_routes.do_master_take_off`). A take-off already
-    outstanding says where it is instead (`server/send_routes.waiting_take_off_says`)."""
+    outstanding says where it is instead (`server/send_routes.waiting_take_off_says`). Where
+    `unchecked` sends may hold live copies, no number is known yet, so it names the check instead."""
     box, index = (int(part) for part in key.split("/"))
     copies = "1 copy" if take_down == 1 else f"{take_down} copies"
     said = (
@@ -9739,6 +9743,12 @@ def _still_live(
     waiting = send_routes.waiting_take_off_says(card.sku, then)
     if waiting is not None:
         said += f" {waiting}"
+    elif unchecked:
+        said = (
+            f"The listing of {join.said_place(snapshot.inventory, box, index)} was sent to TCGplayer, and what is "
+            f"live has not been checked since. Every copy sent may be live, so too few copies would stay here to "
+            f"cover them. {send_routes.unchecked_send_says(unchecked, then)}"
+        )
     elif send_routes._has_session():
         press = "1 Copy" if take_down == 1 else f"{take_down} Copies"
         minutes = int(send_routes._lag().total_seconds() // 60)

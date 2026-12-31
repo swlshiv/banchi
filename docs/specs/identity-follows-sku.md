@@ -427,7 +427,7 @@ For a held card, the owner gives one of two answers.
   is `identity_confirmed`. `{"undo": true}` returns the card to `identity_source = read` (D28's shape).
 - **The listing is the wrong card.** This is the D252 correction. It sets a new SKU. It releases the old SKU through
   `Listing.release` (D34), but only for a sent copy. An unsent copy releases nothing. The correction waits while the
-  copies that stay under that SKU are fewer than are live (`old_sku_still_live`). It records `bound_by=correction`.
+  copies that stay under that SKU are fewer than are live, or may be live after a send (`old_sku_still_live`). It records `bound_by=correction`.
 
 On `#/review`, `do_review_answer` routes a `listing_disputed` answer. The card's own current SKU goes to confirm. Any
 other SKU goes to the correction. The server routes it, so no screen can pick the wrong one.
