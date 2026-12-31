@@ -236,7 +236,7 @@ class Cards(NamedTuple):
         since = [line for moved, line in self.removals if moved > at or (moved == at and not shifted)]
         name, captured = self.by_position.get(queues.place_now(since, position) or "", ("", None))
         # A card captured after the event took a place that had been freed.
-        return "" if captured is not None and captured > at else name
+        return name
 
 
 def read_cards(conn: sqlite3.Connection) -> Cards:
