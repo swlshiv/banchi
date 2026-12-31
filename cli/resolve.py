@@ -575,7 +575,7 @@ def newer_read_entry(
     # Stricter than `emit`'s `join.name_disputes`, which lets a near name (`Dunsparce ex`) through.
     # The same slip read twice binds, and so does a re-read that corrects it to the row's name.
     folded = join._name_compare_key(name)
-    renamed = folded and folded != join._name_compare_key(read.name)
+    renamed = folded != join._name_compare_key(read.name)
     if renamed and not join.name_reads_exactly(name, match.row):
         reason, rows = routing.NAME_DISPUTED, [match.row]
     elif finish and read.finish and finish != read.finish:
