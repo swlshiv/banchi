@@ -38,8 +38,14 @@ const realNow = Date.now
 let now = 0
 let timers: Timer[] = []
 let nextId = 1
+let installed = false
 
+/* Installed by the first `reset` of a case, never in a `beforeEach`: the runner sets the case's own
+ * timeout with the global `setTimeout` as the body starts, and a fake clock would hold that timer and
+ * fire it once `advance` walked far enough. */
 function installClock(): void {
+  if (installed) return
+  installed = true
   now = 1_000_000
   timers = []
   globalThis.setTimeout = ((fn: () => void, ms = 0) => {
@@ -48,11 +54,14 @@ function installClock(): void {
     return id as never
   }) as never
   globalThis.clearTimeout = ((id: number) => {
+    // the runner clears its real timer while the fake is still in place
+    if (typeof id !== 'number') return realClearTimeout(id)
     timers = timers.filter((t) => t.id !== id)
   }) as never
   Date.now = () => now
 }
 function restoreClock(): void {
+  installed = false
   globalThis.setTimeout = realSetTimeout
   globalThis.clearTimeout = realClearTimeout
   Date.now = realNow
@@ -95,6 +104,7 @@ const rig = {
 }
 
 function reset(pairs: Pair[], latency = 0): void {
+  installClock()
   Object.assign(rig, { pairs, next: 0, writes: [], rejected: [], latency, inFlight: 0, maxInFlight: 0, notify: [], down: [], saver: null, manual: false, unanswered: false, overlaps: 0 })
 }
 function emit(text: string): void {
@@ -200,7 +210,6 @@ async function connected(pairs: Pair[], latency = 0, autoSave = true): Promise<D
 }
 
 test.describe.configure({ mode: 'serial' })
-test.beforeEach(installClock)
 test.afterEach(() => {
   restoreClock()
   expect(rig.rejected, 'a write was rejected by the fake dispenser').toEqual([])
