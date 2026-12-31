@@ -4956,7 +4956,7 @@ function PullStage({
         /* Read from the buyers, not the view: no pick, search or walk press changes the bar's rows. */
         ownRow: !IS_DEMO && restAtMount && allGroups.some((group) => !waits(group)),
         aside: {
-          count: heldEmpty ? 0 : shippedCount,
+          count: shippedCount,
           words: 'with orders shipped or completed',
           press: 'Show Shipped',
           undo: 'Hide Shipped',
