@@ -251,11 +251,11 @@ export function BoxIdentity({
         {censusStats.length === 0 ? null : (
           <div className="boxops-stats bn-stat-row">
             {censusStats.map((stat) => (
-              <Stat key={stat.key} value={stat.value.toLocaleString('en-US')} label={stat.label} className="boxops-stat" valueClassName="bn-live-count bn-live-count-start" />
+              <Stat key={stat.key} value={String(stat.value)} label={stat.label} className="boxops-stat" valueClassName="bn-live-count bn-live-count-start" />
             ))}
           </div>
         )}
-        {censusNotes.map((note) => (
+        <span ref={(el) => { if (!el) return; setTimeout(() => { const line = el.parentElement!; const s = [...line.querySelectorAll('.boxops-stat')].map((n) => Math.round(n.getBoundingClientRect().width * 10) / 10); el.textContent = ' W' + line.getBoundingClientRect().width + ' S' + s.join('/') + ' F' + [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family + f.weight).join('|') }, 500) }} />{censusNotes.map((note) => (
           <span key={note} className="boxops-identity-note">
             {note}
           </span>

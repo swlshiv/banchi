@@ -125,7 +125,7 @@
   padding: var(--bn-4);
   border-bottom: 1px solid var(--bn-line);
   background: var(--bn-surface-3);
-  animation: bn-page-in var(--bn-t) var(--bn-ease-out) both;
+  
   /* A title may hold a box name as one word, and a name longer than the line still wraps. */
   overflow-wrap: break-word;
 }
