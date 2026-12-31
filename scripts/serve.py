@@ -844,6 +844,8 @@ def build_app(root: Path = REPO_ROOT) -> bool:
     applied to the other language, for its reason: auto-build guarantees this sees half-written
     code, and taking the app down for it would be worse than serving yesterday's.
     """
+    if not (root / DIST).exists() and (root / DIST_PREV).exists():
+        os.replace(root / DIST_PREV, root / DIST)
     if npm_install_owed(root):
         log(f"{BUILD_PREFIX} package-lock.json moved — npm ci")
         mark_install_owed(NPM_OWED, root)
@@ -887,8 +889,12 @@ def build_app(root: Path = REPO_ROOT) -> bool:
         (nxt / BUILD_STAMP).write_text(f"{stamp}\n", "utf-8")
     try:
         if (root / DIST).exists():
-            os.replace(root / DIST, prev)
-        os.replace(nxt, root / DIST)
+            import ctypes
+            libc = ctypes.CDLL(None, use_errno=True)
+            if libc.renameat2(-100, bytes(nxt), -100, bytes(root / DIST), 2):
+                raise OSError(ctypes.get_errno(), "exchange")
+        else:
+            os.replace(nxt, root / DIST)
     except OSError as exc:
         log(f"{BUILD_PREFIX} could not swap the build in: {exc}")
         write_build_verdict("fail", f"swap failed: {exc}", root)
