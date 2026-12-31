@@ -1021,6 +1021,8 @@ function BoxSheet({
                     : boundHelp
                 }
               />
+              {/* The store's fill and next index have no tile: each counts the cards that left, so neither is
+                  a card number. */}
             </SettingsFigures>
 
             {record.sections.length > 0 && record.sections_detail.length === 0 ? (

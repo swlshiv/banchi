@@ -1543,8 +1543,9 @@ def _list_here(game: str) -> bool:
 
 def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> list:
     """The rows of ONE band count, for its sheet (`docs/specs/identify-engine-pick.md`, 10.2): one `cards` select per 500 keys,
-    one `boxes` select, and for matched and unadopted one `identifications` select per 500. Position order (box, then slot). The box name and
-    the slot only: no layout walk. A paid card's code is its stored reason, `game_not_served` for a game the reader does not
+    one `boxes` select, and for matched and unadopted one `identifications` select per 500. Position order (box, then slot). A row says its
+    place as Inventory does, by box name, section and card number (`cli/resolve.py` `box_views`, over the boxes of these rows only);
+    both numbers are None where none can be said. A paid card's code is its stored reason, `game_not_served` for a game the reader does not
     serve, and None for a mark made before reasons were kept. A set-aside card carries the cause kept
     for it ("" where none was), whether it has a product, and its name where it has one. A not-filed card names its game, and
     says whether today's list of that game is here."""
@@ -1581,9 +1582,18 @@ def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> lis
         if boxes else {}
     )
     lists = {game: _list_here(game) for *_, game in found.values()} if detail == "unadopted" else {}
+    # The box walk reads over the poll's own read-only connection, so the sheet's read opens no second store.
+    shelf = master.Inventory(
+        cards=Rows(master.Inventory.CARDS, source=store_db.source(conn, master.Inventory.CARDS.name), track=False),
+        boxes=Rows(master.Inventory.BOXES, source=store_db.source(conn, master.Inventory.BOXES.name), track=False),
+    )
+    views = run_resolve.box_views(shelf, boxes=boxes)
     rows = []
     for key, (box, idx, cid, hint, claim, game) in sorted(found.items(), key=lambda kv: (kv[1][0], kv[1][1])):
+        # A pooled card has no section or card number (D24). A card that has left keeps its section only.
+        at = views[box].at(box, idx) if box in views and join.is_located(game) else None
         row = {"key": key, "box": box, "box_name": names.get(box) or f"Box {box}", "index": idx, "cid": cid, "set_hint": hint,
+               "section": None if at is None else at.section, "card": None if at is None else at.card,
                "rarity_claim": json.loads(claim) if isinstance(claim, str) else None}
         if detail == "paid":
             if games_of.get(key) not in matchconst.SERVED_GAMES:
@@ -2658,7 +2668,7 @@ def _spawn(send: Send, captures) -> dict:
         raise PipelineRefusal(
             HTTPStatus.INTERNAL_SERVER_ERROR,
             "spawn_failed",
-            f"Could not start the identify run for {send.selection.sentence()} because {files.plain_cause(exc)}. Try again, and if it repeats, restart the app on the Mac.",
+            f"Could not start the identify run for {send.selection.sentence(_naming_inventory(send.selection))} because {files.plain_cause(exc)}. Try again, and if it repeats, restart the app on the Mac.",
         ) from None
     # WRITTEN ONCE THE CHILD IS HELD: an app run with no child and no batch reads as failed.
     run.set(started_by="app")
