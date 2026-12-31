@@ -250,7 +250,6 @@ export function FilterBar<K extends string = string>({
     onChange(Object.fromEntries(facets.map((facet) => [facet.key, restPicks(facet)])))
     if (typed !== '') search?.onChange('')
     for (const one of hidesMoved) one.onChange(one.defaultChecked ?? false)
-    if (aside?.shown === true) aside.onChange(false)
   }
 
   return (

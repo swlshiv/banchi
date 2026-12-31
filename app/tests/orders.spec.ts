@@ -9638,7 +9638,12 @@ for (const width of [1440, 820]) {
       /* A typed search moves the view too, and draws Clear. */
       await searchBox(page).fill('erin')
       await expect(clear).toHaveCount(1)
-      await searchBox(page).fill('')
+      /* Clear takes the shipped buyers off with the search. */
+      await clear.click()
+      await expect(line).toContainText('4 of 9 buyers')
+      await expect(row('Erin'), 'Clear leaves a shipped buyer in the list').toHaveCount(0)
+      await line.getByRole('button', { name: 'Show Shipped' }).click()
+      await expect(row('Erin')).toHaveCount(1)
       await hide.click()
       await expect(line).toContainText('4 of 9 buyers')
       await expect(row('Erin'), 'Hide Shipped leaves a shipped buyer in the list').toHaveCount(0)
