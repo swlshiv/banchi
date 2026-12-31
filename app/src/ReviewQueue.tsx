@@ -51,7 +51,7 @@ import {
   unconfirmedWrite,
   unconfirmedLine,
   PRICES_LOST_CODE,
-  PRICES_LOST_LINE,
+  PRICES_LOST_RETRY_LINE,
 } from './server'
 import {
   Button,
@@ -1362,11 +1362,13 @@ export function ReviewQueue() {
   const bandUnread = {
     count: statusUnread || pendingFailure !== null,
     cost: priced && runsRead.failure !== null && runsRead.data === null,
-    busy: statusRead.busy || runsRead.busy,
+    queues: rows === null && refusal !== null,
+    busy: statusRead.busy || runsRead.busy || (rows === null && refusal !== null && loading),
     onRetry: () => {
       if (statusRead.failure !== null) retryStatus()
       if (runsRead.failure !== null) retryRuns()
       if (pendingFailure !== null) setCountTry((n) => n + 1)
+      if (rows === null && refusal !== null) setReloads((n) => n + 1)
     },
   }
 
@@ -2550,7 +2552,7 @@ export function ReviewQueue() {
           loaded size from the first paint, so nothing below it moves (D313). */}
       {pendingFailure === null ? null : (
         <Notice tone={failureTone(pendingFailure)} title={pendingFailure.message} code={pendingFailure.code} className="review-identify-refusal">
-          The cards waiting to be read could not be counted, so nothing can be identified from here yet.
+          The cards waiting to be read could not be counted, so the full list of them cannot be identified from here yet.
         </Notice>
       )}
       <ReviewBand
@@ -4539,9 +4541,13 @@ function RunLinks({ rows, onOpen }: { readonly rows: readonly MovedRun[]; readon
   return (
     <ul>
       {rows.map((row) => (
-        <li key={row.run}>
+        <li key={`${row.run}/${row.game_display ?? ''}`}>
           <a href={`#/runs?run=${encodeURIComponent(row.run)}`} onClick={(event) => openHere(event, row.run)}>
-            <span>{runTitle(row, rows)}</span> <span className="review-recheck-runs-count">{nounCount(row.left, 'card')}</span>
+            <span>{runTitle(row, rows)}</span>{' '}
+            <span className="review-recheck-runs-count">
+              {row.game_display === undefined ? '' : `${row.game_display}, `}
+              {nounCount(row.left, 'card')}
+            </span>
           </a>
         </li>
       ))}
@@ -4669,11 +4675,15 @@ function QueueRefresh({
   /* Cards of a count that no run holds, so no link reaches them. */
   const unlinked = (total: number, runs: readonly MovedRun[]) => {
     const rest = total - runs.reduce((sum, row) => sum + row.left, 0)
-    return rest > 0 ? ` ${rest} of them ${rest === 1 ? 'is' : 'are'} in no run.` : ''
+    if (rest <= 0) return ''
+    return total === 1 ? ' It is in no run.' : ` ${rest} of them ${rest === 1 ? 'is' : 'are'} in no run.`
   }
+  const openLinks = (runs: readonly MovedRun[]) => (runs.length === 1 ? 'open the run below' : `open each of the ${runs.length} runs below`)
   /* The cards with no export are said once the price file is back: fetching one is refused while it is lost. */
   const { lost } = held
   const unread = lost === undefined ? held.no_export : undefined
+  const manyGames = new Set(unread?.games ?? unread?.runs.map((row) => row.game_display)).size > 1
+  const unreadGames = unread?.total === 1 ? 'its game' : manyGames ? 'their games' : 'their game'
   /* A refusal that the notices below explain draws no console of its own. */
   const explained = lost !== undefined || unread?.stopped === true
   const tryAgain = () => void send(false)
@@ -4712,8 +4722,8 @@ function QueueRefresh({
           <span>free</span>
         </span>
         <p className="review-recheck-says">
-          Re-resolves every waiting card against the current export. A card it can place gets
-          its product and leaves Review, unless something it needs is missing.{' '}
+          Re-resolves every waiting card against every saved Product List. A card it can place
+          gets its product and leaves Review, unless something it needs is missing.{' '}
           {/* The line above the run links holds the steps once there are links to press. */}
           {moved.total === 0 ? 'To price it, open Runs, open its run, open its Match step and press Fetch from TCGplayer. ' : null}
           The rest stay, often with a better reason.{' '}
@@ -4772,7 +4782,7 @@ function QueueRefresh({
             retryLabel="Try Again"
             onRetry={tryAgain}
           >
-            {PRICES_LOST_LINE}
+            {PRICES_LOST_RETRY_LINE}
           </Retry>
         ) : explained ? null : refused !== null ? (
           <Notice tone="danger" title="The re-check refused" code={`exit ${refused}`}>
@@ -4784,7 +4794,7 @@ function QueueRefresh({
           </Notice>
         ) : applied ? (
           <Notice tone="ok" title="Nothing to change">
-            {/* A card with no card list was not checked, so the sentence speaks of the others. */}
+            {/* A card with no Product List was not checked, so the sentence speaks of the others. */}
             {unread === undefined ? 'Every waiting card' : 'Every other waiting card'} already reads this way, so nothing was written.
           </Notice>
         ) : (
@@ -4801,7 +4811,7 @@ function QueueRefresh({
           <div className="review-recheck-runs">
             <Notice
               tone="warn"
-              title={`${nounCount(unread.total, 'card')} ${unread.total === 1 ? 'stays' : 'stay'} in Review with no card list`}
+              title={`${nounCount(unread.total, 'card')} ${unread.total === 1 ? 'stays' : 'stay'} in Review with no Product List`}
               code={explained ? `exit ${refused}` : undefined}
               detail={explained ? report : undefined}
               action={
@@ -4812,9 +4822,12 @@ function QueueRefresh({
                 ) : undefined
               }
             >
-              Banchi holds no TCGplayer card list for their game, so it could not check them. To get one,{' '}
-              {unread.runs.length === 0 ? 'open Runs, open a run of their game' : 'open each run below'}, open its Match step and press
-              Fetch from TCGplayer.{unlinked(unread.total, unread.runs)}
+              Banchi holds no TCGplayer Product List for {unreadGames}, so it
+              could not check {unread.total === 1 ? 'it' : 'them'}. To get {unread.runs.length > 1 ? 'them' : 'one'},{' '}
+              {unread.runs.length === 0 ? `open Runs, open a run of ${unreadGames}` : openLinks(unread.runs)}, open its
+              Match step and press Fetch from TCGplayer.
+              {unread.again === true ? ' Then re-check again, because some of these cards are in other runs.' : ''}
+              {unlinked(unread.total, unread.runs)}
             </Notice>
             <RunLinks rows={unread.runs} onOpen={onOpenRun} />
           </div>
@@ -4825,7 +4838,9 @@ function QueueRefresh({
           <div className="review-recheck-runs">
             <p>
               The last re-check moved {nounCount(moved.total, 'card')} out of Review.
-              {moved.runs.length === 0 ? '' : ' To price them, open each run below, open its Match step and press Fetch from TCGplayer.'}
+              {moved.runs.length === 0
+                ? ''
+                : ` To price ${moved.total === 1 ? 'it' : 'them'}, ${openLinks(moved.runs)}, open its Match step and press Fetch from TCGplayer.`}
               {unlinked(moved.total, moved.runs)}
             </p>
             <RunLinks rows={moved.runs} onOpen={onOpenRun} />

@@ -182,6 +182,17 @@ CLOSE_NOT_SHIPPING = "not_shipping"            # refunded, cancelled — nothing
 CLOSE_ORDER_NOT_SHIPPING = "order_not_shipping"
 CLOSE_REASONS = (CLOSE_SHIPPED_ELSEWHERE, CLOSE_NOT_SHIPPING, CLOSE_ORDER_NOT_SHIPPING)
 
+
+def gives_back(closed_reason: Optional[str]) -> bool:
+    """THE ONE RULE for the copies a stand-down leaves with no card recorded: only a canceled or refunded
+    line leaves them in the box, so only its copies go back on offer. Any other stand-down says that they
+    went out (D203), and no count offers them again."""
+    return closed_reason in (CLOSE_NOT_SHIPPING, CLOSE_ORDER_NOT_SHIPPING)
+
+# THE KINDS OF `LineProgress.spans`: a copy held by a pull, a copy held by a hand fill, and a
+# stand-down.
+SPAN_PULL, SPAN_FILL, SPAN_CLOSED = "pull", "fill", "closed"
+
 # THE TERMINAL-STATUS VOCABULARY (D63): the words that close an order by themselves, a cancel and a
 # completion. A shipped order stays open until it is stood down or completed.
 # HAND-AUTHORED AND CLOSED, exactly like `FILL_REASONS` and `CLOSE_REASONS` above
@@ -443,6 +454,24 @@ class LineProgress:
     # "Shipped elsewhere" was pressed over this line when it owed nothing, so it was not stood
     # down. `Ledger.never_shipped` still reads the press, until the Undo of its stand-down (`reopen_line`).
     shipped_said: bool = False
+    # WHEN EACH PULL AND EACH HAND FILL WAS RECORDED, where that was before `at` (`_move_at`): a copy
+    # with no time of its own was recorded at `at`. `filled_at` is oldest first.
+    pulled_at: Dict[str, str] = field(default_factory=dict)
+    filled_at: List[str] = field(default_factory=list)
+    # [FROM, TO, KIND, COPIES] FOR EACH TIME THE LINE OWED FEWER COPIES THAN IT DOES NOW, written by
+    # the act that ended it: a pull or a hand fill undone, or a stand-down reopened (`stands_for`).
+    idle: List[List[Any]] = field(default_factory=list)
+
+    @property
+    def spans(self) -> List[List[Any]]:
+        """`idle`, and each pull the line still holds, from when it was made with no end."""
+        held = [[self.pulled_at.get(copy) or self.at, None, SPAN_PULL, 1] for copy in self.copies]
+        return [*self.idle, *held]
+
+    @property
+    def fill_times(self) -> List[Optional[str]]:
+        """When each hand fill the line still holds was recorded, oldest first."""
+        return [*self.filled_at, *[self.at] * max(0, int(self.by_hand) - len(self.filled_at))]
 
     @property
     def is_empty(self) -> bool:
@@ -462,6 +491,7 @@ class LineProgress:
             and not self.copies
             and self.kind is None
             and self.closed_at is None
+            and not self.idle
             and not self.shipped_said
         )
 
@@ -608,6 +638,24 @@ def _parse_order(key: Any, record: Any) -> Optional[OrderRecord]:
         return None
 
 
+def _dump_line(row: LineProgress) -> Dict[str, Any]:
+    """One line's stored row. `idle` and the two records of times are stored only where they hold
+    something."""
+    sparse = ("idle", "pulled_at", "filled_at")
+    return {name: value for name, value in asdict(row).items() if name not in sparse or value}
+
+
+def _move_at(row: LineProgress) -> str:
+    """THE ONE MOVE OF `LineProgress.at`. Each pull and hand fill recorded at the old `at` is given
+    that time as its own first, so a later write never moves it. Returns the new time."""
+    if row.at:
+        for copy in row.copies:
+            row.pulled_at.setdefault(copy, row.at)
+        row.filled_at += [row.at] * max(0, int(row.by_hand) - len(row.filled_at))
+    row.at = now()
+    return row.at
+
+
 def _parse_fulfilment(key: Any, per_sku: Any) -> Optional[Dict[str, LineProgress]]:
     """One order's per-SKU progress map, or None where nothing constructs."""
     if str(key).startswith("_") or not isinstance(per_sku, dict):
@@ -673,6 +721,289 @@ def _parse_label(key: Any, record: Any) -> Optional[LabelRow]:
         return None
 
 
+def _placed_since(placed_at: Optional[str], moment: Optional[str]) -> bool:
+    """Whether an order was surely placed at or after `moment`. An order or a moment with no
+    readable time is not."""
+    first, since = clock.earliest_moment(placed_at), clock.parse(moment)
+    return first is not None and since is not None and first >= since
+
+
+def _shipped_by(record: OrderRecord) -> Optional[datetime]:
+    """The latest moment a shipped order's package can have left: when the store last saw the order
+    change (`changed_at`), which is no earlier than its placing. None where either time cannot be
+    read. NOT THE PLACING: a card captured after an order was placed can still be in its package."""
+    placed, seen = clock.latest_moment(record.placed_at), clock.parse(record.changed_at)
+    return None if placed is None or seen is None else max(placed, seen)
+
+
+def _held_by_capture(
+    owing: Sequence[Tuple[OrderRecord, int]], captured: Sequence[Optional[str]]
+) -> List[Tuple[OrderRecord, int]]:
+    """What each order holds. An order whose cards have not gone out holds all it still owes. A gone-out
+    one (`has_gone_out`: shipped, open or not, or completed) holds no more copies than were captured by
+    the time it can have shipped (`_shipped_by`) and that a gone-out order before it does not hold: a
+    card captured later cannot have left in that package. What the other orders hold takes nothing from
+    that bound, since a later copy can still fill one of them. `captured` is when each copy on hand was
+    captured. A copy with no capture time counts as captured before, and an order with no such time can
+    hold any copy."""
+    taken = [clock.parse(stamp) for stamp in captured]
+    placed = [(_shipped_by(record), record, owed) for record, owed in owing]
+    out: List[Tuple[OrderRecord, int]] = []
+    shipped_held = 0
+    # THE ORDER WITH THE FEWEST COPIES TO HOLD GOES FIRST, and one with no time can hold any.
+    for moment, record, owed in sorted(placed, key=lambda item: (item[0] is None, item[0] or datetime.max)):
+        take = owed
+        if has_gone_out(record.status):
+            there = sum(1 for at in taken if at is None or moment is None or at <= moment)
+            take = min(owed, there - shipped_held)
+            shipped_held += max(0, take)
+        if take > 0:
+            out.append((record, take))
+    return out
+
+
+def stands_for(
+    sold_at: datetime,
+    placed_at: Optional[str],
+    closed_at: Optional[str] = None,
+    idle: Sequence[Sequence[Any]] = (),
+    quantity: int = 0,
+    taken: Sequence[datetime] = (),
+) -> bool:
+    """THE ONE RULE for whether a card marked sold by hand at `sold_at` can be the card of an order's
+    line: the order was placed by then, and a line that was stood down was not closed yet. An order
+    with no readable time has no such card, because nothing shows that the mark came after it. A card
+    a line holds was pulled (`LineProgress.copies`), so it is that line's and never another's.
+
+    `closed_at` is passed only for the copies the stand-down closed. A copy filled by hand left
+    before the close, and its card can be marked at any later time.
+
+    `idle` is `LineProgress.spans`, each [FROM, TO, KIND, COPIES], with no TO while it lasts. A pull
+    or fill span is a copy the line held then, by a pull it still holds or by a record since undone,
+    so a mark then finds one place fewer. A fill that stands takes no place: its card is a mark. A
+    closed span is a stand-down since reopened, when only the COPIES filled by hand could still be
+    marked. `taken` is when each card the line already takes was marked. So a card marked while the
+    line wanted none is not its card, also once the line wants one again."""
+    placed, closed = clock.earliest_moment(placed_at), clock.parse(closed_at)
+    if placed is None or sold_at < placed or (closed is not None and sold_at >= closed):
+        return False
+    spans = [(clock.parse(first), clock.parse(last), kind, int(copies)) for first, last, kind, copies in idle]
+    covering = [
+        (first, last, kind, copies)
+        for first, last, kind, copies in spans
+        if first is not None and first <= sold_at and (last is None or sold_at < last)
+    ]
+    if not covering:
+        return True
+    room = quantity - sum(copies for _first, _last, kind, copies in covering if kind != SPAN_CLOSED)
+    for _first, reopened, kind, filled in covering:
+        if kind == SPAN_CLOSED:
+            # A FILL UNDONE SINCE THE REOPEN WAS IN THAT COUNT AND WAS NEVER A SALE.
+            undone = sum(
+                copies
+                for _from, until, held, copies in covering
+                if held == SPAN_FILL and until is not None and reopened is not None and until >= reopened
+            )
+            room = min(room, filled - undone)
+    # The end of the stretch of time that holds the mark.
+    edges = (edge for first, last, _kind, _copies in spans for edge in (first, last))
+    end = min((edge for edge in edges if edge is not None and edge > sold_at), default=None)
+    return sum(1 for at in taken if end is None or at < end) < room
+
+
+def _take_marks(
+    marks: List[datetime],
+    wanted: int,
+    placed_at: Optional[str],
+    closed_at: Optional[str],
+    idle: Sequence[Sequence[Any]],
+    quantity: int,
+    taken: List[datetime],
+) -> int:
+    """Move from `marks` to `taken`, this line's cards, oldest first, up to `wanted` that `stands_for`
+    the line, and return how many."""
+    moved = 0
+    for at in list(marks):
+        if moved < wanted and stands_for(at, placed_at, closed_at, idle, quantity, taken):
+            marks.remove(at)
+            taken.append(at)
+            moved += 1
+    return moved
+
+
+#: The copies of one line that left with no card pulled (`Ledger.order_sales`): filled by hand, stood
+#: down as not shipping, stood down as shipped elsewhere, and on a shipped order nobody answered.
+_CARDLESS = ("hand", "dropped", "away", "named")
+
+
+def _other_readings(
+    rows: Sequence[Mapping[str, Any]], marks: Sequence[datetime]
+) -> Tuple[List[List[Dict[str, int]]], List[int]]:
+    """TWO MORE WAYS TO READ THE SAME MARKS (`Ledger.order_sales`). Each mark, oldest first, goes to one
+    copy that `stands_for` can give it. In the first reading that is a copy of the oldest order, and of
+    its copies the one that left first. In the second it is a copy that stays on the shelf (stood down
+    as not shipping), else one of a shipped order that nobody answered, which can take a mark of any
+    later time, else the one that left first. In both, a hand fill takes only a mark made before the fill was recorded,
+    because nothing shows that a later mark is its card. Returns each reading as, for each row, how many
+    copies of each part are left with no mark, and how many marks the first one gives each row."""
+    copies: List[Tuple[int, str, Optional[str]]] = []  # (row, part, when it left, or None)
+    for n, item in enumerate(rows):
+        copies += [(n, "hand", made) for made in item["fills"][len(item["fills"]) - item["hand"] :]]
+        copies += [(n, part, item["closed_at"]) for part in ("dropped", "away") for _ in range(item[part])]
+        copies += [(n, "named", None)] * item["named"]
+
+    by_order = sorted(copies, key=lambda copy: (copy[0], copy[2] is None, copy[2] or ""))
+    by_part = sorted(copies, key=lambda copy: (copy[1] != "dropped", copy[1] != "named", copy[2] or ""))
+    readings, counts = [], []
+    for left in (by_order, by_part):
+        taken: List[List[datetime]] = [[] for _ in rows]
+        counts.append(taken)
+        for at in marks:
+            for place, (n, _part, closed) in enumerate(left):
+                item = rows[n]
+                if stands_for(at, item["record"].placed_at, closed, item["idle"], item["quantity"], taken[n]):
+                    del left[place]
+                    taken[n].append(at)
+                    break
+        readings.append(
+            [{part: sum(1 for n, of, _ in left if (n, of) == (row, part)) for part in _CARDLESS} for row in range(len(rows))]
+        )
+    return readings, [len(mine) for mine in counts[0]]
+
+
+class OrderedLine(NamedTuple):
+    """One order's line of one SKU, not canceled: how many copies it bought, the capture ids of the
+    cards pulled for it, how many were filled by hand, and how many `Ledger.bought` holds for it."""
+
+    placed_at: Optional[str]
+    quantity: int
+    pulled: Tuple[str, ...]
+    by_hand: int
+    closed_at: Optional[str]
+    closed_reason: Optional[str]
+    read: bool  # the live reading in use is new enough to show this order
+    idle: Sequence[Sequence[Any]]  # `LineProgress.spans`
+    held: int
+
+    @property
+    def cardless(self) -> List[Optional[str]]:
+        """The copies with no card pulled here, each as the close that bounds a hand mark for it
+        (`stands_for`): those the stand-down closed, then those filled by hand, with none."""
+        missing = max(0, self.quantity - len(self.pulled))
+        filled = min(missing, self.by_hand)
+        return [self.closed_at] * (missing - filled) + [None] * filled
+
+    @property
+    def given_back(self) -> int:
+        """The copies a canceled or refunded stand-down leaves in the box (`gives_back`)."""
+        return sum(1 for closed in self.cardless if closed is not None) if gives_back(self.closed_reason) else 0
+
+    def leaves(self, marked: int) -> int:
+        """The copies of this line that leave a send claim, where `marked` of them have a card marked
+        sold by hand. A copy leaves only where something else accounts for it: a card pulled or marked
+        sold, a copy `Ledger.bought` holds, or one given back. Any other copy went out with no card
+        recorded, so the claim keeps it and no count offers it."""
+        return min(self.quantity, len(self.pulled) + self.held + max(marked, self.given_back))
+
+
+class Bought(NamedTuple):
+    """`Ledger.bought`'s answer for one SKU: the orders that still owe copies, oldest first with how
+    many each, each hand mark that stands for one of an order's copies, as (when the mark was
+    made, when that order was placed), and every order line of the SKU."""
+
+    orders: Tuple[Tuple[OrderRecord, int], ...] = ()
+    marks: Tuple[Tuple[datetime, Optional[str]], ...] = ()
+    lines: Tuple[OrderedLine, ...] = ()
+
+    @property
+    def copies(self) -> int:
+        return sum(count for _, count in self.orders)
+
+    @property
+    def unseen(self) -> int:
+        """The copies still owed by open lines that the reading cannot show. The reading counts each
+        of them live, so a card sold by hand is not one of them."""
+        return sum(
+            max(0, line.quantity - len(line.pulled) - line.by_hand)
+            for line in self.lines
+            if not line.read and line.closed_at is None
+        )
+
+    @property
+    def undated_fills(self) -> int:
+        """The copies filled by hand on orders with no readable time. `stands_for` gives such an
+        order no card, but a card marked sold can be one of these, so it lowers no count."""
+        return sum(
+            min(line.by_hand, max(0, line.quantity - len(line.pulled)))
+            for line in self.lines
+            if clock.earliest_moment(line.placed_at) is None
+        )
+
+    def marks_after(self, read: Optional[datetime], since: Optional[str] = None) -> List[datetime]:
+        """When each hand mark after `read` was made. With `since`, only those that stand for an order
+        placed since it."""
+        if read is None:
+            return []
+        return [at for at, placed in self.marks if at > read and (since is None or _placed_since(placed, since))]
+
+    def marked_after(self, read: Optional[datetime]) -> int:
+        """How many hand marks were made after `read`."""
+        return len(self.marks_after(read))
+
+    def taken_from(
+        self,
+        claim: int,
+        sold: Sequence[Optional[str]],
+        since: Optional[str],
+        later: Sequence[Sequence[Any]],
+        by_hand: Sequence[Optional[str]],
+    ) -> int:
+        """The copies of a claim of `claim` that these orders have bought, for a claim whose first
+        send recorded no reading (a claim that did is counted by `cli/resolve.py` `_claim_out`).
+        `sold` is when each sold copy sold, `since` is `Listing.claim_since`, `later` is
+        `Listing.later_sends` and `by_hand` is when each copy that no line pulled sold.
+
+        A CANCELED OR REFUNDED LINE'S STOOD-DOWN COPIES STAY OFF THE CLAIM, so they are free again. A line
+        stood down for any other reason takes none, because its copies went out (`gives_back`). A card
+        sold by hand that `stands_for` the line is that line's card, and `sold` already counts it.
+
+        An order takes only where it is surely placed at or after `since`, and takes none of the
+        copies that a send made after it was placed added. It takes from the copies live first: at
+        the first such send, only what the claim held past the live figure can be left to it."""
+        sends = [(clock.parse(at), added, live) for at, added, _send, live, _read in later]
+        start = clock.parse(since)
+        bought = [(order.placed_at, count) for order, count in self.orders]
+        loose = sorted(at for at in (clock.parse(stamp) for stamp in by_hand) if at is not None)
+        for line in self.lines:
+            if not line.read or not gives_back(line.closed_reason):
+                continue
+            took: List[datetime] = []
+            left = sum(
+                1
+                for closed in line.cardless
+                if not _take_marks(loose, 1, line.placed_at, closed, line.idle, line.quantity, took)
+                and closed is not None  # a copy filled by hand went out
+            )
+            bought.append((line.placed_at, left))
+        mine: List[Tuple[datetime, int]] = []
+        for placed_at, count in bought:
+            placed = clock.earliest_moment(placed_at)
+            if placed is not None and start is not None and placed >= start:
+                mine.append((placed, count))
+        taken = 0
+        # OLDEST FIRST: the order with the fewest copies to take from takes first.
+        for first, count in sorted(mine):
+            after = [send for send in sends if send[0] is None or first < send[0]]
+            if after:
+                sent_at, _, live = after[0]
+                before = [at for at in sold if sent_at is None or (clock.parse(at) or sent_at) <= sent_at]
+                room = claim - sum(added for _, added, _ in after) - len(before) - live
+            else:
+                room = claim - len(sold)
+            taken += max(0, min(count, room - taken))
+        return taken
+
+
 @dataclass
 class IngestReport:
     """What one sync did. Counts, so a caller can say it out loud without re-deriving it."""
@@ -729,11 +1060,16 @@ class OrderSale(NamedTuple):
     """One order's share of the copies of one SKU that sold (`Ledger.order_sales`)."""
 
     order: OrderRecord
-    owed: int  # copies an open order still owes, whose cards are on the shelf
+    owed: int  # copies an order still owes, whose cards have not gone out and are on the shelf
     unpulled: int  # copies that sold with no card pulled or marked sold
     named: int  # of `unpulled`, those of a shipped order that nobody has answered
-    marked: int  # cards marked sold by hand that this order accounts for
+    marks: Tuple[datetime, ...]  # when each card marked sold by hand that this order accounts for was marked
     pulled: Tuple[str, ...]  # the capture ids pulled for its line
+    in_turn: int  # the marks this order takes when each goes to the oldest order that can take it
+
+    @property
+    def marked(self) -> int:
+        return len(self.marks)
 
 
 @dataclass
@@ -772,7 +1108,7 @@ class Ledger:
     FULFILMENT: ClassVar[TableSpec] = TableSpec(
         "fulfilment",
         parse=lambda key, record: _parse_fulfilment(key, record),
-        dump=lambda rows: {sku: asdict(row) for sku, row in sorted(rows.items())},
+        dump=lambda rows: {sku: _dump_line(row) for sku, row in sorted(rows.items())},
         columns=lambda rows: {},
         column_names=(),
     )
@@ -841,7 +1177,7 @@ class Ledger:
             "version": VERSION,
             "orders": {key: asdict(record) for key, record in sorted(self.orders.items())},
             "fulfilment": {
-                key: {sku: asdict(row) for sku, row in sorted(rows.items())}
+                key: {sku: _dump_line(row) for sku, row in sorted(rows.items())}
                 for key, rows in sorted(self.fulfilment.items())
             },
             "labels": {key: asdict(row) for key, row in sorted(self.labels.items())},
@@ -1212,9 +1548,9 @@ class Ledger:
             )
 
         stored = self.progress(key, sku)
+        _move_at(stored)
         stored.copies.extend(fresh)
         stored.fulfilled = int(stored.fulfilled) + len(fresh)
-        stored.at = now()
         return len(fresh)
 
     def forget_pull(self, key: str, sku: Any, capture_ids: Sequence[str]) -> int:
@@ -1242,9 +1578,10 @@ class Ledger:
         going = [copy for copy in row.copies if copy in wanted]
         if not going:
             return 0
+        undone = _move_at(row)
+        row.idle = [*row.idle, *([row.pulled_at.pop(c), undone, SPAN_PULL, 1] for c in going if c in row.pulled_at)]
         row.copies = [copy for copy in row.copies if copy not in wanted]
         row.fulfilled = max(0, int(row.fulfilled) - len(going))
-        row.at = now()
         return len(going)
 
     # ------------------------------------------------------------------- the hand-fill
@@ -1362,10 +1699,17 @@ class Ledger:
             )
 
         stored = self.progress(key, sku)
+        _move_at(stored)
+        if not recovering:
+            # A FILL RECORDED AGAIN AFTER ITS UNDO TAKES THE UNDO BACK: it is the copy of before, with
+            # its own time. A span left in place would count that copy a second time, beside the card
+            # marked sold that the fill recorded, and turn the line's next card away for good.
+            redone = [n for n, span in enumerate(stored.idle) if span[2] == SPAN_FILL][-count:]
+            stored.filled_at = sorted(stored.filled_at + [stored.idle[n][0] for n in redone])
+            stored.idle = [span for n, span in enumerate(stored.idle) if n not in redone]
         stored.fulfilled = int(stored.fulfilled) + count
         stored.by_hand = int(stored.by_hand) + count
         stored.reason = str(reason).strip() or None
-        stored.at = now()
         return count
 
     def forget_fill(self, key: str, sku: Any, count: int) -> int:
@@ -1390,11 +1734,16 @@ class Ledger:
         going = min(count, int(row.by_hand))
         if going <= 0:
             return 0
+        undone = _move_at(row)
+        # THE NEWEST FILLS GO. A sealed product has no card record, so no mark asks about its fill.
+        kept = max(0, len(row.filled_at) - going)
+        if row.reason != FILL_SEALED:
+            row.idle = [*row.idle, *([made, undone, SPAN_FILL, 1] for made in row.filled_at[kept:])]
+        del row.filled_at[kept:]
         row.by_hand = int(row.by_hand) - going
         row.fulfilled = max(0, int(row.fulfilled) - going)
         if row.by_hand == 0:
             row.reason = None
-        row.at = now()
         self._drop_if_empty(key, sku)
         return going
 
@@ -1443,11 +1792,11 @@ class Ledger:
     def _drop_if_empty(self, key: str, sku: Any) -> None:
         """Delete a row that has come to record nothing, and the order's map with it.
 
-        CALLED BY EVERY REVERSAL, and it is not tidiness. A stand-down that is undone would
-        otherwise leave one all-default row per line behind — measured at 80 rows from a
-        single bulk close and its undo — and `_parse_fulfilment` faithfully reloads every one
-        of them on the next open. `recorded` already answers for a line with no row, so these
-        carry no information and cost a store lock's worth of writing on every save.
+        CALLED BY EVERY REVERSAL, and it is not tidiness: `_parse_fulfilment` faithfully reloads
+        every row on the next open, and `recorded` already answers for a line with no row, so an
+        all-default one carries no information and costs a store lock's worth of writing on every
+        save. A row with an `idle` span is not all-default, so an undone stand-down or hand fill keeps
+        its row.
         """
         key = str(key)
         rows = self.fulfilment.get(key)
@@ -1533,6 +1882,7 @@ class Ledger:
                 if held.shipped_said:
                     held.shipped_said = False
                     self._drop_if_empty(key, other)
+        row.idle = [*row.idle, [str(row.closed_at), now(), SPAN_CLOSED, int(row.by_hand)]]
         row.closed_at = None
         row.closed_reason = None
         self._drop_if_empty(key, sku)
@@ -1632,100 +1982,192 @@ class Ledger:
                     owed[sku] = owed.get(sku, 0) + self.outstanding(key, sku)
         return owed
 
+    def pulled_before(self, sku: Any, since: datetime) -> Set[str]:
+        """The capture id of each card of `sku` pulled for an order, not canceled, surely placed
+        before `since`. TCGplayer's figure had already dropped for such a sale by `since`."""
+        wanted = str(sku).strip()
+        list(self.fulfilment)
+        out: Set[str] = set()
+        for key, record in self.orders.items():
+            copies = self.recorded(key, wanted).copies
+            if not copies or is_canceled_status(record.status):
+                continue
+            latest = clock.latest_moment(record.placed_at)
+            if latest is not None and latest < since:
+                out.update(str(copy) for copy in copies)
+        return out
+
     def lines_by_sku(self) -> Dict[str, Dict[str, int]]:
-        """SKU -> {key: the quantity ordered} for the orders that carry it and are not canceled. ONE
-        PASS OVER THE ORDERS FOR EVERY SKU, as `open_quantities`."""
+        """SKU -> {key: the quantity ordered} for the orders that carry it and are not canceled, with
+        their pulls read. ONE PASS OVER THE ORDERS FOR EVERY SKU, as `open_quantities`."""
         out: Dict[str, Dict[str, int]] = {}
         for key, record in self.orders.items():
             if is_canceled_status(record.status):
                 continue
             for line in record.lines:
                 out.setdefault(str(line.sku).strip(), {}).setdefault(key, int(line.quantity))
+        self.fulfilment.load(self.orders)
         return out
 
     def pulled_copies(self) -> Set[str]:
-        """The capture id of every copy a line holds, read whole in one statement."""
-        list(self.fulfilment)
-        return {copy for rows in self.fulfilment.values() for row in rows.values() for copy in row.copies}
+        """The capture id of every copy an order's line holds: the copies a pull recorded."""
+        # THE PULLS ARE READ BY KEY, ONCE: asked order by order each costs a statement, and a read
+        # with no key scans the table.
+        self.fulfilment.load(self.orders)
+        return {copy for key in self.orders for row in self.fulfilment.get(key, {}).values() for copy in row.copies}
 
     def order_sales(
         self,
         sku: Any,
         lines: Mapping[str, int],
-        since: datetime,
-        held: Set[str],
-        sold: Sequence[Tuple[Optional[str], datetime]] = (),
+        since: Optional[datetime],
+        held: Callable[[], Set[str]],
+        sold: Callable[[], Sequence[Tuple[Optional[str], datetime]]],
     ) -> List[OrderSale]:
-        """Each order placed at or after `since` that carries this SKU (`lines`, off `lines_by_sku`),
-        oldest first, with what it says of the copies sold. An order that cannot be shown to be older
-        than `since` counts: one whose `placed_at` cannot be read, and one with a date and no time on
-        the day of `since` (`clock.latest_moment`).
+        """WHAT ORDERS TOOK OF ONE SKU, the one reading every count asks: each order placed at or
+        after `since` that carries it (`lines`, off `lines_by_sku`), oldest first. None for `since` is
+        every order. An order that cannot be shown to be older than `since` counts: one whose
+        `placed_at` cannot be read, and one with a date and no time on the day of `since`
+        (`clock.latest_moment`).
 
         A COPY SOLD WITH NO CARD PULLED (`unpulled`) is one a shipped order still owes, one filled by
-        hand and not as sealed product, or one of a line stood down as shipped elsewhere. Each left
-        with no card recorded, so the card may still read as on the shelf. Only the first is `named`:
+        hand and not as sealed product, or one of a line stood down and not given back (`gives_back`).
+        Each left with no card recorded, so the card may still read as on the shelf. Only the first is `named`:
         a hand fill and a stand-down have been answered. A copy wrongly held is safer than a sold copy
         offered back.
 
-        `sold` IS (CAPTURE ID, WHEN) FOR EACH CARD OF THIS SKU MARKED SOLD SINCE `since`, and `held`
-        is `pulled_copies`. A card a line holds was pulled, so its line owes it no longer. A card no
-        line holds was marked by hand: marked after an order was placed, it stands for one of that
-        order's copies, and that copy is not `unpulled`. A line filled by hand takes a mark first.
+        `sold` IS (CAPTURE ID, WHEN) FOR EACH CARD OF THIS SKU MARKED SOLD, and `held` is
+        `pulled_copies`. A card a line holds was pulled, so its line owes it no longer. A card no line
+        holds was marked by hand, and it stands for one order's copy where `stands_for` allows, so that
+        copy is not `unpulled`. A line filled by hand takes a mark first, then a line stood down, whose
+        mark must also come before its close, and last a shipped one. Of the stood-down lines, one that
+        is not shipping goes first: the mark may be its card, so no other line is given it. An order
+        with no readable time that was filled by hand takes the newest mark it can, for the same
+        reason. A line whose cards have not gone out takes none: nothing says the mark is its card. All
+        are read only where a mark can stand for a copy.
+
+        NOTHING RECORDS WHOSE CARD A MARK WAS, so the marks are read two more ways (`_other_readings`).
+        `named` is what the reading that leaves the most `named` copies says, and `unpulled` what the
+        reading that leaves the most copies with no card says: a copy that any reading leaves short
+        is held. `marks` are those of the reading above.
 
         A RETIRED CARD STANDS FOR NO ORDER'S COPY: nothing here tells the card an order took from one
         that was damaged, lost or given away, so the order's copy stays `unpulled`."""
         wanted = str(sku).strip()
-        # THE PULLS ARE READ WHOLE, ONCE: asked order by order, each order costs a statement.
-        list(self.fulfilment)
+        # THE PULLS ARE READ BY KEY, ONCE: asked order by order, each order costs a statement.
+        self.fulfilment.load(lines)
         rows: List[Dict[str, Any]] = []
         for key, quantity in lines.items():
             record = self.orders[key]
             latest = clock.latest_moment(record.placed_at)
-            if latest is not None and latest < since:
+            if since is not None and latest is not None and latest < since:
                 continue
             row = self.recorded(key, wanted)
             live = not has_gone_out(record.status)
             outstanding = max(0, quantity - int(row.fulfilled))
+            elsewhere = row.closed and not gives_back(row.closed_reason)
             rows.append(
                 {
                     "record": record,
-                    "earliest": clock.earliest_moment(record.placed_at),
                     "owed": outstanding if live and not row.closed else 0,
                     "named": outstanding if not live and not row.closed else 0,
                     "hand": 0 if row.reason == FILL_SEALED else int(row.by_hand),
-                    "away": outstanding if row.closed and row.closed_reason == CLOSE_SHIPPED_ELSEWHERE else 0,
-                    "marked": 0,
+                    "away": outstanding if elsewhere else 0,
+                    "dropped": outstanding if row.closed and not elsewhere else 0,
+                    "closed_at": row.closed_at,
+                    "marks": [],
+                    "quantity": quantity,
+                    "idle": row.spans,
+                    "fills": row.fill_times,
                     "pulled": tuple(row.copies),
                 }
             )
         rows.sort(key=lambda item: (item["record"].placed_at or "", item["record"].key))
 
-        marks = sorted(at for capture_id, at in sold if not capture_id or str(capture_id) not in held)
-        for item in rows:
-            taken = min(item["hand"], len(marks))
-            del marks[:taken]
-            item["hand"] -= taken
-            item["marked"] += taken
-        for part in ("named", "away", "hand"):
-            for item in rows:
-                placed = item["earliest"]
-                used = [at for at in marks if placed is None or at >= placed][: item[part]]
-                for at in used:
-                    marks.remove(at)
-                item[part] -= len(used)
-                item["marked"] += len(used)
+        others: List[List[Dict[str, int]]] = []
+        in_turn = [0] * len(rows)
+        if any(item[part] for item in rows for part in _CARDLESS):
+            pulled = held()
+            marks = sorted(at for capture_id, at in sold() if not capture_id or str(capture_id) not in pulled)
+            undated = sum(item["hand"] for item in rows if clock.earliest_moment(item["record"].placed_at) is None)
+            others, in_turn = _other_readings(rows, marks[: max(0, len(marks) - undated)])
+            for part in _CARDLESS:
+                for item in rows:
+                    closed = item["closed_at"] if part in ("dropped", "away") else None
+                    item[part] -= _take_marks(
+                        marks, item[part], item["record"].placed_at, closed, item["idle"], item["quantity"],
+                        item["marks"],
+                    )
+                if part == "hand":
+                    del marks[max(0, len(marks) - undated) :]
 
+        readings = [[{part: item[part] for part in _CARDLESS} for item in rows], *others]
+        named = max(readings, key=lambda reading: sum(left["named"] for left in reading))
+        short = max(readings, key=lambda reading: sum(left["named"] + left["away"] + left["hand"] for left in reading))
         return [
             OrderSale(
                 order=item["record"],
                 owed=item["owed"],
-                unpulled=item["named"] + item["away"] + item["hand"],
-                named=item["named"],
-                marked=item["marked"],
+                unpulled=max(held_back["named"], left["named"] + left["away"] + left["hand"]),
+                named=held_back["named"],
+                marks=tuple(item["marks"]),
                 pulled=item["pulled"],
+                in_turn=turn,
             )
-            for item in rows
+            for item, held_back, left, turn in zip(rows, named, short, in_turn)
         ]
+
+    def bought(
+        self,
+        sku: str,
+        read_at: Optional[str],
+        sold: Callable[[], Sequence[Tuple[Optional[str], datetime]]],
+        lines: Mapping[str, int],
+        pulled: Callable[[], Set[str]],
+        captured: Callable[[], Sequence[Optional[str]]],
+    ) -> Bought:
+        """WHAT ORDERS HAVE BOUGHT OF ONE SKU AND THIS STORE STILL COUNTS ON HAND, as of a live
+        reading taken at `read_at` (D273: an open order counts as sold). Each copy an order whose
+        cards have not gone out still owes (`open_quantity`'s rule) and each copy on a gone-out order
+        (`has_gone_out`) with no card recorded, both as `order_sales` reads them. `lines` is this
+        SKU's entry of `lines_by_sku`, `sold` and `pulled` are `order_sales`' own, and `captured` is
+        when each copy on hand was captured. A gone-out order holds no copy captured after it can
+        have shipped (`_held_by_capture`).
+
+        ONLY AN ORDER THE READING CAN SHOW. One placed after `read_at` is still inside
+        TCGplayer's figure, so counting it too would take one sale off twice. An order whose time
+        cannot be read counts, and so does every order where no reading is dated: a copy wrongly
+        held is safer than one sold twice. No copy is named (D212)."""
+        read = clock.parse(read_at)
+        counted: Dict[str, int] = {}
+        for key, quantity in lines.items():
+            first = clock.earliest_moment(self.orders[key].placed_at)
+            if read is None or first is None or first <= read:
+                counted[key] = quantity
+        sales = self.order_sales(sku, counted, None, pulled, sold)
+        owing = [(sale.order, sale.owed + sale.named) for sale in sales if sale.owed + sale.named > 0]
+        if owing:
+            owing = _held_by_capture(owing, captured())
+        orders = sorted(owing, key=lambda item: (item[0].placed_at or "", item[0].key))
+        holds = {record.key: count for record, count in owing}
+        marks = [(at, sale.order.placed_at) for sale in sales for at in sale.marks]
+        ordered: List[OrderedLine] = []
+        for key, quantity in lines.items():
+            row = self.recorded(key, sku)
+            ordered.append(
+                OrderedLine(
+                    self.orders[key].placed_at,
+                    int(quantity),
+                    tuple(row.copies),
+                    0 if row.reason == FILL_SEALED else int(row.by_hand),
+                    row.closed_at,
+                    row.closed_reason,
+                    key in counted,
+                    row.spans,
+                    holds.get(key, 0),
+                )
+            )
+        return Bought(tuple(orders), tuple(marks), tuple(ordered))
 
     def shipped_owing_skus(self) -> Set[str]:
         """Every SKU a shipped order still owes copies of: the only SKUs on which `order_sales` can

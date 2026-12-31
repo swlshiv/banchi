@@ -45,7 +45,7 @@ import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
 import { PRICES_LOST_CODE, PRICES_LOST_LINE, UNCONFIRMED_SAVE_CODE, cardAim, closeOrders, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, ingestOrders, isSignInExpired, needsSignIn, nameOrders, newCaptureId, noAnswerToast, releaseUnreadableClaim, restoreUnreadableClaim, runStep, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedListUndo, unconfirmedPriceSaveAtSend, unconfirmedStandDown } from './server'
 import { fetchOrderBatch } from './orderBatch'
 import { agreeTyped } from './PricingTypedStore'
-import { ordersLeftSaid, refuseStandDown, reopenAndSay, sayNothingToStandDown, UNDO_WINDOW_MS, UnreadOrders } from './Orders'
+import { onlyIfBoxed, ordersLeftSaid, refuseStandDown, reopenAndSay, sayNothingToStandDown, UNDO_WINDOW_MS, UnreadOrders } from './Orders'
 import { toast } from './kit/toast'
 import type { Failure } from './server'
 import type { AskedByHand, ClosedLine, EmptySend, HeldTakeOff, JoinOwed, LiveMove, OwedTakeOff, PriceChange, RefusedPrice, RunStepResult, SendAnswer, SendSummary, SendTrim, UnreadOrder } from './types'
@@ -274,7 +274,7 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
   /* AN EMPTY SEND'S TITLE STATES EVERY REASON IT HAD (R6-2), worded here from the figures the
      route sends, never from its sentence (D269): a card the guard trimmed is in the title. */
   const empty = (data as { empty?: EmptySend } | undefined)?.empty
-  if ((code === 'needs_price' || code === 'under_cut_off') && empty) return emptySendTitle(empty)
+  if ((code === 'needs_price' || code === 'under_cut_off' || code === 'nothing_to_send') && empty) return emptySendTitle(empty)
   if (press?.download && code === 'tcg_unreachable') return 'Banchi could not reach TCGplayer, so nothing was written.'
   /* `not_sent`: it failed before TCGplayer was asked. `silent`: Banchi's own record, not TCGplayer, could not say. */
   const said = data as { not_sent?: boolean; silent?: string } | undefined
@@ -452,7 +452,7 @@ function JoinFirst({
 }) {
   const [state, setState] = useState<'offer' | 'joining' | 'joined' | 'refused' | 'unanswered'>('offer')
   /* What the last join said. It takes the send refusal's place behind the disclosure. */
-  const [said, setSaid] = useState<{ readonly code?: string; readonly detail?: string }>({})
+  const [said, setSaid] = useState<{ readonly code?: string; readonly detail?: string; readonly sentence?: string | null }>({})
   /* What the next send does with each named card, off the last join's answer. Null where it did not say. */
   const [next, setNext] = useState<Pick<RunStepResult, 'matched' | 'kept_off' | 'unpriced' | 'unticked' | 'listed' | 'held'> | null>(null)
   const press = async () => {
@@ -460,9 +460,10 @@ function JoinFirst({
     try {
       const result = await afterWrite(() => runStep(join.run, 'join', { cards: join.keys }))
       /* The whole of what the join printed: a refusal's cause stands above its closing line. */
-      setSaid({ detail: result.console?.trim() })
+      setSaid({ detail: result.console?.trim(), sentence: result.sentence })
       setNext(result.matched === undefined ? null : result)
-      setState(result.ok ? 'joined' : 'refused')
+      /* A `sentence` beside `ok` is a join that recorded nothing, so the batch is not said to be joined. */
+      setState(result.ok && !result.sentence ? 'joined' : 'refused')
       if (result.ok) onJoined()
     } catch (err) {
       const failure = describeFailure(err)
@@ -581,7 +582,10 @@ function JoinFirst({
           </Button>
         )
       }
-    />
+    >
+      {/* The join's own sentence says why it was refused or not recorded, in plain view. */}
+      {state === 'refused' ? said.sentence : null}
+    </Notice>
   )
 }
 
@@ -1279,14 +1283,15 @@ function UnfiledHeld({ cards }: { readonly cards: readonly HeldTakeOff[] }) {
 function TrimList({ trimmed }: { readonly trimmed: readonly SendTrim[] }) {
   if (trimmed.length === 0) return null
   const held = trimmed.reduce((total, trim) => total + (trim.would - trim.goes), 0)
+  const why = trimmed.some((trim) => trim.bought) ? 'TCGplayer already had them, or an order bought them' : 'TCGplayer already had them'
   return (
-    <Notice tone="info" compact className="send-trimmed" title={`${count(held, 'copy', 'copies')} held back: TCGplayer already had them.`}>
+    <Notice tone="info" compact className="send-trimmed" title={`${count(held, 'copy', 'copies')} held back: ${why}.`}>
       <ul className="send-names">
         {trimmed.slice(0, 6).map((trim) => (
           <li key={trim.sku}>
             <span className="send-name">{trim.name || trim.sku}</span>
             <span className="send-figure">
-              {trim.live} of {trim.on_hand} already live
+              {trim.live} of {trim.on_hand} already live{trim.bought ? `, ${trim.bought} bought` : ''}
             </span>
           </li>
         ))}
@@ -2002,7 +2007,8 @@ function unpulledOrders(sends: readonly SendSummary[]): UnpulledOrder[] {
  *  sold. ONE LINE FOR THE WHOLE CARD, under its receipts: the server names each card's copies on one
  *  receipt, so the total counts no copy twice. The line keeps its box when there is nothing to say (D313).
  *  One press stands every order it names down as already shipped: that marks nothing sold, the check
- *  still counts the copies as sold, and the line stops naming them. */
+ *  still counts the copies as sold, and the line stops naming them. It frees no sent copy. It can free
+ *  another copy those orders owe, so the line says when the press is safe (`onlyIfBoxed`). */
 function ShippedLine({ sends }: { readonly sends: readonly SendSummary[] }) {
   const [open, setOpen] = useState(false)
   const [closing, setClosing] = useState(false)
@@ -2058,15 +2064,15 @@ function ShippedLine({ sends }: { readonly sends: readonly SendSummary[] }) {
     }
   }
   return (
-    <div className="send-line">
+    <div className="send-line send-shipped">
       <div className="send-orders" data-off="" aria-hidden="true">
-        <Held words={shippedSays(3)} />
+        <Held words={`${shippedSays(3)} ${onlyIfBoxed(3, 'Stand Down')}`} />
         <Held words="Show 2 Orders" className="bn-btn bn-btn-quiet bn-btn-sm" />
         <Held words="Stand Down 2 Orders" className="bn-btn bn-btn-quiet bn-btn-sm" />
       </div>
       {copies === 0 ? null : (
         <div className="send-orders send-moves">
-          <span>{shippedSays(copies)}</span>
+          <span>{orders.length === 0 ? shippedSays(copies) : `${shippedSays(copies)} ${onlyIfBoxed(copies, 'Stand Down')}`}</span>
           {one !== undefined ? (
             <a className="bn-btn bn-btn-quiet bn-btn-sm" href={orderHref(one.key)}>
               Open the Order
@@ -3047,9 +3053,13 @@ export function SendCard({
   const behind = open.filter((send) => !drawn.includes(send))
   /* EVERY RECEIPT'S COPIES SOLD AND SHIPPED WITH NO PULL, whatever its age or state, said in one line.
      It stays until those orders are marked. The line's box is held while a Fetch Orders press can
-     still answer with such copies, so the answer moves nothing (D313). */
+     still answer with such copies, and for the visit once it has said any, so neither the answer nor
+     a stand-down that clears the line moves anything (D313). */
   const named = [...(live.status?.sends ?? []), ...(sent !== null && !caughtUp ? [sent] : [])]
-  const shipped = named.some(namesUnpulled) || named.some((send) => send.awaiting_order_read === true) || Object.keys(fetches).length > 0
+  const saysShipped = named.some(namesUnpulled)
+  const [saidShipped, setSaidShipped] = useState(false)
+  if (saysShipped && !saidShipped) setSaidShipped(true)
+  const shipped = saysShipped || saidShipped || named.some((send) => send.awaiting_order_read === true) || Object.keys(fetches).length > 0
   const busy = phase !== 'idle' || running || taking !== null
   /* A REFUSAL ON SCREEN WHOSE CAUSE STANDS silences "send again" on the last send's notes too. */
   const causeStands = failure !== null && CAUSE_STANDS.has(failure.code)

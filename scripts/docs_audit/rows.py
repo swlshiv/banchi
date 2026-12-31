@@ -19,6 +19,7 @@ from .code_invariants import (
     check_import_layering,
     check_loop_expensive,
     check_model_bytes_agreement,
+    check_one_log_list,
     check_server_concurrency,
     check_sole_reader,
     check_threshold_agreement,
@@ -267,6 +268,7 @@ ROWS: Tuple[AuditRow, ...] = (
     AuditRow("error words", 1, check_error_words, ()),
     AuditRow("identity writers", 1, check_identity_writers, ()),
     AuditRow("calendar day", 1, check_calendar_day, ()),
+    AuditRow("one log list", 1, check_one_log_list, ()),
     AuditRow("rule enforcement", 2, check_rule_enforcement, ()),
     # Last but two, and it is the row that says the rows above are all of them. It
     # reconciles the check functions the package defines against the ones this table names.

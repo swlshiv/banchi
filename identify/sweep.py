@@ -51,7 +51,9 @@ index the queue is never worked.
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
+import importlib.util
 import json
 import os
 import signal
@@ -64,7 +66,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from identify.matchconst import ENGINE_MATCHER, MODEL_BYTES, MODEL_FILENAME, MODEL_SHA256, REPO_ROOT, SERVED_GAMES, inventory_dir
-from identify.pidalive import pid_alive  # noqa: F401  callers ask `sweep.pid_alive`
+from identify.pidalive import open_lock, pid_alive  # noqa: F401  callers ask `sweep.pid_alive`
 
 QUIET_SECONDS = 0.0
 POLL_SECONDS = 5.0
@@ -110,8 +112,18 @@ def serve_dir() -> Path:
     return REPO_ROOT / ".serve"
 
 
+@functools.lru_cache(maxsize=None)
+def _records():
+    """`store/records.py`, loaded by its path: the watcher must not import the `store` package."""
+    home = Path(__file__).resolve().parents[1] / "store" / "records.py"
+    spec = importlib.util.spec_from_file_location("banchi_records", home)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def log_path() -> Path:
-    return serve_dir() / "match-sweep.log"
+    return serve_dir() / _records().MATCH_SWEEP_LOG
 
 
 def tried_path() -> Path:
@@ -499,7 +511,7 @@ def acquire_lock():
     import fcntl
 
     lock_path().parent.mkdir(parents=True, exist_ok=True)
-    handle = open(lock_path(), "a+")  # noqa: SIM115 - held for the watcher's life
+    handle = open_lock(lock_path())  # held for the watcher's life
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
@@ -559,7 +571,7 @@ def stop_watcher_of(root: Path) -> Optional[int]:
     if not isinstance(record, dict) or not isinstance(record.get("pid"), int):
         return None
     try:
-        handle = open(record["lock"], "a+")  # noqa: SIM115
+        handle = open_lock(record["lock"])
     except (OSError, KeyError, TypeError):
         return None
     try:
@@ -589,10 +601,10 @@ def _open_log():
     path = log_path()
     try:
         if path.stat().st_size > LOG_MAX_BYTES:
-            os.replace(path, path.with_name(path.name + ".1"))
+            os.replace(path, _records().turned(path, 1))
     except OSError:
         pass
-    return open(path, "ab")  # noqa: SIM115 - handed to the worker
+    return _records().open_append(path)  # handed to the worker
 
 
 def _spawn_worker() -> "subprocess.Popen":

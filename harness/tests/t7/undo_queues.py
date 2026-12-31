@@ -6655,12 +6655,19 @@ def check_store_indexes_reach_existing_store(checks: Checks) -> None:
             }
             for name in ("cards_run", "events_event"):
                 checks.ok(name in have, f"an existing store gains index {name} on connect")
-            for label, sql in (
-                ("events_named", "SELECT id, payload FROM events WHERE event = ? ORDER BY id DESC"),
-                ("cards.run", "SELECT * FROM cards WHERE run = ?"),
+            # THE STATEMENT `events_named` RUNS, read off the connection, for one name and for two.
+            ran: list = []
+            conn.set_trace_callback(ran.append)
+            db.events_named(conn, "x")
+            db.events_named(conn, "x", "y")
+            conn.set_trace_callback(None)
+            checks.equal(len(ran), 2, "(precondition) each `events_named` call ran one statement")
+            for label, sql, values in (
+                *(("events_named", sql, ()) for sql in ran),
+                ("cards.run", "SELECT * FROM cards WHERE run = ?", ("x",)),
             ):
                 plan = " ".join(
-                    str(r[-1]) for r in conn.execute("EXPLAIN QUERY PLAN " + sql, ("x",))
+                    str(r[-1]) for r in conn.execute("EXPLAIN QUERY PLAN " + sql, values)
                 )
                 checks.ok(
                     "SEARCH" in plan and "SCAN" not in plan,
@@ -6754,10 +6761,10 @@ def check_queue_refresh_command(checks: Checks) -> None:
             snap = Store().read()
             return {e.position for q in (snap.review, snap.parked) for e in q.open_entries}
 
-        def run_command(write: bool):
+        def run_command(write: bool, as_json: bool = False):
             lines: list = []
             code = cmd_queue.run(
-                SimpleNamespace(queue_command="refresh", export=[str(export)], write=write),
+                SimpleNamespace(queue_command="refresh", export=[str(export)], write=write, json=as_json),
                 lines.append,
             )
             return code, lines
@@ -6769,11 +6776,27 @@ def check_queue_refresh_command(checks: Checks) -> None:
             from server import pipeline_routes
 
             def in_process(argv, _timeout):
-                code, lines = run_command("--write" in argv)
+                code, lines = run_command("--write" in argv, "--json" in argv)
                 return code, "\n".join(lines)
 
             with mock.patch.object(pipeline_routes, "_run_sync", in_process):
                 return pipeline_routes.do_queue_refresh({"write": write})
+
+        # `wrote` is the command's own count, not a sentence of its printout.
+        from unittest import mock
+
+        from server import pipeline_routes
+
+        for touched, printed, wrote in (
+            (0, "Every open entry is current.", False),
+            (2, cmd_queue.NOTHING_TO_WRITE, True),
+        ):
+            out = f'{printed}\n{{"counts": {{"touched": {touched}}}}}\n'
+            with mock.patch.object(pipeline_routes, "_run_sync", lambda _a, _t, text=out: (0, text)):
+                checks.equal(
+                    pipeline_routes.do_queue_refresh({"write": True})["wrote"], wrote,
+                    f"a re-check that touched {touched} entries says wrote {wrote}, whatever it printed",
+                )
 
         checks.equal(
             open_positions(),
@@ -6879,6 +6902,50 @@ def check_queue_refresh_command(checks: Checks) -> None:
             (again["ok"], again["wrote"]),
             (True, False),
             "an Apply that had nothing to write answers that nothing was written",
+        )
+
+    # ------------------------------------------------- one list per run, each for its own cards
+    # A file fetched for one run holds that run's sets alone. The older run's list holds one row here and the
+    # newer run's the other, and each file is dated by hand, so no verdict reads the clock.
+    OLDER, NEWER = 1_767_225_600, 1_769_904_000
+    with isolated_home() as home:
+        for _ in range(3):
+            capture_server.do_capture(capture_payload(1))
+        corpus.Corpus().write()
+        recorded = []
+        for name, sku, stamp in (("older.csv", DUNSPARCE_SKU, OLDER), ("newer.csv", ARTICUNO_SKU, NEWER)):
+            made = runs.create("t7-recheck-lists")
+            made.save("collected")
+            export = write_export(made.path(name), only=(sku,))
+            os.utime(export, (stamp, stamp))
+            made.set(joined=True, export=runs.describe_source(export))
+            recorded.append(made.directory.name)
+        third = runs.create("t7-recheck-lists")  # never joined, so it records no list and no link names it
+        third.save("collected")
+        with Store().write() as snapshot:
+            for index, (name, number, holder) in enumerate(
+                (("Dunsparce", "120", recorded[0]), ("Articuno", "161", recorded[1]), ("Dunsparce", "120", third.directory.name)), 1
+            ):
+                key = master.position_key(1, index)
+                snapshot.inventory.record_identification(
+                    key, name=name, number=number, printed_total="159", confidence="high",
+                )
+                snapshot.inventory.cards[key].run = holder
+                snapshot.review.upsert(entry(1, index))
+        code = cmd_queue.run(SimpleNamespace(queue_command="refresh", export=None, write=True, json=False), lambda _line: None)
+        snap = Store().read()
+        checks.equal(
+            (code, [snap.inventory.cards[key].sku for key in ("1/1", "1/2", "1/3")], [e.position for e in snap.review.open_entries]),
+            (0, [DUNSPARCE_SKU, ARTICUNO_SKU, DUNSPARCE_SKU], []),
+            "a re-check reads each recorded list: the cards of both lists leave Review with their product, the "
+            "card of a third run that recorded none too",
+        )
+        rows = {sku: snap.skus.entries.get(sku) for sku in (DUNSPARCE_SKU, ARTICUNO_SKU)}
+        checks.equal(
+            {sku: None if row is None else (row.last_seen, row.source) for sku, row in rows.items()},
+            {DUNSPARCE_SKU: (OLDER, "older.csv"), ARTICUNO_SKU: (NEWER, "newer.csv")},
+            "each settled card's row in the SKU table carries the time and name of its own file, so a row "
+            "from the older file is not dated by the newest one",
         )
 
     # ------------------------------------------------- the typed prices go with the bind
@@ -6999,6 +7066,141 @@ def check_queue_refresh_command(checks: Checks) -> None:
                 no_export(route(False, ())),
                 (3, [(run, 1)], True),
                 "with no export at all it counts every open card, those in no run too, and says the pass stopped",
+            )
+
+            # The runs to fetch from: a linked run's match asks for every waiting card's set, and no linked
+            # run adds nothing. A run's match asks for the sets of the cards it read (`identifications.json`).
+            second = runs.create("t7-recheck-route")
+            second.save("collected")
+            newer = second.directory.name
+            held_before = {
+                key: (card.game, card.run, card.set_hint)
+                for key, card in Store().read().inventory.cards.items()
+                if key in ("1/1", "1/2", "1/3")
+            }
+
+            def reads(made, *claims) -> None:
+                runs.open_run(made.directory).write_identifications(
+                    {"cards": {f"9/{i}": {"game": game, "set_hint": hint} for i, (game, hint) in enumerate(claims, 1)}}
+                )
+
+            def unpriced(spread: dict) -> dict:
+                with Store().write() as snapshot:
+                    for key, (game, holder, hint) in spread.items():
+                        card = snapshot.inventory.cards[key]
+                        card.game, card.run, card.set_hint = game, holder, hint
+                return route(False, ()).get("no_export") or {}
+
+            def holders(spread: dict) -> list:
+                return [(row["run"], row["left"], row.get("game_display")) for row in unpriced(spread).get("runs") or []]
+
+            def also_said(spread: dict) -> tuple:
+                said = unpriced(spread)
+                return [row.get("game_display") for row in said.get("runs") or []], said.get("again"), said.get("games")
+
+            first_set, second_set = ("pokemon", "AAA"), ("pokemon", "BBB")
+
+            reads(run_dir, first_set)
+            reads(second, second_set)
+            checks.equal(
+                holders({"1/1": ("pokemon", newer, "BBB"), "1/2": ("pokemon", run, "AAA"), "1/3": ("pokemon", run, "AAA")}),
+                [(run, 2, "Pokémon"), (newer, 1, "Pokémon")],
+                "two runs whose matches ask for two sets of one game give two rows, one for each set",
+            )
+            reads(second, first_set)
+            checks.equal(
+                holders({"1/1": ("pokemon", newer, "AAA"), "1/2": ("pokemon", run, "AAA"), "1/3": ("pokemon", run, "AAA")}),
+                [(run, 3, "Pokémon")],
+                "two runs of one set give one row: the run with most of its cards, counting both",
+            )
+            reads(second, first_set, second_set)
+            checks.equal(
+                holders({"1/1": ("pokemon", run, "AAA"), "1/2": ("pokemon", run, "AAA"), "1/3": ("pokemon", newer, "BBB")}),
+                [(newer, 3, "Pokémon")],
+                "a run whose match asks for both sets stands alone, though the other run holds more cards",
+            )
+            reads(run_dir, first_set, second_set)
+            reads(second, ("pokemon_code", None))
+            checks.equal(
+                holders({"1/1": ("pokemon", run, "AAA"), "1/2": ("pokemon", run, "BBB"), "1/3": ("pokemon_code", newer, None)}),
+                [(newer, 3, "Pokémon and Pokémon code cards")],
+                "a run whose match asks for the whole product line covers each set of it, and names both games",
+            )
+            reads(run_dir, first_set)
+            reads(second, ("pokemon", None))  # a Pokémon card with no set: this run's match asks for nothing
+            checks.equal(
+                holders({"1/1": ("pokemon", run, "AAA"), "1/2": ("pokemon", run, "AAA"), "1/3": ("pokemon", newer, None)}),
+                [(run, 2, "Pokémon"), (newer, 1, "Pokémon")],
+                "a card with no set that no match would ask for keeps its own run linked",
+            )
+            reads(second, ("riftbound", None))
+            checks.equal(
+                holders({"1/1": ("pokemon", run, "AAA"), "1/2": ("pokemon", run, "AAA"), "1/3": ("riftbound", newer, None)}),
+                [(run, 2, "Pokémon"), (newer, 1, "Riftbound")],
+                "and cards of two games give one named row for each game",
+            )
+            # `again`: a card is counted on a linked run that is not its own. `games`: the games of every card.
+            reads(run_dir, first_set)
+            reads(second, second_set)
+            checks.equal(
+                also_said({"1/1": ("pokemon", newer, "BBB"), "1/2": ("pokemon", run, "AAA"), "1/3": ("pokemon", run, "AAA")}),
+                (["Pokémon", "Pokémon"], False, ["Pokémon"]),
+                "with each card counted on its own run, no second re-check is asked for",
+            )
+            reads(second, first_set)
+            checks.equal(
+                also_said({"1/1": ("pokemon", newer, "AAA"), "1/2": ("pokemon", run, "AAA"), "1/3": ("pokemon", run, "AAA")}),
+                (["Pokémon"], True, ["Pokémon"]),
+                "a card counted on another run than its own asks for a second re-check",
+            )
+            reads(run_dir, first_set, ("riftbound", None))
+            checks.equal(
+                also_said({"1/1": ("riftbound", run, None), "1/2": ("pokemon", run, "AAA"), "1/3": ("pokemon", run, "AAA")}),
+                (["Pokémon and Riftbound"], False, ["Pokémon", "Riftbound"]),
+                "one run that holds cards of two games gives one row and two games",
+            )
+            checks.equal(
+                also_said({"1/1": ("riftbound", None, None), "1/2": ("pokemon", None, "AAA"), "1/3": ("pokemon", None, "AAA")}),
+                ([], False, ["Pokémon", "Riftbound"]),
+                "cards in no run give no row, and their games are still both named",
+            )
+            holders(held_before)
+            for made in (run_dir, second):
+                runs.open_run(made.directory).path(runs.IDENTIFICATIONS).unlink()
+            never = "no run in this checkout has been joined"
+            said = route(False, ())["console"]
+            checks.ok(never in said, "control: with no joined run it says that none has been joined", said[-400:])
+            runs.open_run(run_dir.directory).set(
+                joined=True, export={"path": str(home / "gone.csv"), "mtime": "2026-01-01T00:00:00+00:00"}
+            )
+            said = route(False, ())["console"]
+            checks.ok(
+                "none of them is where it was saved" in said and never not in said,
+                "with the joined run's export file gone it says so, and not that no run was joined",
+                said[-400:],
+            )
+
+            # The run that holds most cards is picked first, and two other runs then ask for both of its sets.
+            third = runs.create("t7-recheck-route")
+            third.save("collected")
+            last = third.directory.name
+            reads(run_dir, second_set, ("pokemon", "CCC"))
+            reads(second, first_set, second_set)
+            reads(third, ("pokemon", "CCC"), ("pokemon", "DDD"))
+            with Store().write() as snapshot:  # a fourth waiting card
+                snapshot.inventory.record_identification(
+                    "1/4", name="Dunsparce", number="120", printed_total="159", confidence="high",
+                )
+                snapshot.review.upsert(entry(1, 4))
+            checks.equal(
+                holders({
+                    "1/1": ("pokemon", newer, "AAA"),
+                    "1/2": ("pokemon", run, "BBB"),
+                    "1/3": ("pokemon", run, "CCC"),
+                    "1/4": ("pokemon", last, "DDD"),
+                }),
+                [(newer, 2, "Pokémon"), (last, 2, "Pokémon")],
+                "a run whose sets the other linked runs already ask for is not linked",
             )
 
 CHECKS = (

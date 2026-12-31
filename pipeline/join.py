@@ -71,6 +71,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from difflib import SequenceMatcher
+from pathlib import Path
 from typing import (
     Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple,
 )
@@ -1454,22 +1455,31 @@ def claim_matches(row: tcgcsv.Row, card: Optional["IdentifiedCard"]) -> int:
     """
     if card is None:
         return 0
+    return _rarity_and_set_matches(row, card) + _in_claimed_finish(row, card)
+
+
+def _rarity_and_set_matches(row: tcgcsv.Row, card: "IdentifiedCard") -> int:
+    """How many of the rarity claim and the set hint this row agrees with. 0 to 2."""
     score = 0
     if card.rarity_claim and variant.rarity_filter((row,), card.rarity_claim):
         score += 1
-    if card.metadata_finish:
-        _stocked, condition_by_finish = variant.vocabulary(card.game)
-        claimed = (
-            (card.metadata_finish,)
-            if isinstance(card.metadata_finish, str)
-            else tuple(card.metadata_finish)
-        )
-        wanted = {condition_by_finish[f] for f in claimed if f in condition_by_finish}
-        if wanted and row.get(tcgcsv.CONDITION_COLUMN) in wanted:
-            score += 1
     if card.set_hint and set_matches(card.set_hint, row.get(tcgcsv.SET_COLUMN, "")):
         score += 1
     return score
+
+
+def _in_claimed_finish(row: tcgcsv.Row, card: "IdentifiedCard") -> bool:
+    """Is this row in a finish that the camera claims (`metadata_finish`)?"""
+    if not card.metadata_finish:
+        return False
+    _stocked, condition_by_finish = variant.vocabulary(card.game)
+    claimed = (
+        (card.metadata_finish,)
+        if isinstance(card.metadata_finish, str)
+        else tuple(card.metadata_finish)
+    )
+    wanted = {condition_by_finish[f] for f in claimed if f in condition_by_finish}
+    return row.get(tcgcsv.CONDITION_COLUMN) in wanted
 
 
 def rank_by_claims(
@@ -1491,6 +1501,35 @@ def rank_by_claims(
     rank, not because this function checks the stage.
     """
     return tuple(sorted(rows, key=lambda row: -claim_matches(row, card)))
+
+
+def offer_order(
+    rows: Sequence[tcgcsv.Row], card: "IdentifiedCard", name_matched: Sequence[str] = ()
+) -> Tuple[tcgcsv.Row, ...]:
+    """The order of the rows that a queued card offers. It drops no row and decides nothing.
+
+    The rows the name found lead the number's rows (D253). Inside each group: a row that agrees
+    with the rarity claim or the set hint, then a base card before a promo or bundle card, then
+    the claimed finish. Ties keep the export's order. Where the card carries a rarity claim, a row
+    that agrees with that claim or the set hint leads, whichever group holds it (D23).
+
+    For the queue's offer alone: the catalog search orders by `claim_matches`, and never by set."""
+    # Only a set the game names as a promo or bundle set moves down. An unknown set may be a new
+    # base set, so it keeps the export's order.
+    promos = {setnames.fold(name) for name in games.get(card.game).get("promo_sets", ())}
+    by_name = set(name_matched)
+
+    def key(row: tcgcsv.Row):
+        claimed = _rarity_and_set_matches(row, card)
+        return (
+            -claimed if card.rarity_claim else 0,
+            str(row[tcgcsv.SKU_COLUMN]) not in by_name,
+            -claimed,
+            setnames.fold(row.get(tcgcsv.SET_COLUMN, "")) in promos,
+            not _in_claimed_finish(row, card),
+        )
+
+    return tuple(sorted(rows, key=key))
 
 
 # A GENEROUS BACKSTOP ON THE NAME-WIDEN BELOW, NEVER EXPECTED TO BIND. The widest group
@@ -1928,6 +1967,9 @@ class Catalog:
         self.dropped_rows = dropped_rows
         self.dropped_off_condition = dropped_off_condition
         self.export = export
+        # For a catalog cut from several files (`cli/requeue.py` `catalogs_from`): TCGplayer Id to the file its
+        # row was read from, for each row that did not come from `export.source`.
+        self.read_in: Dict[str, Path] = {}
         self._by_number: Dict[str, List[tcgcsv.Row]] = {}
         self._blank_number_by_name: Dict[str, List[tcgcsv.Row]] = {}
         # D35's last-resort index: every row that HAS a number, keyed by its folded name.
@@ -2370,6 +2412,9 @@ class SkuMatch:
     # `join_batch` in the harness — and the answer there is `live_before` alone, which is
     # D7's own `min(cap - live, backstock)` and what those cases have always asserted.
     held_out: Optional[int] = None
+    # THE COPIES ORDERS HAVE BOUGHT AND THE STORE STILL COUNTS ON HAND, as of the reading
+    # `held_out` was built from (`cli/resolve.py:bought_copies`). Off the pool beside it.
+    bought: int = 0
     # `cli/resolve.py:_copies_out`'s `live_now` for this SKU: the NEWER of the store's own
     # `live` reading and the export's, by `store/master.py:Listing.live_reading` (D87,
     # amended). `None` for a store-less match, where the row alone answers — `live_before`.
@@ -2381,6 +2426,9 @@ class SkuMatch:
     # is a different sentence from a different cause. Set only in `cli/cmd_emit.py:_apply_guard`,
     # and only where the guard is the reason `asked` reads 0.
     guard_trimmed: bool = False
+    # WHETHER ORDERS ARE WHY THE GUARD'S ROOM CLOSED: its read is later than the join's, so it can
+    # count an order the join could not.
+    guard_bought: bool = False
     # WHETHER `emit` LEFT THIS CARD'S LISTING ROW OUT because TCGplayer's price moved since the screen
     # showed it (`cli/cmd_emit._leave_out_moved`). It lowers `asked` to 0, so `nothing_to_add` needs this
     # to say why; the owner typed no zero.
@@ -2450,12 +2498,28 @@ class SkuMatch:
 
     @property
     def unsent(self) -> int:
-        """The SKU's copies on hand that TCGplayer does not hold (D147): the pool less
-        `copies_out`. Without a store it is this run's own copies."""
+        """The SKU's copies on hand that TCGplayer does not hold and no order has bought (D147):
+        the pool less `copies_out` and `bought`. Without a store it is this run's own copies."""
         if self.pool_keys is None:
             return len(self.uncommitted_positions)
+        return sendguard.unsent(self.copies_out, self._on_shelf, self.bought)
+
+    @property
+    def _on_shelf(self) -> set:
+        """The pool less the copies that have left (`committed_positions`)."""
         gone = {f"{p.box}/{p.index}" for p in self.committed_positions}
-        return sendguard.unsent(self.copies_out, self.pool_keys - gone)
+        return (self.pool_keys or set()) - gone
+
+    @property
+    def held_for_orders(self) -> bool:
+        """Whether orders are why no copy can go: this run holds one, and orders bought every copy
+        on the shelf or TCGplayer's figure alone would leave one room."""
+        return bool(
+            self.bought
+            and not self.sendable
+            and self.uncommitted_positions
+            and (self.bought >= len(self._on_shelf) or sendguard.unsent(self.copies_out, self._on_shelf))
+        )
 
     @property
     def sendable(self) -> int:
@@ -2598,6 +2662,8 @@ class SkuMatch:
         # NOTHING LEFT UNSENT IS SAID BEFORE ANY CAP, or a capped SKU with no unsent copy
         # would read "at the cap" when TCGplayer holds every copy on hand.
         if not self.sendable:
+            if self.held_for_orders:
+                return sendguard.ALL_BOUGHT
             return "Every copy in this run is already listed or has left the box."
         # THE SEND'S OWN ANSWER, BEFORE ANY SENTENCE ABOUT A CAP (D7, amended 2026-09-11): a
         # zero typed for this card is why nothing goes, and it is not a hold, so the way
@@ -2616,6 +2682,8 @@ class SkuMatch:
             # `sendguard.trims()` never saw a trim to name), but the FACT is identical —
             # TCGplayer already holds every copy on hand — so it reads exactly like the
             # ordinary trim rather than naming the guard, a mechanism no screen exposes.
+            if self.guard_bought:
+                return sendguard.ALL_BOUGHT
             if self.guard_trimmed:
                 return "TCGplayer already holds every copy on hand"
             return "this send asked for none of this card"
@@ -3595,7 +3663,8 @@ def join_batch(
         # ones already offered to the front. Where the evidence favours no set over
         # another (no set hint, or every candidate row scores the same), `rank_by_claims`
         # is stable and leaves them in the order the catalog already put them in — ranked
-        # equally, never chosen for the operator.
+        # equally, never chosen for the operator. A queued card's offer is ordered again where it
+        # is built, by `offer_order`.
         if resolution.needs_review and card.rarity_claim:
             found = replace(found, rows=rank_by_claims(found.rows, card))
 
@@ -3624,9 +3693,10 @@ def join_batch(
         if router is not None:
             destination = router(card, found, resolution)
             if destination.queue in (routing.MAIN, routing.PARKED):
-                offered = found.rows
+                offered = offer_order(found.rows, card, name_matched_skus)
                 if destination.reason == routing.READERS_DISAGREE:
-                    offered = offered + _pick_rows(catalog, card, offered)
+                    # The paid read's rows stay before the free reader's picks.
+                    offered += offer_order(_pick_rows(catalog, card, offered), card)
                 report.queued.append(
                     QueuedCard(
                         card=card,

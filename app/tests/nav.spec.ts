@@ -543,6 +543,91 @@ test('the step is announced on the sidebar and documented in the shortcuts sheet
   await expect(sheet).toHaveCount(0)
 })
 
+for (const width of [1440, 820]) {
+  test(`box panels: the sheet names what each app key acts on, in one column beside its caps, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await open(page, '#/inventory')
+    await page.keyboard.press('?')
+    const sheet = page.locator('.app-keys[role="dialog"]')
+    await expect(sheet).toBeVisible()
+    await settleMotion(page)
+
+    const anywhere = sheet.locator('.app-keys-group', { has: page.getByRole('heading', { name: 'Anywhere' }) })
+    const rows = await anywhere.locator('.app-keys-row').evaluateAll((nodes) =>
+      nodes.map((row) => {
+        const caps = row.querySelector('dt')!.getBoundingClientRect()
+        const does = row.querySelector('.app-keys-does')!
+        const at = does.getBoundingClientRect()
+        return { says: (does.textContent ?? '').trim(), left: Math.round(at.left), beside: at.top < caps.bottom && at.left >= caps.right }
+      }),
+    )
+    expect(rows.length, 'control: the app-wide keys are listed').toBeGreaterThanOrEqual(4)
+    expect.soft(rows.filter((row) => /^(Opens|Toggle|Navigate|Close)$/.test(row.says)).map((row) => row.says), 'an action names nothing').toEqual([])
+    expect.soft(rows.filter((row) => !row.beside).map((row) => row.says), 'an action drops under its keys').toEqual([])
+    expect.soft(new Set(rows.map((row) => row.left)).size, `the actions start at ${rows.map((row) => row.left).join(', ')}`).toBe(1)
+
+    /* The size the arrow itself is drawn at, against the letter cap beside it. */
+    const sizes = await sheet.locator('kbd').evaluateAll((caps) => {
+      const size = (cap: Element, glyph: RegExp) => {
+        const holder = [cap, ...Array.from(cap.querySelectorAll('*'))].filter((el) => glyph.test(el.textContent ?? '')).pop()!
+        return parseFloat(getComputedStyle(holder).fontSize)
+      }
+      const plain = caps.find((cap) => cap.textContent?.trim() === '?')!
+      return { plain: size(plain, /\?/), arrows: caps.filter((cap) => /[←→↑↓]/.test(cap.textContent ?? '')).map((cap) => size(cap, /[←→↑↓]/)) }
+    })
+    expect(sizes.arrows.length, 'control: arrow caps are drawn').toBeGreaterThan(0)
+    expect.soft(Math.min(...sizes.arrows), 'the arrows are drawn no larger than a letter').toBeGreaterThan(sizes.plain)
+
+    /* Neither bundled face holds a side arrow, so the next face of the caps' stack that will draws it. The mono fallback
+       (Courier's metrics) draws a low stub, so it must leave both arrows to the face after it: here a serif. */
+    const stack = await sheet.locator('kbd').first().evaluate((cap) => getComputedStyle(cap).fontFamily)
+    expect(stack, 'control: the caps are set in the stack that holds the mono fallback').toContain('JetBrains Mono Fallback')
+    const faces = await page.evaluate(async () => {
+      const pen = document.createElement('canvas').getContext('2d')!
+      const wide = (font: string, glyph: string) => {
+        pen.font = font
+        return pen.measureText(glyph).width
+      }
+      const found: { weight: number; letters: boolean; arrows: string[] }[] = []
+      for (const weight of [400, 700]) {
+        await document.fonts.load(`${weight} 100px "JetBrains Mono Fallback"`, 'M←→')
+        const takes = (glyph: string) =>
+          Math.abs(wide(`${weight} 100px "JetBrains Mono Fallback", serif`, glyph) - wide(`${weight} 100px serif`, glyph)) > 1
+        found.push({ weight, letters: takes('M'), arrows: ['←', '→'].filter(takes) })
+      }
+      return found
+    })
+    expect(faces.map((face) => face.letters), 'control: the mono fallback draws letters on this machine').toEqual([true, true])
+    expect.soft(faces.flatMap((face) => face.arrows.map((arrow) => `${arrow} at ${face.weight}`)), 'the mono fallback draws a side arrow as a stub').toEqual([])
+    await expect(sheet, 'the view is called Map').not.toContainText('Shelf')
+
+    const close = 'Close the open sheet or panel'
+    await expect.soft(sheet.locator('.app-keys-does', { hasText: close }), 'Esc to close is not listed once').toHaveCount(1)
+    await expect.soft(anywhere.locator('.app-keys-does', { hasText: close }), 'Esc to close is not listed under Anywhere').toHaveCount(1)
+
+    /* One key column for the whole sheet: each group's actions start the same distance in from its own edge, so the
+       groups of one sheet column share one x. A row whose caps take their own line has no key column to measure. */
+    const groups = sheet.locator('.app-keys-group')
+    const insets = () =>
+      groups.evaluateAll((nodes) =>
+        nodes.flatMap((group) => {
+          const edge = group.getBoundingClientRect().left
+          const name = group.querySelector('.app-keys-group-title')!.textContent!.trim()
+          const does = Array.from(group.querySelectorAll('.app-keys-row:not(.app-keys-row-wide) .app-keys-does'))
+          return [...new Set(does.map((at) => Math.round(at.getBoundingClientRect().left - edge)))].map((inset) => `${name} ${inset}`)
+        }),
+      )
+    const columns = (found: string[]) => new Set(found.map((one) => one.split(' ').pop())).size
+    const here = await insets()
+    expect(await groups.count(), 'control: the app-wide keys and the keys of this screen are both listed').toBeGreaterThanOrEqual(2)
+    expect.soft(columns(here), `the groups hold different key columns: ${here.join(', ')}`).toBe(1)
+    await sheet.locator('.app-keys-show-all').click()
+    await expect.poll(() => groups.count(), { message: 'control: the group of every screen is listed' }).toBeGreaterThan(2)
+    const all = await insets()
+    expect.soft(columns(all), `the groups hold different key columns: ${all.join(', ')}`).toBe(1)
+  })
+}
+
 test('the sheet is reachable from the palette, and lists every letter the sidebar draws', async ({
   page,
 }) => {

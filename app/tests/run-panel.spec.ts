@@ -1337,14 +1337,15 @@ test('a long line over the run’s title leaves the stage pill beside it at 820'
 
 /* A run's day is the US Central day of its own stamp, the day a refused answer in Review names. Its name may hold
  * another one (a UTC day), which does not stand over the stamp. The age is counted from the day said.
+ * The head reads the day, then the clock time, then the age.
  * Each `said` is the whole line in the suite's zone, at 18:00 on Aug 26 unless `now` says otherwise. */
 for (const at of [
-  { when: 'on the stamp’s own day', day: '2026-08-24', stamp: '2026-08-24T12:00:00-05:00', said: 'Aug 24, 2 days ago', named: 'Aug 24', time: /12:00\s?PM/ },
-  { when: 'a day after its stamp', day: '2026-08-24', stamp: '2026-08-23T12:00:00-05:00', said: 'Aug 23, 3 days ago', named: 'Aug 23', time: /12:00\s?PM/ },
-  { when: 'tomorrow, as a UTC day is in the evening', day: '2026-08-27', stamp: '2026-08-26T17:00:00-05:00', said: 'Aug 26, 1 hour ago', named: 'Aug 26', time: /(?<!\d)5:00\s?PM/ },
-  { when: 'six days back and its stamp seven', day: '2026-08-20', stamp: '2026-08-19T12:00:00-05:00', said: 'Aug 19, 2026', named: 'Aug 19', time: /12:00\s?PM/ },
-  { when: 'seven days back and its stamp six', day: '2026-08-19', stamp: '2026-08-20T12:00:00-05:00', said: 'Aug 20, 6 days ago', named: 'Aug 20', time: /12:00\s?PM/ },
-  { when: 'Dec 15 and its stamp 6:16 PM Central on Dec 14', day: '2026-12-15', stamp: '2026-12-15T00:16:00+00:00', said: 'Dec 14, 2026', named: 'Dec 14', time: /(?<!\d)6:16\s?PM/, now: '2026-12-26T12:00:00-06:00' },
+  { when: 'on the stamp’s own day', day: '2026-08-24', stamp: '2026-08-24T12:00:00-05:00', said: 'Aug 24, 12:00 PM, 2 days ago', named: 'Aug 24', time: /12:00\s?PM/ },
+  { when: 'a day after its stamp', day: '2026-08-24', stamp: '2026-08-23T12:00:00-05:00', said: 'Aug 23, 12:00 PM, 3 days ago', named: 'Aug 23', time: /12:00\s?PM/ },
+  { when: 'tomorrow, as a UTC day is in the evening', day: '2026-08-27', stamp: '2026-08-26T17:00:00-05:00', said: 'Aug 26, 5:00 PM, 1 hour ago', named: 'Aug 26', time: /(?<!\d)5:00\s?PM/ },
+  { when: 'six days back and its stamp seven', day: '2026-08-20', stamp: '2026-08-19T12:00:00-05:00', said: 'Aug 19, 2026, 12:00 PM', named: 'Aug 19', time: /12:00\s?PM/ },
+  { when: 'seven days back and its stamp six', day: '2026-08-19', stamp: '2026-08-20T12:00:00-05:00', said: 'Aug 20, 12:00 PM, 6 days ago', named: 'Aug 20', time: /12:00\s?PM/ },
+  { when: 'Dec 15 and its stamp 6:16 PM Central on Dec 14', day: '2026-12-15', stamp: '2026-12-15T00:16:00+00:00', said: 'Dec 14, 2026, 6:16 PM', named: 'Dec 14', time: /(?<!\d)6:16\s?PM/, now: '2026-12-26T12:00:00-06:00' },
 ]) {
   test(`a row and a head of Past Runs say the run’s Central day, the name ${at.when}`, async ({ page }) => {
     await page.clock.setFixedTime(new Date(at.now ?? '2026-08-26T18:00:00-05:00'))
@@ -1355,6 +1356,7 @@ for (const at of [
     await expect(row, 'the row does not say the clock time').toContainText(at.time)
     await openRun(page)
     await expect(page.locator('.runs-detail-title'), 'the head says another day than the row').toContainText(at.said)
+    await expect(page.locator('.runs-detail-title'), 'the head does not say the clock time').toContainText(at.time)
   })
 }
 
@@ -2018,6 +2020,11 @@ test('a read that is only starting is not called paid for, and names no release'
 
 test('join offers a preview that writes nothing', async ({ page }) => {
   const wire = await open(page)
+  await page.route(/\/pipeline\/runs\/[^/]+\/join$/, (route) => {
+    wire.push({ method: 'POST', path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() })
+    const counts = { cards_in: 12, skus: 9, queued_main: 2, queued_parked: 1 }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: stepBody({ ok: true, exit_code: 0, dry_run: true, counts }) })
+  })
   await openRun(page)
 
 
@@ -2038,6 +2045,13 @@ test('join offers a preview that writes nothing', async ({ page }) => {
   const body = join?.body as Record<string, unknown>
   expect(body.dry_run).toBe(true)
   expect(body.bypass).toBeUndefined()
+  /* The route answers `dry_run: true`. A preview writes nothing, so its toast never names a match. */
+  const toasts = page.locator('.bn-toast')
+  await expect(toasts.filter({ hasText: 'Preview finished' })).toBeVisible()
+  await expect(toasts.filter({ hasText: /Match (finished|refused)/ })).toHaveCount(0)
+  await expect(page.locator('.run-result .runs-step-lede'), 'the preview gives no figures').toContainText(
+    'A match would show 12 cards in, 9 products, 2 to review and 1 parked.',
+  )
 })
 
 test('this run\'s own receipts download here; the import CSVs do not', async ({ page }) => {
@@ -4170,8 +4184,11 @@ test('a joined run says how to correct a whole stack, and that the box alone is 
      chose, nor one whose copy may be at TCGplayer, and the sentence says so. Without this
      sentence the operator corrects the box, sees the same questions, and concludes the
      correction did not work. */
-  await open(page, { detail: { joined: true, counts: { cards_in: 40, skus: 30, queued_main: 12, queued_parked: 3 } } })
+  await open(page, { detail: { phase: 'emit', joined: true, join_again: 1, counts: { cards_in: 40, skus: 30, queued_main: 12, queued_parked: 3 } } })
   await openRun(page)
+  await expect
+    .soft(page.locator('.runs-step', { hasText: 'Match' }).locator('.runs-step-head'), 'the closed Match line does not say what waits')
+    .toContainText('1 card waits for Join Again')
 
   /* IT NO LONGER SITS ON EVERY RUN (UX-122): one line inside the Match step, which is the
      step it tells the owner to run again. */
@@ -5204,10 +5221,39 @@ for (const failed of [
   })
 }
 
-test('the rebind control appears only on a run over a deleted drawer', async ({ page }) => {
-  await open(page, { detail: { box_former: false } })
-  await openRun(page)
-  await expect(page.getByRole('button', { name: 'Rebind' })).toHaveCount(0)
+for (const none of [
+  { name: 'a drawer on the shelf', detail: { box_former: false } },
+  { name: 'a deleted drawer it still follows', detail: { box_former: true, followed: true } },
+]) {
+  test(`the rebind control appears only on a run over a deleted drawer, not on ${none.name}`, async ({ page }) => {
+    await open(page, { detail: none.detail })
+    await openRun(page)
+    await expect(page.locator('.runs-step').first()).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Rebind' })).toHaveCount(0)
+  })
+}
+
+/* On a switch from an open run, the next run's row stands in until its own answer lands, and only that answer says
+   `followed`. */
+test('rebind cannot be pressed before the run has answered', async ({ page }) => {
+  const shelf = runRow()
+  const gone = runRow({ run: '2026-08-22-box1-03', box_former: true })
+  await open(page, { runs: [shelf, gone] })
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/pipeline\/runs\/[^/]+$/, async (route) => {
+    const followed = route.request().url().endsWith(gone.run)
+    if (followed) await held
+    const run = followed ? { ...gone, followed: true } : shelf
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...run, console: '', files: [], manifest: {} }) })
+  })
+  await page.locator(`.run-row[title="${shelf.run}"]`).click()
+  await expect(page.locator('.runs-detail-panel:not([data-loading])')).toBeVisible()
+  await page.locator(`.run-row[title="${gone.run}"]`).click()
+  const rebind = page.getByRole('button', { name: 'Rebind' })
+  await expect(rebind, 'Rebind is open while only the row stands in').toBeDisabled()
+  release()
+  await expect(rebind, 'a followed run keeps its Rebind').toHaveCount(0)
 })
 
 test('rebind: the sheet previews on open, and Apply is absent until it answers', async ({ page }) => {
@@ -5481,6 +5527,168 @@ test('a Try again on a stopped match that succeeds re-reads the open run', async
   await expect.poll(() => matchPosts(wire).length, 'the Try again reached the server').toBe(1)
   await expect.poll(detailReads, { message: 'a successful Try again on a stopped match is followed by a read of the open run' }).toBeGreaterThan(before)
 })
+
+test('a Try again that the server refuses is said on a run whose read is still open', async ({ page }) => {
+  const open_ = { phase: 'identify', collected: false, match_problem: STOPPED_MATCH, counts: { cards_read: 1, cards_out: 1 } }
+  await open(page, { runs: [runRow(open_)], detail: open_, matchFailure: { status: 409, code: 'run_busy' } })
+  await openRun(page)
+  const step = await identifyStep(page)
+  await step.locator('.run-match-problem').getByRole('button', { name: 'Try again' }).click()
+  await expect(page.locator('.runs-detail-panel').getByText('The server said no.').filter({ visible: true }).first()).toBeVisible()
+})
+
+/* The route's answer while the first press still holds the run's match lock. */
+test('Try again pressed twice on a match already going leaves one toast', async ({ page }) => {
+  const { wire } = await openStoppedMatch(page, {
+    match: () => ({ ran: false, reason: 'running', summary: runRow({ match_problem: STOPPED_MATCH }) }),
+  })
+  const again = page.locator('.run-match-problem').getByRole('button', { name: 'Try again' })
+  const said = page.locator('.bn-toast', { hasText: 'already being matched' })
+  await again.click()
+  await expect(said).toHaveCount(1)
+  await again.click()
+  await expect.poll(() => matchPosts(wire).length, 'both presses reached the server').toBe(2)
+  await expect(again, 'the second answer has landed').toBeEnabled()
+  await afterPaint(page)
+  /* A cap well under the toast's life, so two copies that leave together never pass as one on their way out. */
+  await expect(said, 'the same toast stands twice').toHaveCount(1, { timeout: 1500 })
+})
+
+test('a run opened from far down the list shows its head without a scroll', async ({ page }) => {
+  const runs = Array.from({ length: 40 }, (_, i) => runRow({ run: `2026-08-24-box9-${String(i + 1).padStart(2, '0')}` }))
+  await open(page, { runs })
+  const last = runs[runs.length - 1]!
+  await answerRuns(page, { [last.run]: detailOf(last) }, () => undefined)
+  await page.locator(`.run-row[title="${last.run}"]`).click()
+  await expectLive(page, 'Box 9')
+  await expect(page.locator('.runs-detail-h'), 'the run opened out of view').toBeInViewport()
+})
+
+const BATCH_ID = 'msgbatch_01PlainView'
+for (const at of [
+  { run: 'collected', fields: { batch_ids: [BATCH_ID] } },
+  { run: 'still waiting for its answers', fields: { ...CUT_OFF, batch_ids: [BATCH_ID], answers_pending: true, collectable: true } },
+  { run: 'that printed no log', fields: { batch_ids: [BATCH_ID], console: '' } },
+]) {
+  test(`the batch id of a run ${at.run} is out of plain view and still reachable`, async ({ page }) => {
+    const fields = { console: 'THE PRINTED LOG', ...at.fields }
+    await open(page, { runs: [runRow(at.fields)], detail: fields })
+    await openRun(page)
+    const step = await identifyStep(page)
+    const id = step.getByText(BATCH_ID).filter({ visible: true })
+    await expect(step.locator('.runs-step-body'), 'the step is open').toBeVisible()
+    await expect(id, 'the batch id is in plain view').toHaveCount(0)
+    /* One disclosure holds all the machine text, so the person knows which one to open for the id. */
+    const said = step.locator('summary').filter({ hasText: 'What the server said' })
+    await expect(said, 'the step does not have exactly one "What the server said"').toHaveCount(1)
+    await said.click()
+    await expect(id, 'the id can no longer be read and copied').toBeVisible()
+    if (fields.console !== '') await expect(step.getByText(fields.console), 'the printed log is in the same disclosure').toBeVisible()
+  })
+}
+
+/* One outage is one sentence. A press it refuses says it beside that press, also with the list's banner scrolled out of
+ * view, and the banner is the copy that goes. It keeps its room, so no row of the list moves. */
+for (const press of [
+  { name: 'Preview', what: 'that gets no answer', route: /\/pipeline\/runs\/[^/]+\/join$/, drawn: '.runs-step .runs-trouble', said: 'once' },
+  { name: 'Fetch from TCGplayer', what: 'that gets no answer', route: /\/pipeline\/runs\/[^/]+\/export$/, drawn: '.runs-step .run-result-refused', said: 'once' },
+  { name: 'Preview', what: 'refused for another reason', route: /\/pipeline\/runs\/[^/]+\/join$/, drawn: '.runs-step .runs-trouble', said: 'itself' },
+]) {
+  test(`with the server down, a ${press.name} ${press.what} is said ${press.said === 'once' ? 'once, beside the press' : 'beside the list banner'}`, async ({ page }) => {
+    await page.clock.install()
+    await setViewport(page, { width: 1440, height: 900 })
+    await open(page)
+    await openRun(page)
+    const server = await restartable(page)
+    server.meanwhile('down')
+    await page.route(press.route, (route) =>
+      press.said === 'once'
+        ? route.abort('connectionrefused')
+        : route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'run_busy', message: 'This run is busy with another step.' } }) }),
+    )
+    const listBanner = page.locator('.runs-master .runs-trouble')
+    await page.clock.fastForward(21_000)
+    await expect(listBanner, 'the list says the outage').toBeVisible()
+
+    /* Room under the steps, as a long run has, so the press can stand at the top with the head of the list off the screen. */
+    await page.addStyleTag({ content: '.review-runs-sheet .bn-overlay-body > * { margin-bottom: 900px; }' })
+    const button = page.getByRole('button', { name: press.name })
+    await button.evaluate((el) => {
+      ;(el as HTMLElement).style.scrollMarginTop = '24px'
+      el.scrollIntoView({ block: 'start' })
+    })
+    await expect(listBanner, 'control: the list banner is scrolled out of view').not.toBeInViewport()
+    const rowInList = () =>
+      page.locator('.runs-master').evaluate((list) => list.querySelector('.run-row')!.getBoundingClientRect().top - list.getBoundingClientRect().top)
+    const rowAt = await rowInList()
+
+    /* The pointer alone: a locator's click may scroll the sheet again before it presses. */
+    const at = (await button.boundingBox())!
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
+    const inStep = page.locator(press.drawn)
+    await expect(inStep, 'the step holds its refusal').toHaveCount(1)
+    await expect(inStep, 'the press shows no answer beside it').toBeVisible()
+    await expect(inStep, 'the answer is out of view').toBeInViewport()
+    if (press.said === 'itself') {
+      await expect(listBanner, 'the list stopped saying its own sentence').toBeVisible()
+    } else {
+      await expect(listBanner, 'one sentence is on screen twice').toBeHidden()
+      expect(await rowInList(), 'the banner left no room, so the rows of the list moved').toBe(rowAt)
+
+      /* Under 700px of sheet the open run covers the list, so the step's copy is the only one there. */
+      const narrow = await page.addStyleTag({ content: '.review-runs-sheet { width: 640px !important; }' })
+      await expect(listBanner).toBeHidden()
+      await expect(inStep, 'a run that covers the list does not say what became of the press').toBeVisible()
+      await narrow.evaluate((style) => (style as unknown as Element).remove())
+
+      /* A fetch's answer has no Dismiss of its own. */
+      if (press.name === 'Preview') {
+        await inStep.getByRole('button', { name: 'Dismiss' }).click()
+        await expect(inStep).toHaveCount(0)
+        await expect(listBanner, 'dismissing the sentence left its copy on the list').toHaveCount(0)
+      }
+    }
+
+    /* The server is back before the case ends, so the shell's own offline banner is gone too. */
+    server.meanwhile('up')
+    await page.clock.fastForward(21_000)
+  })
+}
+
+/* `POST .../export` when TCGplayer cannot be reached: `server/tcg_export.py`'s own refusal. */
+/* The match step says once that TCGplayer did not answer, with one next step, however many of its asks failed. */
+for (const at of [
+  { under: '', match: false, sets: false, step: /press Fetch from TCGplayer/ },
+  { under: ' under a stopped match', match: true, sets: true, step: /press Try again/ },
+  { under: ' under a set check that got no answer', match: false, sets: true, step: /press Fetch from TCGplayer/ },
+]) {
+  test(`a fetch that cannot reach TCGplayer keeps the network error behind What the server said${at.under}`, async ({ page }) => {
+    const raw = 'Could not reach store.tcgplayer.com: [Errno 8] nodename nor servname provided, or not known.'
+    const stopped = at.match ? { match_problem: { code: 'tcg_unreachable', message: raw, step: 'fetch' } } : {}
+    const wire = await open(page, { runs: [runRow(stopped)], detail: stopped })
+    if (at.sets) {
+      await page.route(/\/pipeline\/runs\/[^/]+\/scope/, (route) =>
+        route.fulfill({ json: { run: '2026-08-24-box9-01', games: [], scopes: ['category', 'sets'], asked: null, reason: 'tcg_unreachable', message: raw } }),
+      )
+    }
+    await routeFetch(page, wire, { status: 502, body: { error: { code: 'tcg_unreachable', message: raw } } })
+    const scoped = page.waitForResponse(/\/pipeline\/runs\/[^/]+\/scope/)
+    await openRun(page)
+    await scoped
+    const panel = page.locator('.runs-detail-panel')
+    const outage = panel.getByText(/TCGplayer (could not be reached|did not answer)/i).filter({ visible: true })
+    if (at.sets) await expect(outage, 'before any press, the outage is not said exactly once').toHaveCount(1)
+    await fetchButton(page).click()
+    const refused = panel.locator('.run-result-refused')
+    await expect(refused, 'the refusal is drawn').toContainText(/the export was not fetched/i)
+    await expect(panel.getByText(raw).filter({ visible: true }), 'the network error is in plain view').toHaveCount(0)
+    await expect(outage, 'the step does not say the outage exactly once').toHaveCount(1)
+    const next = panel.getByText(/Check the connection, then press/).filter({ visible: true })
+    await expect(next, 'the step does not give exactly one next step').toHaveCount(1)
+    await expect(next).toContainText(at.step)
+    await expectRawBehindFold(page, '.runs-detail-panel', raw)
+  })
+}
 
 /* ---------------------------------------- the runs list after the composer's Start
 
@@ -6613,6 +6821,16 @@ test('a run of only empty slots says so in one sentence, with no join, file or c
   await expect(page.locator('.runs-detail-side .bn-pill .bn-icon path[d="M5 12l5 5 9-10"]')).toHaveCount(1)
 })
 
+test('a run where no answer came back says so, and claims no answer was refused a card', async ({ page }) => {
+  const finished = { phase: 'done', nothing_to_join: true, nothing_written: true, nothing_answered: true, joined: false, counts: {} }
+  await open(page, { runs: [runRow(finished)], detail: finished })
+  await openRun(page)
+
+  const panel = page.locator('.runs-detail-panel')
+  await expect(panel).toContainText(/No (usable )?answer came back for [^.]+\. There is nothing to match\./)
+  await expect(panel).not.toContainText('No answer was written to a card')
+})
+
 /* NO CARD TO JOIN IS NOT AN EMPTY SLOT. Every answer of this run was for a card it could not be written to. */
 test('a run that wrote its answers to no card says so, and names no empty slot', async ({ page }) => {
   const finished = { phase: 'done', nothing_to_join: true, nothing_written: true, joined: false, counts: {} }
@@ -6803,6 +7021,7 @@ test('Join again does not spin the Preview button, and its answer does not claim
   }
   /* A match that sent cards to Review or parked them still ends ok. */
   await expect(page.locator('.run-result .runs-step-lede'), 'the sentence after a match').toHaveText('The match finished. Any card it sent to Review or parked is counted above.')
+  await expectGround(page, 'ok')
 })
 
 test('a run with no files draws no Files disclosure', async ({ page }) => {
@@ -6847,6 +7066,25 @@ test('a run that retired empty slots says how many and links each to its card on
   await expect(panel.locator('.runs-steps')).toBeVisible()
   await expect.soft(panel, 'the panel does not say the cards were retired').toContainText(/\b2\b[^.]*\bretired\b|\bretired\b[^.]*\b2\b/i)
   await expect(panel.locator('a[href^="#/inventory?box=9"]').locator('visible=true'), 'one link for each retired card').toHaveCount(2)
+  expect(await shortestRetiredLink(page), 'a retired card’s link is too short to hit').toBeGreaterThanOrEqual(24)
+})
+
+/** The height of the shortest link to a retired card. */
+async function shortestRetiredLink(page: Page) {
+  const links = page.locator('.run-retired a')
+  await expect(links.first()).toBeVisible()
+  await settleMotion(page)
+  return Math.min(...(await links.evaluateAll((all) => all.map((a) => a.getBoundingClientRect().height))))
+}
+
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 820, height: 1180 } })
+  test('the links to retired cards are a thumb tall', async ({ page }) => {
+    await open(page, { detail: { retired_empty: ['9/1', '9/3'] } })
+    expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'the pointer is coarse').toBe(true)
+    await openRun(page)
+    expect(await shortestRetiredLink(page)).toBeGreaterThanOrEqual(44)
+  })
 })
 
 test('control: a run that retired nothing says nothing about retired cards', async ({ page }) => {
@@ -6950,7 +7188,7 @@ test('a step answered after the person moved on draws nothing on the run now ope
   await page.locator(`.run-row[title="${second.run}"]`).click()
   await expectLive(page, 'codes')
   held.open()
-  await expect(page.getByText(/Match finished/).first(), 'the answer landed').toBeVisible()
+  await expect(page.getByText(/Preview finished/).first(), 'the answer landed').toBeVisible()
   await expect(page.locator('.run-result'), 'the other run’s result is drawn on this run').toHaveCount(0)
 })
 
@@ -6965,16 +7203,27 @@ test('a Try again while that match is already running says so', async ({ page })
   await expect(page.getByText('The next step is on the run.')).toHaveCount(0)
 })
 
-test('an automatic match that got no answer never reads Matching, and is asked again', async ({ page }) => {
+const NOT_RECORDED_ANSWER = {
+  ran: true,
+  ok: false,
+  reason: 'not_recorded',
+  problem: { code: 'match_not_recorded', message: 'Cards were added while this matched.', step: 'join' },
+}
+
+for (const first of [
+  { name: 'got no answer', body: null },
+  { name: 'recorded nothing', body: NOT_RECORDED_ANSWER },
+]) {
+test(`an automatic match that ${first.name} never reads Matching, and is asked again`, async ({ page }) => {
   await page.clock.install()
   let answers = false
   await open(page)
   let posts = 0
   await page.route(/\/pipeline\/runs\/[^/]+\/match$/, (route) => {
     posts += 1
-    return answers
-      ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ran: true, ok: true, summary: runRow({ phase: 'emit' }) }) })
-      : route.abort()
+    if (answers) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ran: true, ok: true, summary: runRow({ phase: 'emit' }) }) })
+    if (first.body === null) return route.abort()
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...first.body, summary: runRow() }) })
   })
   /* The route above is newer than the page's first ask, so load again with it in place. */
   await page.reload()
@@ -6984,8 +7233,9 @@ test('an automatic match that got no answer never reads Matching, and is asked a
   const before = posts
   answers = true
   await page.clock.runFor(65_000)
-  await expect.poll(() => posts, 'the match that got no answer was never asked again').toBeGreaterThan(before)
+  await expect.poll(() => posts, `the match that ${first.name} was never asked again`).toBeGreaterThan(before)
 })
+}
 
 /* ---------------------------------------------------- a run says what a press came to */
 
@@ -7009,7 +7259,41 @@ test('a compare that ran and found differences is not said to have failed', asyn
   await expect.soft(result, 'a compare that ran reads as one that did not').not.toContainText(/did not finish|refused/)
   await expect.soft(page.getByText('Compare found differences').last(), 'the toast').toBeVisible()
   await expect.soft(page.getByText('Compare refused'), 'the toast calls it refused').toHaveCount(0)
+  await expectGround(page, 'warn')
 })
+
+/* A join that ran but recorded nothing answers `ok` with its own `sentence`, the field the route already sends. */
+test('a match that was not recorded says its own sentence, and counts nothing above', async ({ page }) => {
+  const sentence = '1 card was added while this matched, so match this run again.'
+  await open(page)
+  await page.route(/\/pipeline\/runs\/[^/]+\/join$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: stepBody({ ok: true, exit_code: 0, sentence }) }),
+  )
+  await openRun(page)
+  await page.getByRole('button', { name: 'Join Again' }).click()
+  const said = page.locator('.run-result .runs-step-lede')
+  await expect(said).toContainText(sentence)
+  await expect(said, 'it says cards are counted that were not recorded').not.toContainText(/counted above/i)
+  await expect.soft(page.locator('.run-result .bn-pill-warn'), 'the pill of an unrecorded match').toHaveText('Match not recorded')
+  await expect.soft(page.locator('.bn-toast', { hasText: 'Match not recorded' }), 'the toast of an unrecorded match').toBeVisible()
+  await expect.soft(page.getByText('Match finished'), 'a match that was not recorded is called finished').toHaveCount(0)
+  await expectGround(page, 'warn')
+})
+
+/** The ground the result card draws is the tint of one tone, read through the token so it holds in every theme.
+ *  The tint may be the ground itself, or a layer over the surface. */
+async function expectGround(page: Page, tone: 'ok' | 'warn' | 'danger') {
+  const onTint = () =>
+    page.locator('.run-result').evaluate((el, name) => {
+      const probe = el.appendChild(document.createElement('i'))
+      probe.style.background = `var(--bn-${name}-tint)`
+      const tint = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      const ground = getComputedStyle(el)
+      return ground.backgroundColor === tint || ground.backgroundImage.includes(tint)
+    }, tone)
+  await expect.soft.poll(onTint, { message: `the result card does not stand on the ${tone} tint` }).toBe(true)
+}
 
 const PRICES_SENTENCE = 'Typed prices are missing. See Pricing.'
 
@@ -7029,12 +7313,18 @@ for (const press of [
     await expect(said).toContainText(press.said)
     await expect.soft(said, 'the sentence that names Pricing is hidden').toContainText(PRICES_SENTENCE)
     await expect.soft(said, 'a press that refuses the same way again is asked for').not.toContainText(/press it again/i)
+    await expectGround(page, 'danger')
+    if (press.name !== 'Preview') return
+    const toast = page.locator('.bn-toast', { hasText: /refused/ })
+    await expect.soft(toast, 'the toast of a refused preview names a match').toContainText('Preview refused')
+    await expect.soft(toast, 'the toast promises a remedy the step may not name').not.toContainText(/what to do/i)
   })
 }
 
 for (const end of [
   { name: 'refused', status: 409, body: { error: { code: 'run_busy', message: 'The server said no.' } } },
   { name: 'cut off by a restart', status: 200, body: { ran: false, reason: 'cut_off' } },
+  { name: 'not recorded', status: 200, body: NOT_RECORDED_ANSWER },
   { name: 'failed by the server', status: 503, body: { error: { code: 'store_unavailable', message: 'The server said no.' } } },
 ]) {
   test(`a Try again that is ${end.name} leaves the run reading Not matched`, async ({ page }) => {
@@ -7058,6 +7348,11 @@ for (const end of [
     await expect.soft(notice, 'the notice that says it was not matched is gone').toContainText('not matched')
     if (end.name === 'cut off by a restart') {
       await expect.soft(page.getByText('The match stopped before it finished').first(), 'the press said nothing').toBeVisible()
+    }
+    if (end.name === 'not recorded') {
+      const toast = page.locator('.bn-toast', { hasText: 'Match not recorded' })
+      await expect.soft(toast, 'the toast does not say why').toContainText(NOT_RECORDED_ANSWER.problem.message)
+      await expect.soft(page.getByText('Matched', { exact: true }), 'an unrecorded match is called Matched').toHaveCount(0)
     }
   })
 }
@@ -7164,7 +7459,11 @@ test('an unreadable send record is released on a confirm, put back by Undo, and 
   const panel = page.locator('.claims')
   const heading = panel.locator('#claims-heading')
   await expect(heading).toHaveText('A send is stuck')
-  await releaseFirstRecord(page)
+  await panel.getByRole('button', { name: 'Release This Record', exact: true }).click()
+  const ask = page.getByRole('alertdialog')
+  await expect.soft(ask, 'the question is not in Title Case').toContainText('Release This Record?')
+  await ask.getByRole('button', { name: 'Release This Record', exact: true }).click()
+  await expect(panel.getByText('Record released')).toBeVisible()
   expect(writes).toEqual([{ path: 'bad-1/release', body: { confirm: true } }])
   await expect.soft(heading, 'headed stuck after the only record was released').toHaveText('No send is stuck')
   await expect.soft(panel).toContainText('Sending is open again.')
@@ -7201,13 +7500,24 @@ test('an Undo with no answer that landed shows the record it put back', async ({
   await expect.soft(panel.getByRole('button', { name: 'Undo' }), 'Undo stays for a record that is listed').toHaveCount(0)
 })
 
-test('releasing one of two unreadable records does not say sending is open', async ({ page }) => {
-  await stuckRecords(page, [false, false])
+test('releasing one of two unreadable records does not say sending is open, and each release keeps its Undo', async ({ page }) => {
+  const writes = await stuckRecords(page, [false, false])
   const panel = page.locator('.claims')
   await releaseFirstRecord(page)
   await expect.soft(panel, 'sending is called open with a record still unreadable').not.toContainText('Sending is open again')
   await expect.soft(panel).toContainText('sending stays stopped')
   await expect.soft(panel.locator('#claims-heading')).toHaveText('A send is stuck')
+  await panel.getByRole('button', { name: 'Release This Record', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Release This Record', exact: true }).click()
+  await expect(panel.getByRole('button', { name: 'Release This Record', exact: true }), 'both records are released').toHaveCount(0)
+  const undo = panel.getByRole('button', { name: 'Undo' })
+  await expect(undo, 'the second release removed the first record’s Undo').toHaveCount(2)
+  await undo.first().click()
+  await expect(undo).toHaveCount(1)
+  await undo.click()
+  await expect
+    .poll(() => writes.map((write) => write.path).filter((path) => path.endsWith('restore')).sort(), { message: 'each Undo puts its own record back' })
+    .toEqual(['bad-1/restore', 'bad-2/restore'])
 })
 
 test('a second record’s release with no answer keeps the first record’s Undo', async ({ page }) => {

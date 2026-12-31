@@ -16,6 +16,7 @@ import itertools
 import json
 import os
 import random
+import re
 import sqlite3
 import threading
 from datetime import datetime, timedelta, timezone
@@ -212,6 +213,15 @@ def check_run_follows_cards_out_of_deleted_box(checks: Checks) -> None:
             "and the worklist keeps the run out of the unreachable list",
         )
         worklist = pipeline_routes.do_pipeline_worklist([run.name])
+        said = next(row for row in worklist["roster"] if row["run"] == run.name)
+        checks.equal(
+            (said.get("box_former"), said.get("followed")), (True, True),
+            "its worklist row says the box is gone and the run still follows its cards",
+        )
+        single = pipeline_routes.do_pipeline_run(run.name)
+        checks.equal(
+            (single.get("box_former"), single.get("followed")), (True, True), "and so does the run's own answer",
+        )
         owed = sum(int(row.get("add_to_quantity") or 0) for row in worklist["skus"])
         checks.ok(
             owed >= 1
@@ -270,6 +280,11 @@ def check_unfollowable_run_promises_nothing(checks: Checks) -> None:
                 confidence="high", detected_finish=None, run="t7-other-run",
             )
         worklist = pipeline_routes.do_pipeline_worklist([run.name])
+        single = pipeline_routes.do_pipeline_run(run.name)
+        checks.equal(
+            (single.get("box_former"), single.get("followed") is True), (True, False),
+            "a run that cannot follow its cards is not said to follow them",
+        )
         checks.equal(
             [row for row in worklist["skus"] if row.get("add_to_quantity")], [],
             "no copy of the unfollowable run is counted as ready to send",
@@ -387,6 +402,22 @@ def _label(box: int, name: str) -> str:
     return "missing"
 
 
+def _one_line_per_box(checks: Checks, lines: List[str], numbers: dict) -> None:
+    """The receipt says which section numbers changed on ONE line per box: the box's name, then
+    the old and the new numbers. `numbers` maps each box that renumbered to those numbers."""
+    said = {
+        title: [set(re.findall(r"\d+", line)) for line in lines if title in line]
+        for title in numbers
+    }
+    checks.ok(
+        len(lines) == len(numbers)
+        and all(said[title] == [wanted] for title, wanted in numbers.items())
+        and not any("moves from Section" in line for line in lines),
+        "one line per box says which section numbers changed, old to new",
+        str(lines),
+    )
+
+
 def check_section_moves(checks: Checks) -> None:
     """The box map's write (D264, D294): a section moves whole, before any section.
 
@@ -425,12 +456,7 @@ def check_section_moves(checks: Checks) -> None:
             "the receipt is the physical instruction, landmarks by name, in the owner's orientation",
             str(receipt),
         )
-        checks.ok(
-            "In Origins, Rares moves from Section 3 to Section 2." in receipt["renumbered"]
-            and "In Mixed, Promos moves from Section 2 to Section 3." in receipt["renumbered"],
-            "and it says which section numbers changed",
-            str(receipt["renumbered"]),
-        )
+        _one_line_per_box(checks, receipt["renumbered"], {"Origins": {"3", "2"}, "Mixed": {"2", "3"}})
 
         capture_server.do_undo_section_move({"move": body["move"]})
         checks.equal(
@@ -447,6 +473,26 @@ def check_section_moves(checks: Checks) -> None:
         refusal(
             checks, lambda: capture_server.do_undo_section_move({"move": again["move"]}),
             "box_changed_since", "undo refuses once either box has changed since the move",
+        )
+
+    # A DRAFT'S RECEIPT IS NET: two moves out of Origins and into Mixed still give one line a box,
+    # from the numbers before the Confirm to the numbers after it.
+    with isolated_home():
+        _shelf()
+        saved = capture_server.do_move_sections_batch({
+            "digests": _digests([1, 2]),
+            "moves": [
+                {"box": 1, "first": 2, "last": 2, "to_box": 2, "before": 1},
+                {"box": 1, "first": 1, "last": 1, "to_box": 2, "before": 1},
+            ],
+        })
+        checks.equal(
+            _sections(2), [("Commons", 3), ("Uncommons", 4), ("Singles", 2), ("Promos", 2)],
+            "control: both moves landed in front of Mixed's own sections",
+        )
+        _one_line_per_box(
+            checks, saved["receipt"]["renumbered"],
+            {"Origins": {"3", "1"}, "Mixed": {"1", "2", "3", "4"}},
         )
 
     # A SAVED WRITE ANSWERS AS SAVED, whatever the read of the boxes after it does.

@@ -6,6 +6,7 @@ the order `CHECK_ORDER` runs them.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import threading
@@ -45,6 +46,7 @@ from harness.tests.t7.send_markdown import (
     _live_export_priced,
     _markdown_dir,
     _open_order,
+    _patched,
     _portal_rows,
     _posts,
     _press_and_age,
@@ -56,6 +58,7 @@ from harness.tests.t7.send_markdown import (
     _settle_commit_fails,
     _settle_stops_before_commit,
     _settled_live,
+    _store_commit_fails,
     _take_off_postings,
     send_portal,
     synced_home,
@@ -144,6 +147,49 @@ def check_master_take_off(checks: Checks) -> None:
             {ARTICUNO_SKU: "1"},
             "THE NEXT ORDINARY SEND LISTS THE RESTORED COPY: one row, add one",
         )
+
+    # ------------------------------------------------ a settle cut off between its receipt and the store
+    # A send of two and one of three, one copy taken off (equal files would be refused as a double send).
+    # The mended store reads as a settled one does: the copy leaves the newest send.
+    lower_takes = send_routes._lower_takes
+
+    def cut_off(*args, **kwargs):  # the settle's own commit fails, and no write before it
+        with _store_commit_fails():
+            return lower_takes(*args, **kwargs)
+
+    for label, cut in (("control: the settle finishes", False), ("the server stops before the commit", True)):
+        with _case(checks, f"a take-off from two sends, {label}"), send_portal() as portal, synced_home():
+            first = _press_and_age(checks, portal, _articuno_cards(range(1, 3)), {ARTICUNO_SKU: 0})
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
+            send_routes.do_live_check({})
+            second = [(4, index, "Articuno", "161", None) for index in (1, 2, 3)]
+            stamp = _press_and_age(checks, portal, second, {ARTICUNO_SKU: 2})
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 5})
+            send_routes.do_live_check({})
+            retire(2)
+            taken = press(2).get("take_off") or {}
+            checks.equal(
+                (first != stamp, taken.get("taken_off"), [row[1] for row in Store().read().inventory.listing(ARTICUNO_SKU).later_sends]),
+                (True, 1, [3]),
+                f"PRECONDITION: one copy is taken off, and the second send counts three ({label})",
+            )
+            _age_receipt(taken.get("stamp"))
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 4})
+            if cut:  # a server that stops puts no receipt back
+                stopped = _patched(send_routes, "_receipt_undone_on_failure", lambda _undo: contextlib.nullcontext())
+                with stopped, _patched(send_routes, "_lower_takes", cut_off):
+                    attempt(lambda: send_routes.do_live_check({}))
+                receipt = send_routes._read(send_routes.sends_dir() / taken.get("stamp"))
+                checks.equal(
+                    (receipt.get("take_marked"), _listing_counts()[0]), ([ARTICUNO_SKU], 5),
+                    "PRECONDITION: the receipt says the take-off settled and the store still counts five sent",
+                )
+            send_routes.do_live_check({})
+            listing = Store().read().inventory.listing(ARTICUNO_SKU)
+            checks.equal(
+                (_listing_counts()[0], [row[1] for row in listing.later_sends]), (4, [2]),
+                f"A TAKE-OFF LEAVES THE NEWEST SEND ({label}): copies sent, and what the second send counts",
+            )
 
     # ------------------------------------------------ a stood-down copy is not on hand to back a listing (D37)
     with _case(checks, "stood-down copy"), send_portal() as portal, synced_home():

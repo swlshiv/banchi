@@ -17,7 +17,9 @@ import json
 import hashlib
 import itertools
 import os
+import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -455,6 +457,25 @@ class QuietHandler(capture_server.CaptureHandler):
         pass
 
 
+def tracked_copy(root: Path, copy: Path, specs: Sequence[str], write=None) -> list:
+    """The files git tracks under `specs`, copied from `root` into `copy` as they stand in the worktree.
+    `write(source, target, name)` replaces the plain copy. Returns the names."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    listed = subprocess.run(["git", "ls-files", "-z", *specs], cwd=root, env=env, capture_output=True,
+                            text=True, check=True, timeout=120)
+    names = [name for name in listed.stdout.split("\0") if name]
+    for name in names:
+        source, target = root / name, copy / name
+        if not source.is_file():
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if write is None:
+            shutil.copy(source, target)
+        else:
+            write(source, target, name)
+    return names
+
+
 def _spawn_server(httpd) -> threading.Thread:
     """Start `httpd.serve_forever` on a daemon thread with a short poll, and return it.
 
@@ -672,12 +693,14 @@ ARTICUNO_SKU = "8608859"  # 161/159 Near Mint Holofoil, market 22.03 — one row
 SEAM_SKUS = (DUNSPARCE_SKU, DUNSPARCE_REVERSE_SKU, ARTICUNO_SKU)
 
 
-def write_export(path, *, live=None, market=None, low=None):
+def write_export(path, *, live=None, market=None, low=None, only=SEAM_SKUS):
     """A Filtered Export holding the three seam rows. `live` overrides `Total Quantity`.
 
     That column is the one D8 and D11 make authoritative and the one `./banchi join` reads
     a SKU's `live` count from, so every case below that moves `live` moves it by rewriting
     this file rather than by writing the number it expects to read back.
+
+    `only` cuts the file to some of the three rows, as a file fetched for some of a game's sets is cut.
 
     `market` overrides `TCG Market Price` the same way, because all three seam rows sit above
     the $0.40 threshold in the fixture and a case about the sub-threshold disposition needs one
@@ -686,7 +709,7 @@ def write_export(path, *, live=None, market=None, low=None):
     source = tcgcsv.read_export(FIXTURE_EXPORT)
     by_sku = source.by_sku()
     rows = []
-    for sku in SEAM_SKUS:
+    for sku in only:
         row = dict(by_sku[sku])
         if live is not None and sku in live:
             row[tcgcsv.LIVE_QUANTITY_COLUMN] = str(live[sku])

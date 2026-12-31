@@ -1743,7 +1743,7 @@ def check_photo_reclaim(checks: Checks) -> None:
             said = ""
         except capture_server.BadRequest as refused:
             said = str(refused)
-        checks.ok("1 was reclaimed already" in said, "a second press says one card 'was' reclaimed already", said)
+        checks.ok("1 was deleted already" in said, "a second press says one card 'was' deleted already", said)
 
 
 def asdict_entry(entry) -> dict:

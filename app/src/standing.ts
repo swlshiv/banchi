@@ -220,8 +220,14 @@ const NO_ANSWERS: PricingCorpus = { policy: {}, skus: {} }
 export function emptySendTitle(empty: EmptySend): string {
   const { needs_price: price, under_cut_off: cut, live } = empty
   const capped = empty.capped ?? 0
-  if (price > 0 && cut === 0 && live === 0 && capped === 0) return 'Every card on this list needs a price first, so nothing was sent.'
-  if (cut > 0 && price === 0 && live === 0 && capped === 0) {
+  const bought = empty.bought ?? 0
+  const shown = (names: string[]) => {
+    /* A card's name may hold a comma, so semicolons set the names apart, as the server's `_named_cards` does. */
+    const list = names.slice(0, 5).join('; ') + (names.length > 5 ? `; and ${names.length - 5} more` : '')
+    return list ? ` (${list})` : ''
+  }
+  if (price > 0 && cut === 0 && live === 0 && capped === 0 && bought === 0) return 'Every card on this list needs a price first, so nothing was sent.'
+  if (cut > 0 && price === 0 && live === 0 && capped === 0 && bought === 0) {
     return 'Every priced card on this list is under the floor, and this send lists only the cards above it, so nothing was sent.'
   }
   const said = ['Nothing was sent.']
@@ -230,15 +236,16 @@ export function emptySendTitle(empty: EmptySend): string {
     said.push(`${cut} priced ${cut === 1 ? 'card is' : 'cards are'} under the floor, and this send lists only the cards above it.`)
   }
   if (live > 0) {
-    /* A card's name may hold a comma, so semicolons set the names apart, as the server's `_named_cards` does. */
-    const names = empty.live_names.slice(0, 5).join('; ') + (empty.live_names.length > 5 ? `; and ${empty.live_names.length - 5} more` : '')
-    said.push(`TCGplayer already had every copy of ${live} ${live === 1 ? 'card' : 'cards'}${names ? ` (${names})` : ''}.`)
+    said.push(`TCGplayer already had every copy of ${live} ${live === 1 ? 'card' : 'cards'}${shown(empty.live_names)}.`)
   }
   if (capped > 0) {
     // THE CAPPED-CARD CLAUSE (D7): a card `--cap` closed had no clause here at all, silently
     // dropped from a title that named every other reason. Never folded into `live` above —
     // a capped card was never confirmed live, which is what `live` says.
     said.push(`${capped} ${capped === 1 ? 'card is' : 'cards are'} held at this send's cap.`)
+  }
+  if (bought > 0) {
+    said.push(`Orders have bought the copies that could be sent of ${bought} ${bought === 1 ? 'card' : 'cards'}${shown(empty.bought_names ?? [])}.`)
   }
   return said.join(' ')
 }
@@ -258,7 +265,7 @@ export function pricingTileNote(runsToPrice: number, readyCopies: number | null,
 }
 
 /** THE RUN PICKER CHIP'S WORDS, off the run's codes (R4). Here so the matrix reads them. */
-export function runChip(run: Pick<PricingWorklist['roster'][number], 'owed' | 'unsent' | 'box_former'>): string {
+export function runChip(run: Pick<PricingWorklist['roster'][number], 'owed' | 'unsent' | 'box_former' | 'followed'>): string {
   const owe = owesOf(run.owed)
   /* A SENT RUN AND A NEVER-SENT ONE BOTH OWING A PRICE ARE TOLD APART (R6-8). */
   if (owe.priceCards > 0) {
@@ -268,7 +275,7 @@ export function runChip(run: Pick<PricingWorklist['roster'][number], 'owed' | 'u
   if (owe.unreadable) return 'Cannot be read'
   if (owe.neverSent) return 'Never sent'
   if ((run.unsent ?? 0) > 0) return `${run.unsent} unsent`
-  return run.box_former === true ? 'Box deleted' : 'All sent'
+  return run.box_former === true && run.followed !== true ? 'Box deleted' : 'All sent'
 }
 
 /** Runs that owe a PRICE, not only the send. ONE COUNT FOR HOME'S LINE AND HOME'S TILE, so the

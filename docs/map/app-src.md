@@ -156,7 +156,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D65`, `D76`, `D33`, `D313`, `D145`, `D207`, `D128`, `D180`, `D196`, `D1`, `D3`, `D9`, `D13`, `D16`, `D28`, `D31`, `D32`, `D39`, `D54`, `D56`, `D86`, `D73`, `D210`
 - `app/src/RunRescue.css` — The rescue sheet's own layout, `LiveReconcile.css`'s shape — width, padding, the thumb floor on a coarse pointer (D117).
   - Decisions: `D145`, `D210`, `D275`, `D117`
-- `app/src/RunRescue.tsx` — D145's repair, offered from `RunPanel.tsx`'s own header ONLY where `detail.box_former` is true — a run over a drawer D20 has since handed to another box.
+- `app/src/RunRescue.tsx` — D145's repair, offered from `RunPanel.tsx`'s own header ONLY where `detail.box_former` is true and `detail.followed` is not: its drawer is gone, and its cards are not found by photograph.
   - Decisions: `D145`, `D210`, `D313`, `D275`, `D20`, `D33`, `D36`
 - `app/src/Runs.css` — Its page chrome, to docs/DESIGN.md's numbers literally: `16px` on all four sides, a `20px` display title sharing its line with the scope and the controls, a one-line lede, and the box strip as the first real content inside `150px` of the top.
   - Decisions: `D291`, `D117`, `D105`, `D218`, `D313`, `D5`, `D33`, `D38`, `D39`, `D100`, `D103`, `D104`, `D180`
@@ -250,7 +250,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D5`, `D13`
 - `app/src/kit.css` — Every primitive's look, one `bn-` prefix, loaded after base.css and before any screen sheet — so a screen may refine a button and never has to redraw one.
   - Decisions: `D197`, `D195`, `D218`, `D221`, `D272`, `D5`, `D117`, `D288`, `D313`, `D300`, `D50`, `D41`, `D269`, `D125`, `D309`, `D13`, `D26`, `D32`, `D94`, `D193`, `D29`
-- `app/src/kit/Icon.tsx` — One icon set, `74` paths on a `24`-unit grid at `1.75` stroke with round joins, drawn in the Lucide idiom so the whole product speaks one line weight.
+- `app/src/kit/Icon.tsx` — One icon set, `89` paths on a `24`-unit grid at `1.75` stroke with round joins, drawn in the Lucide idiom so the whole product speaks one line weight.
   - Decisions: `D5`, `D13`, `D94`
 - `app/src/kit/Lockup.tsx` — The lockup — 番地 over BANCHI inside the mark's own brackets, drawn entirely from lockupGeometry.ts.
   - Decisions: `D102`
@@ -347,7 +347,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D77`, `D261`, `D43`, `D5`, `D6`, `D172`, `D183`, `D10`, `D26`, `D83`, `D68`, `D24`, `D58`, `D260`, `D73`, `D138`, `D207`, `D192`, `D21`, `D3`, `D23`, `D70`, `D4`, `D13`, `D37`, `D28`, `D252`, `D7`, `D213`, `D264`, `D299`, `D132`, `D29`, `D300`, `D88`, `D134`, `D34`, `D33`, `D89`, `D291`, `D32`, `D174`, `D87`, `D104`, `D100`, `D103`, `D273`, `D278`, `D86`, `D168`, `D9`, `D277`, `D8`, `D22`, `D227`, `D219`, `D189`, `D225`, `D236`, `D298`, `D301`, `D65`, `D19`, `D76`, `D36`, `D145`, `D63`, `D69`, `D193`, `D91`, `D113`, `D203`, `D61`, `D59`, `D180`, `D90`, `D92`, `D147`
 - `app/src/setHint.ts` — WHETHER A TYPED SET HINT NAMES A REAL SET, ANSWERED AT THE RIG.
   - Decisions: `D65`, `D19`, `D22`
-- `app/src/slabGraders.ts` — The grader list the Add sheet offers: a copy of `store/slabs.py` `GRADERS`, because no route sends the list yet.
+- `app/src/slabGraders.ts` — The graders the server accepts, which the Add sheet offers but for a bare Beckett: a copy of `store/slabs.py` `GRADERS`, because no route sends the list yet.
   - Decisions: `D320`
 - `app/src/standing.ts` — WHAT THE STORE IS WAITING ON, RANKED, AS ONE SENTENCE — the policy behind Home's standing line, in its own module because a ranking buried in a component is one nobody can find, argue with or test.
   - Decisions: `D7`, `D121`, `D63`, `D91`, `D273`, `D69`
@@ -369,7 +369,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D3`, `D21`, `D22`, `D23`, `D24`, `D76`, `D65`, `D10`, `D6`, `D172`, `D58`, `D138`, `D73`, `D301`, `D67`, `D36`, `D213`, `D83`, `D89`, `D55`, `D252`, `D313`, `D26`, `D7`, `D115`, `D8`, `D11`, `D87`, `D9`, `D5`, `D134`, `D196`, `D34`, `D33`, `D4`, `D77`, `D37`, `D16`, `D294`, `D132`, `D299`, `D260`, `D92`, `D45`, `D93`, `D271`, `D56`, `D264`, `D145`, `D142`, `D86`, `D227`, `D236`, `D225`, `D278`, `D212`, `D277`, `D28`, `D59`, `D180`, `D156`, `D168`, `D103`, `D20`, `D32`, `D174`, `D166`, `D39`, `D63`, `D69`, `D113`, `D193`, `D91`, `D61`, `D183`, `D97`, `D100`, `D104`, `D147`, `D273`, `D320`, `D29`, `D54`
 - `app/src/useCamera.ts` — The camera: opened on request and never on mount, deviceId selection, never facingMode (v1 bug `3`), the native resolution requested explicitly, and a remembered device that refuses to fall back to another.
   - Decisions: `D13`, `D94`, `D27`
-- `app/src/useLeaveWarning.ts` — ONE HOME OF THE PAGE-UNLOAD GUARD. Every write out or waiting in a line holds the page through it, and so do a typed value that no press has stored, a draft of box moves, a read shipping export and a held photo, which `useUnsavedWork` also reports. The Reload of the newer-build offer and Capture's Reload Page ask through `reloadAfterAsking`, which leaves a focused field first and stays silent for work a reload keeps. The reload of the app's crash page is a plain one.
+- `app/src/useLeaveWarning.ts` — ONE HOME OF THE PAGE-UNLOAD GUARD. Every write out or waiting in a line holds the page through it, and so do a typed value that no press has stored, a draft of box moves, a read shipping export and a held photo, which `useUnsavedWork` also reports. The Reload of the newer-build offer and Capture's reload presses ask through `reloadAfterAsking`, which leaves a focused field first and stays silent for work a reload keeps. The reload of the app's crash page is a plain one.
   - Decisions: `D168`, `D313`
 - `app/src/usePoll.ts` — ONE POLLING PRIMITIVE, WHERE FIVE HAND-ROLLED TIMERS USED TO STAND (D207).
   - Decisions: `D207`, `D16`

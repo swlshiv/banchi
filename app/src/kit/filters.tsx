@@ -75,6 +75,8 @@ export type FilterBarHide = {
   readonly onChange: (next: boolean) => void
   readonly label: string
   readonly count?: number
+  /** There is nothing this could hide (`HideToggle`'s `empty`). */
+  readonly empty?: boolean
   /** The screen's resting state. Hide sold is ON at rest (D132), so its badge, its Clear and
    *  the count line's "filtered by" words all skip it while it stays `true`: only a change from
    *  this value is marked. Default `false`. */
@@ -174,7 +176,7 @@ function FiltersAndSort<K extends string>({
       {facets.length > 0 ? <FilterChips facets={facets} value={value} onChange={onChange} label={label} /> : null}
       {sort === undefined ? null : <SortControl options={sort.options} value={sort.value} onChange={sort.onChange} label={sort.label} />}
       {hide.map((one) => (
-        <HideToggle key={one.label} checked={one.checked} onChange={one.onChange} count={one.count}>
+        <HideToggle key={one.label} checked={one.checked} onChange={one.onChange} count={one.count} empty={one.empty}>
           {one.label}
         </HideToggle>
       ))}
@@ -331,6 +333,7 @@ export function HideToggle({
   checked,
   onChange,
   count,
+  empty,
   note,
   block,
   children,
@@ -339,8 +342,12 @@ export function HideToggle({
   readonly checked: boolean
   readonly onChange: (next: boolean) => void
   /** How many rows this hides, drawn on the control itself (FLT-16: "with no count" was the
-   *  defect on Orders' checkbox). A zero is drawn. Omit only when the count is not yet known. */
+   *  defect on Orders' checkbox). Omit when the count is not yet known, or when a zero would say nothing beside a
+   *  press that still hides rows elsewhere. */
   readonly count?: number
+  /** There is nothing this could hide: it stands off, says so and draws no figure. A caller whose `count` is the rows
+   *  hidden right now says this itself, since that count can be zero with rows still to hide. */
+  readonly empty?: boolean
   /** Words at the row's end, where a bare count does not say what the press does. */
   readonly note?: ReactNode
   /** A row of a list: the whole width, the words at its start, a long one cut with the whole in the title. */
@@ -348,19 +355,29 @@ export function HideToggle({
   readonly children: ReactNode
   readonly className?: string
 }) {
+  const why = useId()
+  const nothing = empty ?? (count === 0 && !checked)
   return (
     <button
       type="button"
       className={['bn-hidetoggle', block === true ? 'bn-hidetoggle-block' : '', className].filter(Boolean).join(' ')}
       title={block === true && typeof children === 'string' ? children : undefined}
-      aria-pressed={checked}
+      aria-pressed={nothing ? false : checked}
+      aria-describedby={nothing ? why : undefined}
+      disabled={nothing}
       onClick={() => onChange(!checked)}
     >
       <span className="bn-hidetoggle-mark" aria-hidden="true">
         <Icon name="check" size={11} strokeWidth={3} />
       </span>
       <span className="bn-hidetoggle-label">{children}</span>
-      {count === undefined ? null : <span className="bn-hidetoggle-count bn-live-count">{Number.isFinite(count) ? Math.round(count).toLocaleString('en-US') : '—'}</span>}
+      {nothing || count === undefined ? null : <span className="bn-hidetoggle-count bn-live-count">{Number.isFinite(count) ? Math.round(count).toLocaleString('en-US') : '—'}</span>}
+      {/* The description, and out of the name: the toggle is still called by its own words. */}
+      {nothing ? (
+        <span className="bn-hidetoggle-why" id={why} aria-hidden="true">
+          Nothing to hide
+        </span>
+      ) : null}
       {note === undefined ? null : <span className="bn-hidetoggle-note">{note}</span>}
     </button>
   )

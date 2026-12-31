@@ -251,12 +251,18 @@ These hold until a later route changes them.
 - A rate limit is a refusal, never a retry: its sentence says to try again tomorrow and offers
   no Retry.
 - The grader list on screen copies `store/slabs.py` `GRADERS`, because no route sends it yet. A
-  check fails when the two differ.
+  check fails when the two differ. The Add sheet offers every one but a bare Beckett: Card
+  Ladder reads BGS and BVG as `beckett` (3.1), so it would ask what BGS asks. The two read "BGS,
+  Beckett" and "BVG, Beckett Vintage".
 - A slab with no label never shows its cert. The screen writes its own receipt sentence then.
 - A login refusal says what to do in plain words, such as "Card Ladder needs you to sign in
   again." It never names the settings key (section 2 does).
 - The detail's Sales speed section heads its count column "Sales", not "Velocity". The numbers
   line up under their headings.
+- The number under "Sales" is a whole count of the slab's stored sales at its grade, back from
+  the day of the newest read: 14, 30, 91, 182 or 365 days. The average price is Card Ladder's.
+  The screen does not draw `velocity` (3.4), because its unit is unmeasured. A slab with no sale
+  shows a dash.
 - Sales speed shows the windows Card Ladder returns: two weeks, one month, three months, six
   months and one year (`_WINDOWS` in `server/slabs_routes.py`). Card Ladder has no 7-day window,
   and the screen never invents one.
@@ -273,13 +279,15 @@ These hold until a later route changes them.
   leaves Conf and Last Sale empty. The Card cell is the button that opens the detail.
 - **Header.** The title is "Slabs". The line under it counts the slabs and those that never
   sold at their grade. The actions are Reload and "Add a Slab".
-- **Detail sheet, today's form.** Its title is the row's label. Under it: the grader and grade, and the day
-  the slab joined the list. Worth shows the estimate and the ladder value, each with its
-  confidence and source. A sale with no link shows no link. While the detail loads, every
+- **Detail sheet, today's form.** Its title is the row's label. Under it: the grader and grade, unless
+  the title says them, and the day the slab joined the list. Worth shows the estimate and the ladder
+  value, each with its confidence and source. Where the two are one value, it is drawn once and the
+  ladder value reads "Same as the estimate". A sale with no link shows no link. While the detail loads, every
   section holds its loaded shape, and the two sections of unknown length come last, so arrival
   only grows downward (D313, nothing on screen moves unless the person moved it). Esc closes
   the sheet, and focus goes back to the row's Card button.
-- **Add sheet.** A cert field and a grader list. Add stays off while the cert is empty. While
+- **Add sheet.** A cert field, which has focus, and a grader list, both one width. Add stays off
+  while the cert is empty, and a line says to type the cert number. While
   the read runs, Add is busy and a line says the read takes a while. A success closes the sheet
   and shows the receipt sentence the route sent. A refusal shows its sentence in the sheet, or
   as a toast when the sheet has closed. A double press sends one request.
@@ -383,5 +391,4 @@ Kind: build. Platform: macOS, over the capture server.
 - Why `estimatedValue` trails the newest sale, and by how long. One PSA 10 card showed it in
   its sales list. A Riftbound card's two last-sale fields also differ, but its sales list is
   unchecked. The cause is unmeasured.
-- The unit of `velocity` in the sales speed (3.4). The screen shows the number under the
-  label "Sales" with no unit.
+- The unit of `velocity` in the sales speed (3.4). The screen does not draw it (4.8).
