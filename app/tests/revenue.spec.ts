@@ -2384,13 +2384,22 @@ for (const width of [1440, 820]) {
     const panel = page.locator('[data-bn-pick-panel]')
     await expect(page.locator('.revenue-table tbody tr')).toHaveCount(3)
 
-    await press.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+    await press.evaluate((el) => {
+      const seen: string[] = []
+      const at = () => Math.round(el.getBoundingClientRect().top)
+      seen.push('before=' + at())
+      el.scrollIntoView({ block: 'start' })
+      seen.push('scrolled=' + at() + ' y=' + Math.round(window.scrollY) + ' h=' + document.documentElement.scrollHeight + ' run=' + document.getAnimations().filter((a) => a.playState !== 'finished').map((a) => (a as CSSAnimation).animationName).join('+'))
+      window.addEventListener('scroll', () => seen.push('scroll=' + at()), true)
+      el.addEventListener('pointerdown', () => seen.push('down=' + at()))
+      ;(window as unknown as { seen: string[] }).seen = seen
+    })
     await press.click()
     await expect(panel).toBeVisible()
     await settleMotion(page)
     let trigger = await boxOf(press)
     const under = (await boxOf(panel)).y - (trigger.y + trigger.height)
-    expect(under, 'a downward list starts under its press').toBeGreaterThanOrEqual(0)
+    expect(under, 'DIAG ' + (await page.evaluate(() => (window as unknown as { seen: string[] }).seen.join(' ')))).toBeGreaterThanOrEqual(0)
     expect(under, 'a downward list floats away from its press').toBeLessThanOrEqual(8)
     await page.keyboard.press('Escape')
     await expect(panel).toHaveCount(0)
