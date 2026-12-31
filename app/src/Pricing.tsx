@@ -1577,8 +1577,6 @@ export function Pricing() {
   const loadWalk = useRef(0)
   /** Whether a load is out. Its worklist may have been read before a write that has since answered (`writeTicks`). */
   const loadOut = useRef(false)
-  /** The digest of the kept ticks this screen last laid on its rows, which a tick press names (`writeTicks`). */
-  const ticksSeen = useRef<string | undefined>(undefined)
   /** The digest of `inventory/prices.json` as this screen last saw it (D86's stale-write guard). */
   const revision = useRef<string>('')
   /* EVERY BOOK THE FILE MAY HOLD BECAUSE ITS SAVE GOT NO ANSWER, with the digest that save named. A later refusal does
@@ -1725,7 +1723,6 @@ export function Pricing() {
       const table = markdown === null ? newestTable : readTable
       if (reads !== null) setMarkdowns(reads.markdowns)
       loadOut.current = false
-      ticksSeen.current = answer?.ticks_revision
       setWork(answer)
       setLanded(mine)
       setRepriced(null)
@@ -1858,7 +1855,6 @@ export function Pricing() {
       throw err
     })
     if (figuresCurrent()) setPricesRead('read')
-    ticksSeen.current = fresh.ticks_revision
     /* THE FRESH FIGURES LIE OVER THE ROWS. Nothing is laid where no figure differs, or over a newer load. */
     const figuresOf = (one: Pick<PricingSku, 'presets' | 'rule_price'>) => JSON.stringify([one.presets, one.rule_price])
     const drawnNow = new Map(latestRows.current.map((one) => [one.sku, figuresOf(one)]))
@@ -2042,20 +2038,8 @@ export function Pricing() {
     setTicksPending((n) => n + 1)
     /* `afterWrite` calls this at once, so it reads the queue's tail before the next line moves it. */
     /* A TICK THE SERVER KEPT READS NOTHING. One refused or unanswered reads the worklist, which says what the server
-       holds, and so does one answered while a load is out, whose rows may be from before it. So does one whose answer
-       says another tab or device changed the kept ticks (`moved`): the read lays theirs and takes their digest, and a
-       read that fails leaves the old one, so the next press reads again. */
-    let moved = false
-    const turn = afterWrite(
-      () =>
-        tickQueue.current.then(async () => {
-          const kept = await keepTicks(keep, drop, ticksSeen.current)
-          moved = kept.moved
-          if (!moved) ticksSeen.current = kept.revision
-          return kept.ticked
-        }),
-      (failure) => (failure || moved || loadOut.current ? 'hold' : 'tick'),
-    )
+       holds, and so does one answered while a load is out, whose rows may be from before it. */
+    const turn = afterWrite(() => tickQueue.current.then(() => keepTicks(keep, drop)), (failure) => (failure || loadOut.current ? 'hold' : 'tick'))
     tickQueue.current = turn.catch(() => {})
     void turn.then(layTicks).catch(failed).finally(() => setTicksPending((n) => n - 1))
   }, [layTicks])

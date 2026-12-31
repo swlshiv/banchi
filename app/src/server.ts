@@ -3703,21 +3703,18 @@ export async function restoreLastClear(
  * them beside the price file, so they survive a reload; the worklist's `live` rows answer which still
  * hold (`LiveListing.ticked`), and no tolerance is worked out here. No revision: this is not the corpus.
  *
- * Answers `ticked`, the tick of each card sent as it is now kept: its press, or null for a dropped one. `seen` is the
- * digest of the kept ticks the screen last laid. `revision` is their digest after this write, and `moved` says another
- * writer changed them since `seen`, so `ticked` is not the whole change.
+ * Answers the tick of each card sent, as it is now kept: its press, or null for a dropped one.
  */
 export async function keepTicks(
   ticks: Readonly<Record<string, KeptTick>>,
   drop: readonly string[] = [],
-  seen?: string,
-): Promise<{ ticked: Readonly<Record<string, boolean | null>>; revision: string | undefined; moved: boolean }> {
+): Promise<Readonly<Record<string, boolean | null>>> {
   const answer = (await request('/pricing/ticks', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ticks, drop, seen }),
-  })) as { ticked?: Readonly<Record<string, boolean | null>>; revision?: string; moved?: boolean }
-  return { ticked: answer.ticked ?? {}, revision: answer.revision, moved: answer.moved === true }
+    body: JSON.stringify({ ticks, drop }),
+  })) as { ticked?: Readonly<Record<string, boolean | null>> }
+  return answer.ticked ?? {}
 }
 
 /**
