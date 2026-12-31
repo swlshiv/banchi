@@ -517,6 +517,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="report what WOULD queue and write nothing. Free and side-effect-free: no "
         "queues, no inventory/prices.json change, no report, no manifest.",
     )
+    joined.add_argument("--json", action="store_true", help="with --dry-run, also print the counts as one line of JSON")
 
     # ----------------------------------------------------------------------------- emit
     emit = sub.add_parser("emit", help="write the import CSVs. Free, re-runnable.")
@@ -653,7 +654,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         metavar="FILE.CSV",
         help="an export to resolve against; repeat for several. Defaults to the ones the "
-        "joined runs recorded, newest per game.",
+        "joined runs recorded, each card read from the newest that holds it.",
     )
     refreshing.add_argument(
         "--write",

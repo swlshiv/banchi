@@ -1,6 +1,6 @@
 // Protects: Inventory's Deleted boxes shelf lists the records of deleted boxes, the old Graveyard tab is gone, and a moved card names where it came from.
 // Governs: D134, D196, D313
-import { test, expect, type Page, type Route } from '@playwright/test'
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
 import { setViewport } from './phoneSwitch'
@@ -133,6 +133,25 @@ test.describe('the Deleted boxes shelf', () => {
     await afterPaint(page)
     expect(asked, 'a pane that draws no Market figure asked for a price').toEqual([])
   })
+
+  for (const width of [1440, 820]) {
+    test(`box panels: the shelf's name stands in the boxes' column and is said once, at ${width}`, async ({ page }) => {
+      await setViewport(page, { width, height: 900 })
+      await openInventory(page, DEPARTED)
+      const shelf = page.getByRole('button', { name: 'Records from deleted boxes' })
+      const box = page.locator('.browse-boxcell').first().locator('.browse-boxcell-name')
+      const left = async (name: Locator) => Math.round((await name.boundingBox())!.x)
+      expect
+        .soft(await left(shelf.locator('.browse-boxcell-name')), "the shelf's name stands off the column of box names")
+        .toBe(await left(box))
+      await shelf.click()
+      await expect(page.getByRole('list', { name: 'Records from deleted boxes' })).toBeVisible()
+      const rail = page.locator('.browse-map')
+      await expect.soft(rail.getByText('Deleted boxes', { exact: true }).filter({ visible: true }), '"Deleted boxes" stands twice').toHaveCount(1)
+      await expect.soft(rail.getByText('3 records', { exact: true }).filter({ visible: true }), 'the record count stands twice').toHaveCount(1)
+      await expect(rail, 'the shelf still explains itself').not.toContainText('before their box was deleted')
+    })
+  }
 
   test('moves nothing above the shelf when it is pressed (D313)', async ({ page }) => {
     await openInventory(page, DEPARTED)

@@ -194,10 +194,9 @@ const INVENTORY_KEYS: ScreenKeys = {
     { keys: ['←', '→'], does: 'Step to the card before or after this one' },
     { keys: ['PgUp', 'PgDn'], does: 'Jump by section', when: 'with the card list focused' },
     { keys: ['Home', 'End'], does: 'Go to the first or last card', when: 'with the card list focused' },
-    { keys: ['Esc'], does: 'Close the open sheet or panel' },
     { keys: ['U'], does: 'Undo the newest sale, retirement, or move' },
-    { keys: ['U'], does: 'Undo the section move', when: 'on the Shelf, while its receipt is open' },
-    { keys: ['Esc'], does: 'Put the picked-up section down', when: 'on the Shelf' },
+    { keys: ['U'], does: 'Undo the section move', when: 'on the Map, while its receipt is open' },
+    { keys: ['Esc'], does: 'Put the picked-up section down', when: 'on the Map' },
   ],
 }
 
@@ -1013,11 +1012,11 @@ const ANYWHERE_KEYS: KeyGroup = {
   icon: 'keyboard',
   where: '',
   rows: [
-    { keys: ['?'], does: 'Opens' },
+    { keys: ['?'], does: 'Open this list' },
     { keys: ['⌘K', 'Ctrl K'], does: 'Go to' },
-    { keys: ['⌘←', '⌘→', '⌘↑', '⌘↓'], does: 'Navigate' },
-    { keys: ['⌘.'], does: 'Toggle', works: () => !window.matchMedia(NO_RAIL_CHOICE).matches },
-    { keys: ['Esc'], does: 'Close' },
+    { keys: ['⌘←', '⌘→', '⌘↑', '⌘↓'], does: 'Step to the next or previous screen' },
+    { keys: ['⌘.'], does: 'Collapse or expand the sidebar', works: () => !window.matchMedia(NO_RAIL_CHOICE).matches },
+    { keys: ['Esc'], does: 'Close the open sheet or panel' },
   ],
 }
 
@@ -1073,7 +1072,8 @@ function Caps({ row }: { row: Binding }) {
       {row.keys.map((cap, at) => (
         <span key={`${cap}-${at}`} className="app-keys-cap">
           {at === 0 || row.seq ? null : <span className="app-keys-join">or</span>}
-          <kbd className="bn-kbd">{cap}</kbd>
+          {/* An arrow is a small glyph at a key cap's type size, so its cap is the large one. */}
+          <kbd className={/[←→↑↓]/.test(cap) ? 'bn-kbd bn-kbd-lg' : 'bn-kbd'}>{cap}</kbd>
         </span>
       ))}
     </span>
@@ -1148,7 +1148,8 @@ function KeysSheet({ open, onClose, path }: { open: boolean; onClose: () => void
             )}
             <dl className="app-keys-rows">
               {group.rows.map((row, at) => (
-                <div key={`${group.id}-${at}`} className={row.keys.length > 3 ? 'app-keys-row app-keys-row-wide' : 'app-keys-row'}>
+                /* Only a long run of caps takes its own line. The four arrow keys stay in the column. */
+                <div key={`${group.id}-${at}`} className={row.keys.length > 4 ? 'app-keys-row app-keys-row-wide' : 'app-keys-row'}>
                   <dt>
                     <Caps row={row} />
                   </dt>

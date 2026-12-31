@@ -121,7 +121,7 @@
 .browse-boxcell {
   position: relative;
   display: grid;
-  /* D132: no number column. The glyph column exists for the two pseudo shelves alone. */
+  /* D132: no number column. A shelf that is no box draws its glyph after its name, so the names stand in one column. */
   grid-template-columns: minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: var(--bn-2);
@@ -133,14 +133,13 @@
   transition: background-color var(--bn-t-fast) var(--bn-ease);
 }
 .browse-boxcell:hover:not(:disabled) { background: var(--bn-hover); }
-.browse-boxcell:disabled { opacity: 0.45; }
 /* The hover rule above is the more specific, so the current cell names it too and stays opaque under the pointer. */
 .browse-boxcell[aria-current='true'],
 .browse-boxcell[aria-current='true']:hover:not(:disabled) { background: var(--bn-row-here); }
 .browse-boxcell::before { content: ''; }
 .browse-boxcell[aria-current='true']::before { opacity: 1; scale: 1 1; }
 .browse-boxcell-glyph {
-  order: -1;
+  order: 1;
   width: 24px;
   height: 24px;
   border-radius: var(--bn-r);
@@ -490,9 +489,12 @@
 /* THE NUMBER NEVER CLIPS: it is not a clipped cell, so its track cannot shrink below its digits. */
 .browse-hero-parts > .browse-hero-number { overflow: visible; text-overflow: clip; }
 .browse-hero-sub > .bn-pill-outline { flex: 0 1 auto; min-width: 0; overflow: hidden; }
-/* A moved card's old place takes a second line in place of cutting its set and game: the head says `moved` from its
-   first paint and nothing lands later, so the line moves nothing. Inventory's pane only. */
-.browse-side .browse-hero-sub.is-moved { flex-wrap: wrap; }
+/* THE LINE THAT IS READ WHOLE (`CardHeroHead`): it wraps, and its set and game wrap with it, in place of an ellipsis.
+   Each fact's dot ends it (`.bn-dotline`), so a wrapped line never starts with one. Inventory's pane only. */
+.browse-side .browse-hero-sub.is-whole { flex-wrap: wrap; }
+.browse-side .browse-hero-sub.is-whole > .browse-hero-parts { display: flex; flex-shrink: 1; min-width: 0; gap: var(--bn-1) var(--bn-2); }
+.browse-side .browse-hero-sub.is-whole > .browse-hero-parts > span { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.browse-side .browse-hero-sub.is-whole > .browse-hero-parts > span + span::before { content: none; }
 .browse-hero-parts > span + span::before { content: '·'; margin: 0 var(--bn-2); color: var(--bn-ink-4); }
 .browse-hero-number { font-family: var(--bn-font-mono); font-weight: 600; color: var(--bn-ink-2); }
 /* Side facts: history, quieter than the lead figures, equal to each other. */
@@ -590,12 +592,20 @@
   .browse-hero-fig + .browse-hero-fig { padding-left: var(--bn-3); margin-left: var(--bn-3); }
   .browse-hero-fig-live { width: auto; }
 }
+/* With the box rail collapsed the pane is wider and still short of room for the name beside the figures, so they stand
+   under it. */
+@container pane (max-width: 760px) {
+  .browse-body[data-rail='collapsed'] .browse-hero-head { grid-template-columns: minmax(0, 1fr); }
+  .browse-body[data-rail='collapsed'] .browse-hero-lead { grid-auto-columns: minmax(min-content, 1fr); margin-top: var(--bn-2); }
+  .browse-body[data-rail='collapsed'] .browse-hero-fig { min-width: 0; }
+}
 .browse-queuechip { text-decoration: none; }
 .browse-queuechip:hover { text-decoration: none; filter: brightness(0.95); }
 .browse-queued { padding: 0 var(--bn-5) var(--bn-4); }
 
 /* ---- the printing chooser: name -> variant, one row per SKU a search answers with ---- */
 .browse-variants { display: flex; flex-direction: column; gap: var(--bn-3); padding: var(--bn-4); }
+.browse-variants-head { display: flex; align-items: center; justify-content: space-between; gap: var(--bn-3); }
 .browse-variants-lede { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
 .browse-variants-list {
   display: flex;
@@ -633,17 +643,14 @@
 .browse-variant-text { display: flex; flex-direction: column; gap: var(--bn-0-5); min-width: 0; }
 .browse-variant-name {
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .browse-variant-name.is-unnamed { color: var(--bn-ink-3); font-weight: 500; }
 .browse-variant-sub {
+  column-gap: var(--bn-2);
   font-size: var(--bn-fs-xs);
   color: var(--bn-ink-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .browse-variant-count {
   font-size: var(--bn-fs-xs);

@@ -549,6 +549,8 @@ export const SELLER_KEY_LINE = 'The seller key is missing from the Mac’s setti
 export const PRICES_LOST_CODE = 'prices_lost'
 export const PRICES_LOST_LINE =
   'The file with your typed prices and the cards you keep off TCGplayer is missing, so nothing was saved and nothing was priced or sent. Put it back from a copy, then try again. Default settings also work, but they release every card you keep off TCGplayer and drop every typed price.'
+/** The same refusal on a sheet with no default-settings press: it names only the retry. */
+export const PRICES_LOST_RETRY_LINE = PRICES_LOST_LINE.replace(/ Default settings .*$/, '')
 const PRICES_UNREADABLE_LINE =
   'The file with your typed prices and the cards you keep off TCGplayer is damaged, so nothing was saved and nothing was priced or sent. Put a good copy of it back, then try again. Default settings also work once the damaged file is moved aside, but they release every card you keep off TCGplayer and drop every typed price.'
 const SCREEN_LINES: Readonly<Record<string, string>> = {

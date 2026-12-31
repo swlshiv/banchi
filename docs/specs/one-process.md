@@ -145,11 +145,13 @@ unreadable activity file counts as idle. A linked worktree is never held. While 
 **The build is a child, and the swap is atomic.** `npx vite build --outDir dist.next` runs in `app/`.
 Its output goes to the supervisor log under a `[build]` prefix. Never build into `dist/` directly.
 Vite empties its output directory before it writes. A build in place would 404 every asset for the
-second it takes. It would also race any tab mid-load. On success, `dist/` goes to `dist.prev/`,
-`dist.next/` goes to `dist/`, and `dist.prev/` is deleted. The stamp lives inside `dist/`, so the
-swap carries it. A request in flight holds an open file descriptor and finishes. On failure, the
-supervisor deletes `dist.next/`, leaves `dist/` alone, and writes a `fail` verdict to
-`.serve/app-build.json`.
+second it takes. It would also race any tab mid-load. On success, `dist/` and `dist.next/`
+exchange names in one step (`scripts/serve.py` `exchange_folders`), so `dist/` is never missing.
+Then the old bundle, now in `dist.next/`, is deleted. A first build has no `dist/` and is renamed
+into place. The stamp lives inside `dist/`, so the swap carries it. On failure, of the build or of
+the swap, the supervisor deletes `dist.next/`, leaves `dist/` alone, and writes a `fail` verdict to
+`.serve/app-build.json`. A `dist.prev/` with no `dist/` beside it is put back as `dist/` at the
+next start or build (`restore_previous_app`).
 
 **`npm ci` is the supervisor's too.** When the lockfile's content changes, `npm ci` runs before the
 build. So a pull that bumps a dependency applies itself. The comparison is a sha256 digest of

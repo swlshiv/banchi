@@ -420,6 +420,7 @@ def _write_chunk(
         session.leave_joined()
     threshold = pricing.check_threshold(corpus.Corpus.read().policy_for(None)["threshold"]) if priced else None
     named: list = []
+    disputed = 0
 
     for attempt in range(3):
         live = [r for r in results if r.accepted and r.payload is not None]
@@ -500,7 +501,7 @@ def _write_chunk(
             if resolved is not None:
                 keys = _adopt(writable, ok, meta, paths, session, prints)
                 source = {Path(str(g.source["path"])): g.source for g in resolved.joins.values()}
-                cmd_join.apply_join(writable, resolved, fold, source)
+                *_, disputed = cmd_join.apply_join(writable, resolved, fold, source)
                 # DATED TO THE EXPORT, NEVER TO NOW: the oldest file joined (from today, `priced`), so the pricing screens see its true age.
                 # No join at all: every card of the chunk is stood down, so nothing is read.
                 at = min((int(Path(str(g.source["path"])).stat().st_mtime) for g in resolved.joins.values()), default=int(time.time()))
@@ -519,7 +520,7 @@ def _write_chunk(
         cmd_join.write_pricing_table(run, table, at)
         resolve.record_cards(run, session.keys, store.read().inventory)
         run.set(selection={"keys": list(session.keys)}, cards=run.manifest["cards"])
-        cmd_join.record_join(run, resolved, routing.CONFIDENCE_LOW)
+        cmd_join.record_join(run, resolved, routing.CONFIDENCE_LOW, disputed=disputed)
         session.recover = False
     elif named:
         # NAMED, NOT PRICED: the run is `collected` and not `joined`, which is the state a screen names

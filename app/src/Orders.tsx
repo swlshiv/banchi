@@ -5252,7 +5252,8 @@ function PullStage({
               </Button>
             )}
             <span className="bn-spacer" />
-            <HideToggle checked={hideSold} onChange={setHideSold} count={pickedFold.count}>
+            {/* Never off: a press off and on again folds the lines picked since, so it can do something at a zero. */}
+            <HideToggle checked={hideSold} onChange={setHideSold} count={pickedFold.count} empty={false}>
               Picked
             </HideToggle>
           </div>

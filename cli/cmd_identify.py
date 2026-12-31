@@ -1508,6 +1508,12 @@ def _nothing_to_join(run_dir) -> bool:
         return False
 
 
+def _no_card_line(what: str, *then: str) -> str:
+    """One `no card` entry of the report, what happened and then what follows, each on a line of its own:
+    the run panel draws the log without wrapping."""
+    return "\n".join([f"no card         {what}", *(f"{'':16}{line}" for line in then)])
+
+
 def _held_now(snapshot, items) -> str:
     """Where the store holds these cards now, read back from the queues: "9 held for review, 2 in the
     main queue, 13 settled". The review queue IS the main queue, so the split is by reason: the two
@@ -2289,8 +2295,9 @@ def _run(args, say) -> int:
             sent_before, unproven = _records_by_photograph(args.run_dir, prior.get("submitted"), items)
         own = _same_cards(items, sent_before)
         for key in sorted(unproven, key=submissions.by_position):
-            say(f"no card         {key}: {unproven[key]}. An answer for it is kept with the run and written "
-                f"to no card. A new press reads the card.")
+            say(_no_card_line(f"{key}: {unproven[key]}.",
+                              "An answer for it is kept with the run and written to no card.",
+                              "A new press reads the card."))
     # Places a send got no reply for that this run no longer holds, answered or released: each may be billed.
     settled_unsure: set = set()
     if resumed and unconfirmed:
@@ -3439,21 +3446,22 @@ def _run(args, say) -> int:
     for key in sorted(lost, key=submissions.by_position):
         if key in unproven:  # named above, with why
             continue
-        gone_card = f"no card         the card sent as {key} was removed or replaced"
+        gone_card = f"the card sent as {key} was removed or replaced"
         if lost[key] is None and key in unsent_places:
-            say(f"no card         the card at {key} was removed or replaced before it was sent, so nothing was "
-                f"bought for it")
+            say(_no_card_line(f"the card at {key} was removed or replaced before it was sent,",
+                              "so nothing was bought for it"))
         elif runs.written_before(
             written, sent_before.get(key) if resumed else (run_dir.manifest.get("sent_cards") or {}).get(key)
         ):
-            say(f"{gone_card} after an earlier save of this run wrote its answer, so nothing more is written for it")
+            say(_no_card_line(gone_card, "after an earlier save of this run wrote its answer,",
+                              "so nothing more is written for it"))
         elif lost[key] is not None:
-            say(f"{gone_card} after it was read for this run, so its answer is written to no card. "
-                f"The run keeps the answer.")
+            say(_no_card_line(gone_card, "after it was read for this run, so its answer is written to no card.",
+                              "The run keeps the answer."))
         elif key in unconfirmed or (collect_failed and _custom_id(key) not in answers):
-            say(f"{gone_card} after it was read for this run. Its answer has not arrived.")
+            say(_no_card_line(gone_card, "after it was read for this run. Its answer has not arrived."))
         else:
-            say(f"{gone_card} after it was read for this run, so nothing was written for it")
+            say(_no_card_line(gone_card, "after it was read for this run, so nothing was written for it"))
     if claim is not None:
         # THE WORK, NOT THE OUTCOME. A guard whose figures are never printed is a guard nobody
         # can tell is armed — the addendum to the hash-first PR records deleting its gate and

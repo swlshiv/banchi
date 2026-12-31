@@ -1,12 +1,13 @@
 // Protects: The shipping export routes rows into three lanes and never reaches the capture server.
 // Governs: D16, D61, D63, D117, D196, D218
 import { readFile } from 'node:fs/promises'
-import { test, expect, type Download, type Page, type Route } from '@playwright/test'
+import { test, expect, type Download, type Locator, type Page, type Route } from '@playwright/test'
 import { sealEveryTest, unloadPrevented } from './shell'
 import { batchOf, order as orderRow, payloadOf, progressOf, shippingRow as row, threeLaneBatch } from './routeFixtures'
 
 import type { OrderLineProgress, OrderRow, ShippingBatch } from '../src/types'
-import { setViewport } from './phoneSwitch'
+import { overlaps, rectOf } from './changedElsewhere'
+import { isPhoneWidth, setViewport } from './phoneSwitch'
 import { sameBox, settleMotion, type BoxRect } from './motionSettled'
 
 /* NOTHING HERE MAY REACH THE CAPTURE SERVER, AND THE SHELL'S OWN READ IS NOT THIS SCREEN'S.
@@ -438,7 +439,7 @@ test('the filter removes and never reorders', async ({ page }) => {
 
 /* -------------------------------------------------------------------------------------- 6 */
 
-test('the parcel file is offered as a download, and the caption says what it does not carry', async ({
+test('the parcel file is offered as a download, and no press on the card opens to a single word', async ({
   page,
 }) => {
   await open(page, { batch: threeKinds() })
@@ -459,18 +460,25 @@ test('the parcel file is offered as a download, and the caption says what it doe
   await expect(ship).not.toContainText('in the parcel lane are in this file')
   await expect(ship.locator('.shipping-download-count')).toContainText('2 orders')
 
-  /* THE CAPTION IS BEHIND A DISCLOSURE NOW, so this opens it and asserts the sentences are
-     VISIBLE rather than merely present in the markup — text nobody can read is not a caption.
-     The disclosure itself is the owner's ruling and is not something this file argues with. */
-  await ship.locator('.shipping-caveats summary').click()
-  const caveats = ship.locator('.shipping-caveats p')
-  await expect(caveats).toBeVisible()
-
-  /* THE TWO SENTENCES THAT KEEP AN OPERATOR OUT OF TROUBLE. Understated postage is charged back
-     weeks later at the far end, where nobody is looking, and insurance is a per-order choice
-     made inside Pirate Ship against a value only the owner can see. Both blanks are deliberate
-     and the caption is the only place either is said. */
-  await expect(caveats).toContainText('Manual')
+  /* A card may carry no fold at all. One it does carry opens to a sentence, and its press meets the
+     40px thumb floor (D117): the hit area is the summary's box or its `::before` inset. */
+  for (const fold of await ship.locator('details').all()) {
+    const summary = fold.locator('summary')
+    const hit = await summary.evaluate((el) =>
+      Math.max(el.getBoundingClientRect().height, parseFloat(getComputedStyle(el, '::before').height) || 0),
+    )
+    expect.soft(hit, 'the fold press is under the thumb floor').toBeGreaterThanOrEqual(40)
+    await summary.click()
+    const opened = await fold.evaluate((el) =>
+      [...el.children]
+        .filter((child) => child.tagName !== 'SUMMARY')
+        .map((child) => (child as HTMLElement).innerText)
+        .join(' ')
+        .trim(),
+    )
+    expect.soft(opened.split(/\s+/).length, `the fold opens to "${opened}", which says no limit`).toBeGreaterThanOrEqual(4)
+  }
+  await expect.soft(ship.getByText('Manual', { exact: true }), 'the card says the lone word Manual').toHaveCount(0)
 })
 
 test('where this device is not the Mac, the parcel file offers no link, its Download is off and says why, after Locations too', async ({
@@ -530,26 +538,6 @@ test('the file card names an object with its verb, and says its own memory note 
     return icon.getBoundingClientRect().left - outer.left - (outer.right - word.getBoundingClientRect().right)
   })
   expect(Math.abs(off), `the Replace icon and word sit ${off}px off the middle of their button`).toBeLessThanOrEqual(1)
-})
-
-/* -------------------------------------------------------------------------------------- 6c */
-
-test('the "What this file does not carry" disclosure meets the 40 px thumb floor (UX-059)', async ({
-  page,
-}) => {
-  await open(page, { batch: threeKinds() })
-  await readExport(page)
-
-  const summary = page.locator('.shipping-caveats summary')
-  const box = await summary.boundingBox()
-  expect(box).not.toBeNull()
-  /* THE VISIBLE FACE STAYS ITS OWN SIZE — this reads the CSS hit area, `::before`, not the
-     rendered box, because D117 is about the measurement, never the ink. */
-  const hit = await summary.evaluate((el) => {
-    const before = getComputedStyle(el, '::before')
-    return { height: parseFloat(before.height) }
-  })
-  expect(hit.height).toBeGreaterThanOrEqual(40)
 })
 
 /* -------------------------------------------------------------------------------------- 7 */
@@ -1036,15 +1024,20 @@ async function pickReplacement(page: Page, name: string): Promise<void> {
   })
 }
 
-/** Read one export, then hand the screen `wrong.csv` and answer that read with `reply`. `before`
+/** Read one export (`first`), then hand the screen a second file (`name`) and answer that read with `reply`. `before`
  *  runs while the export is held and no second file is chosen. */
-async function replaceWith(page: Page, reply: Reply, before: () => Promise<void> = async () => {}): Promise<void> {
+async function replaceWith(
+  page: Page,
+  reply: Reply,
+  before: () => Promise<void> = async () => {},
+  { first = threeKinds(), name = 'wrong.csv' }: { first?: ShippingBatch; name?: string } = {},
+): Promise<void> {
   await open(page)
   let reads = 0
   await page.route(/\/shipping\/batches$/, async (route) => {
     reads += 1
     if (reads === 1) {
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(threeKinds()) })
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(first) })
     } else if (reply === 'no answer' || reply === 'cut off') await route.abort()
     else await route.fulfill(reply)
   })
@@ -1062,7 +1055,7 @@ async function replaceWith(page: Page, reply: Reply, before: () => Promise<void>
     })
   }
   await before()
-  await pickReplacement(page, 'wrong.csv')
+  await pickReplacement(page, name)
 }
 
 const REPLACEMENTS: { name: string; reply: Reply; says: string[]; never: RegExp }[] = [
@@ -1118,42 +1111,93 @@ const NOT_CSV = refusing(
     "Orders -> Export Shipping file, not the Pricing tab's Filtered Export.",
 )
 
+/* Hyphenated names, which a plain line of text breaks wherever a line happens to end. */
+const HELD_HYPHENS = 'orders-shipping-aug-30.csv'
+const WRONG_HYPHENS = 'price-list-aug-30.csv'
+
+const toneOf = (notice: Locator) => notice.evaluate((el) => (/bn-notice-(warn|danger|ok)/.exec(el.className) ?? ['info'])[0])
+
 for (const width of [1440, 820]) {
-  test(`a refused-file note keeps the kept time, moves nothing and sets its mark beside its first line at ${width}`, async ({
+  test(`a refused replacement is the empty stage's own notice, keeps both file names whole and clears the old toast, at ${width}`, async ({
     page,
   }) => {
     await setViewport(page, { width, height: 900 })
-    const still = [
-      page.locator('.shipping-file-card .shipping-pick'),
-      page.locator('a.shipping-download'),
-      page.locator('.shipping-lanes'),
-    ]
+    const still = [page.locator('.shipping-file-card .shipping-pick'), page.locator('a.shipping-download')]
     const boxes = async () => {
       await settleMotion(page)
       return Promise.all(still.map((one) => one.boundingBox()))
     }
     let held: Awaited<ReturnType<typeof boxes>> = []
-    await replaceWith(page, NOT_CSV, async () => {
-      held = await boxes()
-    })
+    const standing = page.locator('.bn-toasts .bn-toast:not([data-leaving])')
+    /* Filled already, so the press keeps one label and no later fill moves anything of its own. */
+    const first: ShippingBatch = {
+      ...threeKinds(),
+      name: HELD_HYPHENS,
+      stamps: { ledger_orders: 2, matched: 2, stamped: 2, unstamped: 0 },
+    }
+    await replaceWith(
+      page,
+      NOT_CSV,
+      async () => {
+        /* Measured before the fill: the wait for still boxes outlasts a toast. */
+        held = await boxes()
+        await page.route(/\/shipping\/batches\/[^/]+\/stamps$/, async (route) => {
+          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(first) })
+        })
+        /* Twice, so a toast that the first fill posted has the second to outlive it. */
+        for (let press = 0; press < 2; press += 1) {
+          const answered = page.waitForResponse(/\/stamps$/)
+          await page.getByRole('button', { name: 'Refill', exact: true }).click()
+          await answered
+          await expect(page.locator('a.shipping-download')).not.toHaveAttribute('aria-disabled', 'true')
+        }
+        /* Read at once, as below. */
+        expect.soft(await standing.count(), 'two fills do not leave one toast').toBe(1)
+        await expect.soft(standing, 'the toast miscounts the orders with none').toContainText('2 of 2 parcel orders carry one; 0 do not.')
+      },
+      { first, name: WRONG_HYPHENS },
+    )
 
-    const note = page.locator('.shipping-note')
-    await expect(note).toContainText('wrong.csv did not load.')
-    await expect(note.locator('.bn-icon'), 'the note draws no mark').toHaveCount(1)
-    const at = await note.evaluate((el) => {
-      const words = [...el.childNodes].find((node) => node.nodeType === Node.TEXT_NODE) as Node
+    await expect(page.getByText('did not load'), 'control: the refusal is said').toBeVisible()
+    /* Read at once: a toast leaves by itself after five seconds, and a retry would wait it out. */
+    expect
+      .soft(await standing.count(), 'a toast about the older file still stands')
+      .toBe(0)
+    await expect.soft(page.getByText(/kept \d+ min/), 'the refusal hides how long the file is kept').toBeVisible()
+    expect.soft(await boxes(), 'Replace or Download moved').toEqual(held)
+
+    const notice = page.locator('.bn-notice').filter({ hasText: 'did not load' })
+    await expect(notice, 'the refusal is not drawn as a notice').toHaveCount(1)
+    const mark = await notice.evaluate((el) => {
+      const title = el.querySelector('.bn-notice-title') as Element
       const range = document.createRange()
-      range.selectNodeContents(words)
+      range.selectNodeContents(title)
       const line = range.getClientRects()[0] as DOMRect
-      const mark = (el.querySelector('.bn-icon') as Element).getBoundingClientRect()
-      return { middle: mark.top + mark.height / 2, right: mark.right, top: line.top, bottom: line.bottom, left: line.left }
+      const icon = (el.querySelector('.bn-icon') as Element).getBoundingClientRect()
+      return { middle: icon.top + icon.height / 2, right: icon.right, top: line.top, bottom: line.bottom, left: line.left }
     })
-    expect(at.middle, `the mark sits above the first line (${JSON.stringify(at)})`).toBeGreaterThanOrEqual(at.top)
-    expect(at.middle, `the mark sits below the first line (${JSON.stringify(at)})`).toBeLessThanOrEqual(at.bottom)
-    expect(at.right, `the mark is not to the left of the words (${JSON.stringify(at)})`).toBeLessThanOrEqual(at.left + 0.5)
+    expect.soft(mark.middle, `the mark sits above the first line (${JSON.stringify(mark)})`).toBeGreaterThanOrEqual(mark.top)
+    expect.soft(mark.middle, `the mark sits below the first line (${JSON.stringify(mark)})`).toBeLessThanOrEqual(mark.bottom)
+    expect.soft(mark.right, `the mark is not left of the words (${JSON.stringify(mark)})`).toBeLessThanOrEqual(mark.left + 0.5)
 
-    await expect.soft(page.getByText(/^kept \d+ min$/), 'the refusal hides how long the file is kept').toBeVisible()
-    expect.soft(await boxes(), 'Replace, Download or the lanes moved').toEqual(held)
+    /* Every width the notice may take, so that a line end falls inside a name at one of them. */
+    const broken: string[] = []
+    for (let wide = 320; wide <= 640; wide += 8) {
+      await notice.evaluate((el, to) => ((el as HTMLElement).style.width = `${to}px`), wide)
+      for (const name of [HELD_HYPHENS, WRONG_HYPHENS]) {
+        const said = await saidOn(notice, name.replaceAll('.', '\\.'))
+        if (said.length === 0 || said.some((one) => one.lines !== 1)) broken.push(`${name} at ${wide}px`)
+      }
+    }
+    expect.soft(broken, 'a file name is missing from the notice or breaks across lines').toEqual([])
+    const tone = await toneOf(notice)
+
+    /* The same reply before any file is held draws the tone to match. */
+    await page.getByRole('button', { name: 'Forget This File', exact: true }).click()
+    await readExport(page)
+    const empty = page.locator('.shipping-empty .bn-notice')
+    await expect(empty, 'control: the empty stage draws its notice').toBeVisible()
+    expect(tone, 'the two refusals differ in tone').toBe(await toneOf(empty))
   })
 }
 
@@ -1361,23 +1405,70 @@ test('an order canceled after the download is still warned on after a file witho
   await expect.soft(ship.locator('.shipping-left-out'), 'the count left out').toHaveText('1 canceled order left out')
 })
 
-test('a cancel the screen has not read when the next file is saved is warned on after the re-read', async ({ page }) => {
-  const cancel = await openParcels(page, threeKinds())
-  const asked = await serveFile(page, savedFile(VALUE_ORDER, WEIGHT_ORDER))
-  await readExport(page)
-  // Two saved files hold the order, so the words may name no single one.
-  await download(page, asked)
-  await download(page, asked)
-  const ship = page.locator('.shipping-ship')
-  await expect(ship, 'warned before any cancel').not.toContainText('Do not import')
+/* 360 is a phone width, so `setViewport` skips it while the phone switch is off. */
+for (const width of [1440, 820, 360]) {
+  test(`a cancel the screen has not read when the next file is saved is warned on after the re-read, and moves no lane head and covers no press, at ${width}`, async ({
+    page,
+  }) => {
+    await setViewport(page, { width, height: 900 })
+    const cancel = await openParcels(page, threeKinds())
+    const asked = await serveFile(page, savedFile(VALUE_ORDER, WEIGHT_ORDER))
+    await readExport(page)
+    // Two saved files hold the order, so the words may name no single one.
+    for (let file = 0; file < 2; file += 1) {
+      /* Each download reads the ledger again, and that read must end before the cancel. */
+      const read = page.waitForResponse(/\/orders$/)
+      await download(page, asked)
+      await read
+    }
+    const ship = page.locator('.shipping-ship')
+    await expect(ship, 'warned before any cancel').not.toContainText('Do not import')
 
-  cancel(VALUE_ORDER)
-  await download(page, await serveFile(page, savedFile(WEIGHT_ORDER)))
+    const heads = async (): Promise<BoxRect[]> => {
+      await settleMotion(page)
+      return Promise.all((await page.locator('.shipping-chip').all()).map((head) => head.boundingBox()))
+    }
+    /* The last download's own read of the ledger is held, so its press is over when the cancel arrives. */
+    let answer = () => {}
+    const held = new Promise<void>((done) => (answer = done))
+    await page.route(/\/orders$/, async (route) => {
+      await held
+      await route.fallback()
+    })
+    cancel(VALUE_ORDER)
+    await download(page, await serveFile(page, savedFile(WEIGHT_ORDER)))
+    await expect(ship, 'control: the cancel is not read yet').not.toContainText('Do not import')
+    const before = await heads()
+    expect(before, 'control: the three lane heads are drawn').toHaveLength(3)
+    answer()
 
-  await expect.soft(ship.locator('.shipping-download-count'), 'the ledger was not read again').toHaveText('1 order')
-  await expect.soft(ship, 'the import card').toContainText(NEW_FILE)
-  await expect.soft(page.locator('.shipping-row').filter({ hasText: VALUE_ORDER }), 'the row').toContainText('In a file you saved')
-})
+    await expect.soft(ship.locator('.shipping-download-count'), 'the ledger was not read again').toHaveText('1 order')
+    await expect.soft(ship, 'the import card').toContainText(NEW_FILE)
+
+    const after = await heads()
+    expect
+      .soft(
+        after.filter((head, at) => !sameBox(before[at] as BoxRect, head)),
+        `a lane head moved with no press: ${JSON.stringify(before)} -> ${JSON.stringify(after)}`,
+      )
+      .toEqual([])
+    const warning = await rectOf(page.getByRole('status').filter({ hasText: 'Do not import' }), 'the warning')
+    expect.soft(warning.bottom, 'the warning covers a lane head').toBeLessThanOrEqual(Math.min(...after.map((head) => head?.y ?? 0)))
+    const presses = {
+      Locations: ship.getByRole('button', { name: 'Locations', exact: true }),
+      Download: page.locator('a.shipping-download'),
+      Replace: page.locator('.shipping-file-card .shipping-pick'),
+      Forget: page.getByRole('button', { name: 'Forget This File', exact: true }),
+    }
+    for (const [name, press] of Object.entries(presses)) {
+      expect.soft(overlaps(warning, await rectOf(press, name)), `the warning covers ${name}`).toBe(false)
+    }
+
+    /* A phone opens every lane folded, so its row needs this press, made once every box is read. */
+    if (isPhoneWidth(width)) await page.locator('.shipping-chip-parcel').click()
+    await expect.soft(page.locator('.shipping-row').filter({ hasText: VALUE_ORDER }), 'the row').toContainText('In a file you saved')
+  })
+}
 
 /** Reload the page and read the same export again, which the server now answers with
  *  `VALUE_ORDER` canceled. */
@@ -1492,7 +1583,7 @@ test('once the export expires, the warning offers no new download', async ({ pag
 })
 
 for (const width of [1440, 1024, 820]) {
-  test(`a download, and a cancel read in after it, move no card, press or lane at ${width}`, async ({ page }) => {
+  test(`a download, and a cancel read in after it, move no press at ${width}`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
     // Ten canceled of eleven: a two-digit count, the plural and the new-download sentence.
     const extra = Array.from({ length: 9 }, (_, at) => `D0000000-00000${at}-00000`)
@@ -1520,15 +1611,10 @@ for (const width of [1440, 1024, 820]) {
     const boxes = async (): Promise<Record<string, BoxRect>> => {
       await settleMotion(page)
       const of = {
-        'the export card': page.locator('.shipping-file-card'),
-        'the import card': page.locator('.shipping-ship'),
         Replace: page.locator('.shipping-file-card .shipping-pick'),
         Forget: page.getByRole('button', { name: 'Forget This File' }),
         Refill: page.getByRole('button', { name: 'Refill', exact: true }),
         Download: page.locator('a.shipping-download'),
-        'the envelope lane': page.locator('.shipping-chip-envelope'),
-        'the parcel lane': page.locator('.shipping-chip-parcel'),
-        'the unjudged lane': page.locator('.shipping-chip-unjudged'),
       }
       const read: Record<string, BoxRect> = {}
       for (const [name, one] of Object.entries(of)) read[name] = await one.boundingBox()
@@ -1566,3 +1652,291 @@ test('an export with no orders that expires offers to close it, not to clear a l
   await expect.soft(page.getByRole('button', { name: 'Close This Export' })).toBeVisible()
   await expect.soft(page.getByRole('button', { name: 'Clear This List' })).toHaveCount(0)
 })
+
+/* ------------------------------------------------------------------- what the person reads */
+
+/** Every place `pattern` is drawn under `root`, and how many lines each one takes. Text in a closed
+ *  fold or a held, hidden room is not drawn. */
+async function saidOn(root: Locator, pattern: string): Promise<{ text: string; lines: number }[]> {
+  return root.evaluate((el, source) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    const parts: { node: Text; from: number }[] = []
+    let all = ''
+    for (let node = walker.nextNode() as Text | null; node !== null; node = walker.nextNode() as Text | null) {
+      if (!node.parentElement?.checkVisibility({ visibilityProperty: true })) continue
+      parts.push({ node, from: all.length })
+      all += node.data
+    }
+    const place = (at: number) => [...parts].reverse().find((part) => part.from <= at) as { node: Text; from: number }
+    return [...all.matchAll(new RegExp(source, 'gi'))].map((match) => {
+      const start = place(match.index)
+      const end = place(match.index + match[0].length - 1)
+      const range = document.createRange()
+      range.setStart(start.node, match.index - start.from)
+      range.setEnd(end.node, match.index + match[0].length - end.from)
+      const tops: number[] = []
+      for (const box of range.getClientRects()) if (!tops.some((top) => Math.abs(top - box.top) < 4)) tops.push(box.top)
+      return { text: match[0], lines: tops.length }
+    })
+  }, pattern)
+}
+
+/* TCGplayer's menu path, however it is joined: an arrow, `->` or "then". */
+const MENU_PATH = 'Orders\\W{0,5}(then\\s+)?Export\\s+Shipping'
+
+/** The warning glyph, `app/src/kit/Icon.tsx` `alert`. */
+const WARNING_GLYPH = 'svg.bn-icon path[d^="M12 3l10 18H2z"]'
+
+/* The server's own refusal of a file that is not the export (`server/shipping_routes.py`). */
+const NOT_SHIPPING = {
+  code: 'export_not_shipping',
+  message:
+    'That file is not the Export Shipping file this screen reads. In TCGplayer, open Orders, ' +
+    'then Export Shipping, and download it again.',
+}
+
+/** A lane's drawn edge: an outline, a border and a shadow. */
+const edgeOf = (lane: Locator) =>
+  lane.evaluate((el) => {
+    const css = getComputedStyle(el)
+    return {
+      outline: css.outlineStyle === 'none' ? 'none' : `${css.outlineStyle} ${css.outlineWidth} ${css.outlineColor}`,
+      border: css.borderTopStyle === 'none' ? 'none' : `${css.borderTopStyle} ${css.borderTopWidth} ${css.borderTopColor}`,
+      shadow: css.boxShadow,
+    }
+  })
+
+test('a fill that finds no pick location says so once, with a warning, and the press keeps its name', async ({
+  page,
+}) => {
+  await open(page, { batch: threeKinds() })
+  await page.route(/\/shipping\/batches\/[^/]+\/stamps$/, async (route) => {
+    const filled: ShippingBatch = { ...threeKinds(), stamps: { ledger_orders: 0, matched: 0, stamped: 0, unstamped: 2 } }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(filled) })
+  })
+  await readExport(page)
+  const ship = page.locator('.shipping-ship')
+  await expect(ship.locator('.shipping-download-count'), 'control: the card is drawn').toBeVisible()
+  await expect.soft(ship.getByText(/\bblank\b/i), 'before the press the card says Blank').toHaveCount(0)
+  expect.soft(await saidOn(page.locator('body'), 'No pick locations found'), 'said before any press').toHaveLength(0)
+
+  const answered = page.waitForResponse(/\/stamps$/)
+  await ship.getByRole('button', { name: 'Locations', exact: true }).click()
+  await answered
+
+  await expect
+    .poll(async () => (await saidOn(page.locator('body'), 'No pick locations found')).length, {
+      message: 'the screen does not say once that no pick location was found',
+    })
+    .toBe(1)
+  const warned = page.getByText(/No pick locations found/i).locator(`xpath=ancestor-or-self::*[position()<=3]`)
+  await expect.soft(warned.locator(WARNING_GLYPH).first(), 'no warning mark beside the sentence').toBeVisible()
+  expect.soft(await page.getByText(/Pick locations filled/i).count(), 'it says the locations were filled').toBe(0)
+  await expect.soft(ship, 'the count is said a second time').not.toContainText('all three corners')
+  await expect.soft(ship.getByRole('button', { name: 'Locations', exact: true }), 'the press lost its name').toBeVisible()
+  await expect.soft(ship.getByRole('button', { name: 'Refill', exact: true }), 'the press is renamed').toHaveCount(0)
+})
+
+/** Press Locations over `threeKinds`, and answer the fill with that batch after `over`. */
+async function fill(page: Page, over: Partial<ShippingBatch>): Promise<void> {
+  const filled: ShippingBatch = { ...threeKinds(), ...over }
+  await page.route(/\/shipping\/batches\/[^/]+\/stamps$/, async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(filled) })
+  })
+  const answered = page.waitForResponse(/\/stamps$/)
+  await page.locator('.shipping-ship').getByRole('button', { name: 'Locations', exact: true }).click()
+  await answered
+}
+
+/** No order in the parcel file carries a location. */
+const NO_PARCEL_STAMP = { ledger_orders: 3, matched: 1, stamped: 0, unstamped: 2 }
+
+test('a location on a row outside the parcel file is not called none found', async ({ page }) => {
+  await open(page, { batch: threeKinds() })
+  await readExport(page)
+  const rows = threeKinds().rows.map((one) => (one.order === UNJUDGED_ORDER ? { ...one, stamp: 'Box 3' } : one))
+  await fill(page, { rows, stamps: NO_PARCEL_STAMP })
+  const ship = page.locator('.shipping-ship')
+  const note = ship.locator('.shipping-stamp-note')
+
+  await expect.soft(note, 'the card does not count the parcel file').toContainText('0 of 2 carry a pick location, 2 do not.')
+  /* Read at once: a toast leaves by itself after five seconds, and a retry would wait it out. */
+  expect
+    .soft(await page.locator('.bn-toasts .bn-toast:not([data-leaving])').count(), 'a fill with no parcel order stamped posts a toast')
+    .toBe(0)
+  await expect.soft(note.locator(WARNING_GLYPH), 'no warning mark beside the sentence').toBeVisible()
+  await expect.soft(ship, 'the card says none were found').not.toContainText('No pick locations found')
+  await expect.soft(ship.getByRole('button', { name: 'Refill', exact: true }), 'the press did not turn to Refill').toBeVisible()
+})
+
+test('every stamped parcel order canceled after the fill does not turn the card to none found', async ({ page }) => {
+  const held = threeKinds()
+  const cancel = await openParcels(page, held)
+  const asked = await serveFile(page, savedFile(VALUE_ORDER, WEIGHT_ORDER))
+  await readExport(page)
+  const rows = held.rows.map((one) => (one.order === VALUE_ORDER ? { ...one, stamp: 'Box 3' } : one))
+  await fill(page, { rows, stamps: { ledger_orders: 2, matched: 1, stamped: 1, unstamped: 1 } })
+  const ship = page.locator('.shipping-ship')
+  await expect(ship, 'control: the fill is counted').toContainText('1 of 2 carry a pick location')
+  await expect.soft(ship, 'the card, for one order with none').toContainText('1 of 2 carry a pick location, 1 does not.')
+  await expect
+    .soft(page.locator('.bn-toasts .bn-toast'), 'the toast, for one order with none')
+    .toContainText('1 of 2 parcel orders carry one; 1 does not.')
+
+  cancel(VALUE_ORDER)
+  await download(page, asked)
+  await expect(ship.locator('.shipping-left-out'), 'control: the card saw the cancel').toContainText('1 canceled order left out')
+
+  await expect.soft(ship, 'the card does not count the order still going').toContainText('0 of 1 carry a pick location, 1 does not.')
+  await expect.soft(ship, 'the card says none were found').not.toContainText('No pick locations found')
+  await expect.soft(ship.getByRole('button', { name: 'Refill', exact: true }), 'the press lost the name Refill').toBeVisible()
+  await expect.soft(ship.getByRole('button', { name: 'Locations', exact: true }), 'the press is renamed with no press').toHaveCount(0)
+})
+
+for (const { over, says } of [
+  { over: [VALUE_ORDER], says: '1 needs more than 3 locations.' },
+  { over: [VALUE_ORDER, WEIGHT_ORDER], says: '2 need more than 3 locations.' },
+]) {
+  test(`parcel orders over a label’s 3 are named as the reason, ${over.length} of them, and never none found`, async ({
+    page,
+  }) => {
+    await open(page, { batch: threeKinds() })
+    await readExport(page)
+    await fill(page, { over_limit: over, stamps: NO_PARCEL_STAMP })
+    const ship = page.locator('.shipping-ship')
+    const note = ship.locator('.shipping-stamp-note')
+
+    await expect.soft(note, 'the card does not give the reason').toContainText(`0 of 2 carry a pick location, 2 do not. ${says}`)
+    /* Read at once: a toast leaves by itself after five seconds, and a retry would wait it out. */
+    expect.soft(await page.locator('.bn-toasts .bn-toast:not([data-leaving])').count(), 'a fill with nothing filled posts a toast').toBe(0)
+    await expect.soft(note, 'the card says none were found').not.toContainText('No pick locations found')
+    await expect.soft(note.locator(WARNING_GLYPH), 'no warning mark beside the sentence').toBeVisible()
+    await expect.soft(ship.getByRole('button', { name: 'Locations', exact: true }), 'the press lost its name').toBeVisible()
+  })
+}
+
+for (const width of [1440, 820]) {
+  test(`a good read posts no toast over the lanes, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await open(page, { batch: threeKinds() })
+    const toasts = page.locator('.bn-toasts .bn-toast:not([data-leaving])')
+    await readExport(page)
+    await expect(page.locator('.shipping-row')).toHaveCount(3)
+    /* Read at once: a toast leaves by itself after five seconds, and a retry would wait it out. */
+    expect.soft(await toasts.count(), 'the first read covers the lanes with a toast').toBe(0)
+
+    const again = page.waitForResponse(/\/shipping\/batches$/)
+    await pickReplacement(page, 'again.csv')
+    await again
+    await expect(page.locator('.shipping-file-card .shipping-pick input')).toBeEnabled()
+    expect.soft(await toasts.count(), 'a replacement covers the lanes with a toast').toBe(0)
+
+    await page.getByRole('button', { name: 'Forget This File', exact: true }).click()
+    await expect(toasts.filter({ hasText: 'Export forgotten' }), 'control: a forget still says so').toBeVisible()
+  })
+
+  test(`the two file cards hold no spare rows, and side by side stand at one height, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await open(page, { batch: threeKinds() })
+    await readExport(page)
+    await expect(page.locator('a.shipping-download')).toBeVisible()
+    await settleMotion(page)
+
+    const cards = await page.locator('.shipping-files > section').evaluateAll((sections) =>
+      sections.map((section) => {
+        const box = section.getBoundingClientRect()
+        /* The lowest thing a person sees in the card: a word, a mark or a press. */
+        let lowest = box.top
+        const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode() as Text | null; node !== null; node = walker.nextNode() as Text | null) {
+          if (node.data.trim() === '' || !node.parentElement?.checkVisibility({ visibilityProperty: true })) continue
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          for (const line of range.getClientRects()) lowest = Math.max(lowest, line.bottom)
+        }
+        for (const drawn of section.querySelectorAll('svg, button, a, label')) {
+          if (drawn.checkVisibility({ visibilityProperty: true })) lowest = Math.max(lowest, drawn.getBoundingClientRect().bottom)
+        }
+        return { height: box.height, spare: box.bottom - lowest }
+      }),
+    )
+    expect(cards, 'control: the two cards are drawn').toHaveLength(2)
+    /* The card's padding, and no held row under it. */
+    for (const [at, card] of cards.entries()) {
+      expect.soft(card.spare, `card ${at + 1} holds ${card.spare}px of nothing at its foot`).toBeLessThanOrEqual(56)
+    }
+    if (width === 1440) {
+      expect(Math.abs((cards[0]?.height ?? 0) - (cards[1]?.height ?? 0)), 'the two cards differ in height').toBeLessThanOrEqual(1)
+    }
+  })
+
+  test(`the menu path stands once and unbroken, and Needs a Look has no edge before a file, at ${width}`, async ({
+    page,
+  }) => {
+    await setViewport(page, { width, height: 900 })
+    await open(page, { refuse: NOT_SHIPPING })
+    const stage = page.locator(VIEW)
+    const before = await saidOn(stage, MENU_PATH)
+    expect.soft(before.length, 'before a file the screen does not name the path once').toBe(1)
+    expect.soft(before.map((one) => one.lines), 'the path breaks in the drop zone').toEqual([1])
+    await settleMotion(page)
+    expect
+      .soft(await edgeOf(page.locator('.shipping-guide-unjudged')), 'Needs a Look is edged before any data')
+      .toEqual(await edgeOf(page.locator('.shipping-guide-envelope')))
+
+    await readExport(page)
+    await expect(page.locator('.shipping-empty .bn-notice'), 'control: the refusal is said').toBeVisible()
+    const after = await saidOn(stage, MENU_PATH)
+    expect.soft(after.length, `after a wrong file the screen names the path ${after.length} times`).toBe(1)
+    expect.soft(after.map((one) => one.lines), 'the path breaks after a wrong file').toEqual(after.map(() => 1))
+  })
+
+  test(`the Needs a Look lane is edged only when it holds an order, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await open(page, { batch: batchOf([row()]) })
+    await readExport(page)
+    const unjudged = page.locator('.shipping-chip-unjudged')
+    const envelope = page.locator('.shipping-chip-envelope')
+    await expect(unjudged.locator('.shipping-chip-count')).toHaveText('0')
+    await settleMotion(page)
+    expect.soft(await edgeOf(unjudged), 'an empty Needs a Look lane is edged').toEqual(await edgeOf(envelope))
+
+    await page.route(/\/shipping\/batches$/, async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(threeKinds()) })
+    })
+    await pickReplacement(page, 'again.csv')
+    await expect(unjudged.locator('.shipping-chip-count'), 'control: it holds one order now').toHaveText('1')
+    await settleMotion(page)
+    expect(await edgeOf(unjudged), 'control: a lane that holds an order is edged').not.toEqual(await edgeOf(envelope))
+  })
+
+  test(`folded lane heads stand with one gap between them, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await open(page, { batch: threeKinds() })
+    await readExport(page)
+    const chips = page.locator('.shipping-chip')
+    const boxes = async () => {
+      await settleMotion(page)
+      return Promise.all((await chips.all()).map(async (chip) => (await chip.boundingBox()) as NonNullable<BoxRect>))
+    }
+    const [envelopeOpen, parcelOpen] = await boxes()
+    expect(Math.round(parcelOpen!.y), 'control: open, the first two lanes stand side by side').toBe(Math.round(envelopeOpen!.y))
+
+    for (const chip of await chips.all()) await chip.click()
+    for (const chip of await chips.all()) await expect(chip).toHaveAttribute('aria-pressed', 'false')
+    await page.mouse.move(0, 0)
+    const [a, b, c] = (await boxes()) as [NonNullable<BoxRect>, NonNullable<BoxRect>, NonNullable<BoxRect>]
+
+    /* At 1440 the three heads are one row; narrower, they are one stack. */
+    const stacked = width === 820
+    const along = (one: NonNullable<BoxRect>) => (stacked ? { from: one.y, size: one.height, across: one.x, wide: one.width } : { from: one.x, size: one.width, across: one.y, wide: one.height })
+    const [first, second, third] = [along(a), along(b), along(c)]
+    for (const next of [second, third]) {
+      expect.soft(Math.round(next.across), 'a folded head is out of line').toBe(Math.round(first.across))
+      expect.soft(Math.round(next.wide), 'the folded heads differ in size').toBe(Math.round(first.wide))
+    }
+    const gaps = [second.from - first.from - first.size, third.from - second.from - second.size].map(Math.round)
+    expect.soft(gaps[0], `the folded heads keep two gaps (${gaps.join(' and ')}px)`).toBe(gaps[1])
+    expect(gaps[0], 'the heads overlap or touch').toBeGreaterThan(0)
+  })
+}

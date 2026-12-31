@@ -3018,8 +3018,10 @@ export type RunFile = {
   is_import: boolean
 }
 
-/** A run that holds cards a re-check counted, with how many of its cards the count holds. */
-export type MovedRun = RunSummary & { left: number }
+/** A run that holds cards a re-check counted, with how many of its cards the count holds. A `no_export` row is a
+ *  run to fetch from: `game_display` names its games, and `left` counts the waiting cards it stands for, some of
+ *  which may be in a run that asks for the same sets. */
+export type MovedRun = RunSummary & { left: number; game_display?: string }
 
 /** A re-check's answer. `counts` is what the command counted, null where it printed none. `left` and
  *  `runs` answer a write. `lost` counts the cards held in Review because the typed-prices file is lost.
@@ -3034,7 +3036,9 @@ export type RefreshAnswer = {
   left?: number
   runs?: MovedRun[]
   lost?: { held: number; message: string }
-  no_export?: { total: number; runs: MovedRun[]; stopped: boolean }
+  /** `games` names the games of every one of those cards. `again` says that some of them are in a run that is not
+   *  the one linked for them, so only a later re-check prices them. */
+  no_export?: { total: number; runs: MovedRun[]; stopped: boolean; games?: string[]; again?: boolean }
 }
 
 export type RunSummary = {
@@ -3044,6 +3048,8 @@ export type RunSummary = {
   nothing_to_join?: boolean
   /** With it: no answer was written to a card. Without it, every card was retired as an empty slot. */
   nothing_written?: boolean
+  /** With `nothing_written`: no answer came back to write. */
+  nothing_answered?: boolean
   /** How many cards' send got no usable reply: the service may have taken them, and they stay held. */
   unconfirmed?: number
   /** Cards of this run that a press of Join Again would take up. */
@@ -3090,6 +3096,9 @@ export type RunSummary = {
    *  a long time ago etc. it's confusing."* Absent or false is the ordinary case and reads
    *  exactly as it always did. */
   box_former?: boolean | null
+  /** With `box_former`: the run still finds its cards by photograph where they stand now, so it needs no
+   *  Rebind. Sent by the worklist's roster and the single-run read, not by the run list. */
+  followed?: boolean
   started_by?: string | null
   /** A child process is still driving this run.
    *
@@ -3201,11 +3210,13 @@ export type RunMatchProblem = { code: string; message: string; step: 'fetch' | '
 /** `POST /pipeline/runs/<name>/match`. `ran` is false when the run was not waiting for a match,
  *  a match was already running, a problem stands and no retry was asked, or every card in the run
  *  was retired as an empty slot, so there is nothing to join. `cut_off` comes with `ran` true: the
- *  join was stopped by a signal, so no problem is recorded and the run still waits. */
+ *  join was stopped by a signal, so no problem is recorded and the run still waits. `not_recorded`
+ *  comes with `ran` true too: the join recorded nothing, its `problem` says why, and the run's match
+ *  record is left as it was. */
 export type RunMatchAnswer = {
   ran: boolean
   ok?: boolean
-  reason?: 'not_waiting' | 'problem_stands' | 'running' | 'nothing_to_join' | 'cut_off'
+  reason?: 'not_waiting' | 'problem_stands' | 'running' | 'nothing_to_join' | 'cut_off' | 'not_recorded'
   problem?: RunMatchProblem
   summary: RunSummary
 }
@@ -3579,6 +3590,14 @@ export type RunStarted = {
   failed: RunStartFailure[]
 }
 
+/** A join preview's figures (`cli/cmd_join.py` `_join_counts`), named as a joined run's own counts are. */
+export type JoinPreviewCounts = {
+  cards_in: number
+  skus: number
+  queued_main: number
+  queued_parked: number
+}
+
 /** A free step's result. A non-zero `exit_code` arrives as a 200 with `ok: false` — `emit`
  *  refusing while a price is unanswered is the most useful thing that command does, and an
  *  HTTP error would put a stack trace where the sentence naming the SKU belongs. */
@@ -3588,8 +3607,11 @@ export type RunStepResult = {
   step: 'join' | 'emit' | 'reconcile'
   run: string
   console: string
-  /** A refusal's own line for the screen, drawn in plain view. Null where the command's words stay in `console`. */
+  /** A step's own line for the screen, drawn in plain view: a refusal, or a join that recorded nothing. Null
+   *  where the command's words stay in `console`. */
   sentence?: string | null
+  /** A preview of a join: what the match would do. Null for every other press. */
+  counts?: JoinPreviewCounts | null
   /** A compare that ran and found mismatches. `ok` is false then too. */
   differences?: boolean
   dry_run: boolean
@@ -4649,6 +4671,9 @@ export type ShippingBatch = {
   parcel_count: number
   file: ShippingFile
   stamps: ShippingStamps | null
+  /** The orders the last fill left without a location for needing more than a label's 3, in any
+   *  lane. The demo's recorded answer has no such key. */
+  over_limit?: string[]
   /** What reading the file wrote onto the orders Banchi holds: how many took the ship-to name,
    *  how many already had it, and how many rows named an order Banchi does not hold. */
   ship_to_saved?: { named: number; unchanged: number; unknown: number } | null

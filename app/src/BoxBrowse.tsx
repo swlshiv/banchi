@@ -304,6 +304,7 @@ function cardChoicesOf(groups: readonly SearchGroup[] | null, query: string): Ca
 /** The "Which Card?" option that shows every card again. It holds a control character, so no
  *  card's name can equal it. */
 const SHOW_ALL_CHOICE = '\u0000show-all'
+const COPY_NOUN = { one: 'copy', many: 'copies' } as const
 
 /** No listing records read yet. Not the same as "this store has listed nothing". */
 const NO_LISTINGS: Readonly<Record<string, Listing>> = {}
@@ -878,13 +879,25 @@ function VariantChooser({
   groups,
   query,
   focusOnMount,
+  current,
+  onClose,
   onPick,
 }: {
   groups: readonly SearchGroup[]
   query: string
   focusOnMount: boolean
+  /** The printing that stood when the chooser was opened over a card, marked in the list. */
+  current: number | null
+  /** Back to that card, the search kept. Null where the chooser replaced no card. */
+  onClose: (() => void) | null
   onPick: (index: number) => void
 }) {
+  useScreenKeys((event) => {
+    if (event.key !== 'Escape' || onClose === null) return
+    event.preventDefault()
+    onClose()
+  })
+
   /* EXACT NAME FIRST (owner's ruling), the server's own order after that. `index` stays the
      position in `groups`, which is what `onPick` and `chosenVariant` mean. */
   const listed = groups
@@ -905,7 +918,10 @@ function VariantChooser({
 
   return (
     <div className="browse-variants" ref={boxRef} tabIndex={-1}>
-      <p className="browse-variants-lede">{groups.length} {groupsAreSamePrinting(groups) ? 'printings match.' : 'matches.'}</p>
+      <div className="browse-variants-head">
+        <p className="browse-variants-lede">{groups.length} {groupsAreSamePrinting(groups) ? 'printings match.' : 'matches.'}</p>
+        {onClose === null ? null : <IconButton size="sm" icon="x" label="Close" onClick={onClose} />}
+      </div>
       <ul className="browse-variants-list" role="list">
         {listed.map(({ group, index }) => {
           const photoCopy = group.copies.find((copy) => copy.has_photo)
@@ -922,7 +938,12 @@ function VariantChooser({
           ].filter((part): part is string => typeof part === 'string' && part !== '')
           return (
             <li key={group.sku ?? `unidentified-${index}`}>
-              <button type="button" className="browse-variant-tile" onClick={() => onPick(index)}>
+              <button
+                type="button"
+                className={index === current ? 'browse-variant-tile bn-here' : 'browse-variant-tile'}
+                aria-current={index === current ? 'true' : undefined}
+                onClick={() => onPick(index)}
+              >
                 <span className="browse-variant-photo" aria-hidden="true">
                   {photoCopy === undefined || photoUrl(photoCopy.place.box, photoCopy.place.index, photoCopy) === null ? (
                     <Icon name="image" size={18} />
@@ -935,7 +956,7 @@ function VariantChooser({
                     {name}
                   </span>
                   {subParts.length === 0 ? null : (
-                    <span className="browse-variant-sub bn-facts">
+                    <span className="browse-variant-sub bn-dotline">
                       {subParts.map((part, partIndex) => (
                         <span key={partIndex}>
                           {part}
@@ -1229,6 +1250,15 @@ export function BoxBrowse({
   /* THE CHIP ASKS FOR THE PICKER ON A MIXED MATCH, where the search alone would not show it.
      Tied to the query like `chosenVariant`, so a new question drops it. */
   const [pickerAsked, setPickerAsked] = useState<string | null>(null)
+  /* What the card pane held when its chip opened the chooser, so Close puts that card back. */
+  const [reopened, setReopened] = useState<{
+    readonly query: string
+    readonly variant: typeof chosenVariant
+    readonly picker: string | null
+    readonly printing: number
+    readonly key: string
+    readonly box: number | null
+  } | null>(null)
   const chooserActive =
     resolvedVariant === null &&
     searchGroups !== null &&
@@ -1536,34 +1566,37 @@ export function BoxBrowse({
      - under a search, a row that left since this order was taken (`frozenRank.ts`, D181), which
        the same rule now covers for this box but a search may have walked from another box,
      - a row that left while this box was open (`enteredLive`). */
-  const visible = useMemo(() => {
-    if (!hideSold) return onShelf
-    return onShelf.filter(
-      (row) =>
-        !hasDeparted(row.card) ||
-        row.key === selected ||
-        enteredLive?.keys.has(row.key) === true ||
-        (filtered && ranksAsShown(row.key, true, frozen)),
-    )
-  }, [onShelf, hideSold, selected, filtered, frozen, enteredLive])
+  const foldable = useMemo(
+    () =>
+      new Set(
+        onShelf.filter(
+          (row) =>
+            hasDeparted(row.card) &&
+            row.key !== selected &&
+            enteredLive?.keys.has(row.key) !== true &&
+            !(filtered && ranksAsShown(row.key, true, frozen)),
+        ),
+      ),
+    [onShelf, selected, filtered, frozen, enteredLive],
+  )
+  const visible = useMemo(() => (hideSold ? onShelf.filter((row) => !foldable.has(row)) : onShelf), [onShelf, hideSold, foldable])
 
-  /* THE PILL COUNTS WHAT THE FOLD ACTUALLY HIDES, NEVER EVERY DEPARTED ROW ON THE SHELF.
-     `visible`'s own exceptions above keep some departed rows drawn — the row the walk stands
-     on (D119), and under a search a row `ranksAsShown` in the frozen rank (D313/D181) — so a
-     count of every departed row overstates what pressing the chip removed. A LIVE ROW IS NEVER
-     REMOVED BY THIS FILTER, so the shrink from `onShelf` to `visible` is exactly the departed
-     rows the fold took out, in both states of the toggle: zero while it is off, since nothing
-     is filtered yet. Measured on the owner's screenshot: `departedHere` (the old count) read 6,
-     one just-sold row stayed drawn under the selection exception, and only 5 left the shelf. */
-  const hiddenBySold = useMemo(() => onShelf.length - visible.length, [onShelf, visible])
-  /* The open box's two figures count each card by the search answer's copy, as the box list does, so its line and its
-     row agree. The box's own cards can be newer than the answer: a sale reads them again and not the answer. */
+  /* THE TOGGLE COUNTS WHAT THE FOLD TAKES, NEVER EVERY DEPARTED ROW ON THE SHELF. A departed row that is kept drawn (the
+     one the walk stands on, D119, or one the frozen rank shows under a search, D313/D181) is not counted. Off, the figure
+     is what a press would hide. */
+  const hiddenBySold = foldable.size
+  /* The toggle folds departed cards in every box (the search, the box list, the copies list), not only in the open one.
+     It has nothing to hide only when no box counts one and no row of the open box is one. */
+  const nothingToHide =
+    !boxRecords.some((record) => record.sold + record.retired + record.moved > 0) &&
+    !onShelf.some((row) => hasDeparted(row.card))
+  /* The open box's figure counts each card by the search answer's copy, as the box list does, so its line and its row
+     agree. The box's own cards can be newer than the answer: a sale reads them again and not the answer. */
   const counted = (row: Row) => {
     const copy = matched?.get(row.key)
     return copy !== undefined && countedMatch(copy.state, copyDeparted(copy), hideSold)
   }
   const matchCount = inQuery.filter(counted).length
-  const hereCount = visible.filter(counted).length
 
   const sections = useMemo(() => sectionsOf(visible), [visible])
 
@@ -2696,7 +2729,7 @@ export function BoxBrowse({
   }
   const cardPickOptions = useMemo<readonly PickOption[]>(
     () => [
-      ...cardChoices.map((choice) => ({ value: choice.card, label: choice.card, text: choice.card, count: choice.copies })),
+      ...cardChoices.map((choice) => ({ value: choice.card, label: choice.card, text: choice.card, count: choice.copies, noun: COPY_NOUN })),
       { value: SHOW_ALL_CHOICE, label: 'Show All', wayOut: true },
     ],
     [cardChoices],
@@ -2775,14 +2808,16 @@ export function BoxBrowse({
                   if (next !== hideSold) onHideSold()
                 },
                 label: 'In stock only',
-                count: hiddenBySold,
+                /* A zero here leaves out the rows in other boxes, so the live press draws no figure. */
+                count: hiddenBySold > 0 ? hiddenBySold : undefined,
+                empty: nothingToHide,
                 defaultChecked: true,
               }
         }
         beside={
           phone ? undefined : (
             <IconButton
-              icon="chevronLeft"
+              icon="panelLeft"
               label="Collapse the Box Rail"
               className="browse-rail-toggle"
               onClick={() => setRailCollapsed(true)}
@@ -2799,7 +2834,6 @@ export function BoxBrowse({
         <PickPanel
           id={cardPickId}
           label="Which Card?"
-          title="Which Card?"
           narrowable={false}
           startAtFirst
           options={cardPickOptions}
@@ -2862,7 +2896,8 @@ export function BoxBrowse({
             return (
               <button
                 key={String(cell)}
-                className="browse-boxcell"
+                /* A box that waits on a pick is off and still readable; one with nothing to open is faded. */
+                className={pending === undefined ? 'browse-boxcell bn-unreached' : 'browse-boxcell'}
                 type="button"
                 aria-label={
                   cell === 'pooled'
@@ -2910,7 +2945,7 @@ export function BoxBrowse({
                         string, or this dollar sign sits in the wrong face). */}
                     {!reachable
                       ? pending !== undefined
-                        ? `${count(pending, 'match', 'matches')}, ${multiGroup ? 'pick a printing' : 'pick one'}`
+                        ? `${count(pending, 'copy', 'copies')}, ${multiGroup ? 'pick a printing' : 'pick one'}`
                         : noMatch
                       : matches !== undefined
                       ? `${count(matches, 'match', 'matches')}`
@@ -3000,7 +3035,8 @@ export function BoxBrowse({
                 {anyExpanded ? 'Collapse' : 'Expand'}
               </button>
             )}
-
+            {/* A space, so the press and the count beside it are two words in the text. The row is flex and draws none. */}
+            {' '}
             {searching && loading ? <span className="browse-status-text">Looking…</span> : null}
             {/* No "nothing matches" line here when this box's own matches are zero — that
                 condition always coincides with `visible.length === 0 && filtered` below,
@@ -3009,8 +3045,8 @@ export function BoxBrowse({
                 the actual defect; the count line stays for the case this box DOES have
                 matches, which the EmptyState never covers. */}
             {searching && !loading && results !== null && matchCount > 0 ? (
-              <span className="browse-status-text bn-facts">
-                <span>{hereCount} here</span> <span>{matchCount} of {rows?.length ?? 0} match</span>
+              <span className="browse-status-text">
+                {matchCount} of {rows?.length ?? 0} match
               </span>
             ) : null}
 
@@ -3219,7 +3255,7 @@ export function BoxBrowse({
   const miniRail = (
     <div className="browse-rail-mini">
       <IconButton
-        icon="chevronRight"
+        icon="panelLeft"
         label="Expand the box rail"
         onClick={() => setRailCollapsed(false)}
       />
@@ -3245,6 +3281,17 @@ export function BoxBrowse({
   )
 
   // ---------------------------------------------------------------------------- the pane
+
+  const hadCard = reopened !== null && reopened.query === query && chooserActive ? reopened : null
+  /* The same walk-to a copies-list press takes, so the box, the section, the mark and the scroll come back together. */
+  const closeChooser = () => {
+    if (hadCard === null) return
+    setReopened(null)
+    setChosenVariant(hadCard.variant)
+    setPickerAsked(hadCard.picker)
+    jumpBox.current = hadCard.box
+    setJump(hadCard.key)
+  }
 
   const open = panelRow === null ? null : openQuestion(queued, panelRow)
   const game = panelRow === null ? null : gameWord(panelRow.card)
@@ -3399,6 +3446,8 @@ export function BoxBrowse({
                       groups={searchGroups}
                       query={query}
                       focusOnMount={pickerAsked === query}
+                      current={hadCard?.printing ?? null}
+                      onClose={hadCard === null ? null : closeChooser}
                       onPick={(index) => setChosenVariant({ query, index })}
                     />
                   ) : awaitingRows ? (
@@ -3493,6 +3542,7 @@ export function BoxBrowse({
                       which is what an entrance is for. `CardOps` below keeps its own key:
                       that one resets a MENU, not a fetch. */}
                   <CardPane
+                    wraps
                     row={panelRow}
                     boxRows={rows ?? undefined}
                     rereads={reloads + reloadToken}
@@ -3516,6 +3566,14 @@ export function BoxBrowse({
                         <Chip
                           icon="layers"
                           onClick={() => {
+                            setReopened({
+                              query,
+                              variant: chosenVariant,
+                              picker: pickerAsked,
+                              printing: resolvedVariant ?? searchGroups.findIndex((group) => group.copies.some((copy) => copy.key === panelRow.key)),
+                              key: panelRow.key,
+                              box: typeof panelRow.card.box === 'number' ? panelRow.card.box : null,
+                            })
                             setChosenVariant(null)
                             setPickerAsked(query)
                           }}
@@ -4111,7 +4169,6 @@ function CardOps({
               </section>
             )}
             <ClaimEditor
-              scope="this card"
               scopeLabel="This Card"
               game={row.card.game}
               busy={busy}
