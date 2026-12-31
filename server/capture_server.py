@@ -9733,7 +9733,7 @@ def _still_live(
     waiting = send_routes.waiting_take_off_says(card.sku, then)
     if waiting is not None:
         said += f" {waiting}"
-    elif send_routes._has_session():
+    if send_routes._has_session():
         press = "1 Copy" if take_down == 1 else f"{take_down} Copies"
         minutes = int(send_routes._lag().total_seconds() // 60)
         said += (

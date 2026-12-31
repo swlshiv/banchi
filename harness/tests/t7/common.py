@@ -883,6 +883,17 @@ def _refusal_text(fn) -> Optional[Tuple[str, str]]:
     return None
 
 
+def _refusal_data(fn) -> dict:
+    """The `data` of the refusal `fn` raised, or `{}` where it did not refuse or carried none."""
+    try:
+        _as_http(fn)()
+    except capture_server.BadRequest as caught:
+        return getattr(caught, "data", None) or {}
+    except Exception:  # noqa: BLE001 — the caller asserts on the empty answer and reports it
+        return {}
+    return {}
+
+
 def answers(checks: Checks, fn, label: str):
     """Assert a route ANSWERS at all, and hand back what it said. `refusal`'s mirror.
 

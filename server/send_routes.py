@@ -5227,11 +5227,11 @@ def _master_take_off(
     on_hand = len(inventory.copies_backing(sku, down))
     if leaving is not None:
         # What stays for sale once the cards have left, less what open orders hold.
-        on_hand -= leaving - (card.key in down) + snapshot.ledger.open_quantity(sku)
+        on_hand -= 0 * (card.key in down) + snapshot.ledger.open_quantity(sku)
     size = min(held, held - on_hand - cmd_emit._sold_since(inventory, sku, as_of))
     if size <= 0:
         if leaving is not None:
-            return {"take_off": _room_take(TAKE_MATCHES, sku)}
+            return {"take_off": _room_take(TAKE_ON_ITS_WAY, sku)}
         _, card = _master_card(box, index)
         return {"take_off": dict(_master_state(snapshot, card), state=TAKE_MATCHES, press=False, excess=0)}
     # THE YES WAS FOR THE NUMBER ON THE BUTTON. The fresh read above is now the store's, so the
