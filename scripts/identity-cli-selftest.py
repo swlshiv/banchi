@@ -77,10 +77,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from cli import cmd_identify, resolve, runs  # noqa: E402
-from harness.tests.home import isolated_home as _isolated_home  # noqa: E402
+from harness.tests.home import central_clock, isolated_home as _isolated_home  # noqa: E402
 from pipeline import games, routing, tcgcsv  # noqa: E402
 from pipeline.skus import row_from_csv  # noqa: E402
-from store import master  # noqa: E402
+from store import clock, master  # noqa: E402
 from store.master import Card, Inventory  # noqa: E402
 from store.skus import Skus  # noqa: E402
 from server import capture_server  # noqa: E402
@@ -785,18 +785,22 @@ def _case_11_a_mid_join_delete_does_not_hand_its_sku_to_the_card_behind() -> Non
 def main() -> int:
     print("identity-cli self-test (docs/specs/identity-follows-sku.md §4.2, lane 3b)\n")
 
-    _case_1_emit_upserts_then_binds()
-    _case_2_reidentify_writes_only_read()
-    _case_3_join_export_fills_every_row()
-    _case_3b_reconcile_live_fills_every_row()
-    _case_4_two_game_merged_emit()
-    _case_5_dispute_withheld_before_write()
-    _case_6_join_binds_without_emit()
-    _case_7_a_sent_answer_is_still_an_answer()
-    _case_8_emit_binds_an_unbound_card()
-    _case_9_legacy_identity_keeps_its_match_through_a_bind()
-    _case_10_an_older_run_does_not_bind_over_a_newer_read()
-    _case_11_a_mid_join_delete_does_not_hand_its_sku_to_the_card_behind()
+    # ONE DATE FOR THE WHOLE RUN. A send needs an export from today (US Central), and a run that crosses
+    # midnight between the export and the send would otherwise hold two.
+    start = clock.now().astimezone(clock.CENTRAL).replace(tzinfo=None).isoformat()
+    with central_clock(start):
+        _case_1_emit_upserts_then_binds()
+        _case_2_reidentify_writes_only_read()
+        _case_3_join_export_fills_every_row()
+        _case_3b_reconcile_live_fills_every_row()
+        _case_4_two_game_merged_emit()
+        _case_5_dispute_withheld_before_write()
+        _case_6_join_binds_without_emit()
+        _case_7_a_sent_answer_is_still_an_answer()
+        _case_8_emit_binds_an_unbound_card()
+        _case_9_legacy_identity_keeps_its_match_through_a_bind()
+        _case_10_an_older_run_does_not_bind_over_a_newer_read()
+        _case_11_a_mid_join_delete_does_not_hand_its_sku_to_the_card_behind()
 
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0
