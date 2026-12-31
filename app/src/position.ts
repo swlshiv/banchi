@@ -206,6 +206,14 @@ export function sentencePartsOf(place: Place, persona: Persona = 'owner'): Sente
   return { main: persona === 'fulfiller' ? `Position ${slot} of ${box_total}` : `Card ${slot} of ${box_total}`, detail: null }
 }
 
+/** Where the card stands along its own section, 0..100: the card and the count the Fulfiller's caption says
+ *  (`sentencePartsOf`), so his strip and his words measure the same thing. Null where either is unknown. */
+export function sectionMarkOf(place: Place): number | null {
+  const total = sectionCardTotal(place)
+  if (place.card === null || total === null || total === 0) return null
+  return clamp(((place.card - 0.5) / total) * 100, 0, 100)
+}
+
 /** The joined form, for the accessible name only (D41 kept the dot there on purpose). Never
  *  render this string directly — draw `sentencePartsOf`'s two fields as elements instead. */
 export function sentenceOf(place: Place, persona: Persona = 'owner'): string {

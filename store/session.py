@@ -253,10 +253,10 @@ class Store:
             buried=lambda: db.events_named(conn, BURIED),
             stand_down_lines=lambda: db.events_named(conn, queues.STOOD_DOWN),
             events_at=lambda key: db.events_at(conn, key),
-            # A removal writes its `removed` line before its `renumbered` one, and the two can carry one stamp.
-            removal_lines=functools.cache(lambda: queues.removals_in_order(
-                db.events_named(conn, queues.REMOVED) + db.events_named(conn, queues.RENUMBERED)
-            )),
+            # In the order written, by the row's id: two removals can carry one stamp.
+            removal_lines=functools.cache(
+                lambda: db.events_named(conn, queues.REMOVED, queues.RENUMBERED)[::-1]
+            ),
             box_cards=lambda box: db.box_cards(conn, box, MAIN),
         )
 

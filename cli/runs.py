@@ -283,6 +283,7 @@ SEND_FIELDS = (
     "sending", "in_flight", "unconfirmed", "may_be_billed", "not_sent", "submitted", "sent_cards", "sent_games",
     "retried", "batches_before", "batched", "resent", "left_waiting", "second_read_due", "written", "banked",
     "read_open", "paid_read_out", "failed_reason", "failed_sentence", "collect_started", "sent_at", "pressed",
+    "answered_cards",
 )
 
 

@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 
 import {
   describeFailure, getHoldingsValue, getOrders, getSkuPhotosSettled, getSoldPrices,
@@ -7,7 +7,7 @@ import {
 import type { HoldingsRange, HoldingsTotal, HoldingsValuePayload, OrderRow } from './types'
 import {
   Button, CardThumb, cropZoom, EmptyState, Icon, IconButton, Money, Notice, Page, Pill, Retry,
-  FilterBar, ProductLink, ReloadButton, Segmented, SortControl, SortHeader, type SortValue,
+  FilterBar, OrderLink, ProductLink, ReloadButton, Segmented, SortControl, SortHeader, type SortValue,
 } from './kit'
 import { moneyGrouped } from './money'
 import { isCanceled, salesOf, sum, type Sale } from './revenueMath'
@@ -263,8 +263,8 @@ function windowsOf(
   }
 }
 
-/** The comparison, folded onto the order line as a trailing clause (D313: the summary never gains
- *  or loses a line). `null` says nothing: no prior period (`previousRows === null`, the All
+/** The comparison, folded onto the order line as a trailing clause (D313: never a line of its own,
+ *  so the line wraps only where the column is too narrow). `null` says nothing: no prior period (`previousRows === null`, the All
  *  control), or nothing recorded before. `likeForLike` names a prior window
  *  already cut to the same elapsed length, but never past the current window's start, so on a few
  *  days a year it is up to about 3 days shorter. The wording says "stretch" rather than "period". */
@@ -276,7 +276,8 @@ function compareClause(current: number, previousRows: readonly Sale[] | null, li
   // A divide-by-zero guard: rows exist and still sum to $0.00, so a percentage has no base.
   if (previous === 0) return current === 0 ? null : `${moneyGrouped(current)} more than ${before}`
   const change = ((current - previous) / previous) * 100
-  return `${change >= 0 ? `up ${change.toFixed(0)}%` : `down ${Math.abs(change).toFixed(0)}%`} on ${before}`
+  const size = Math.abs(change).toLocaleString('en-US', { maximumFractionDigits: 0 })
+  return `${change >= 0 ? 'up' : 'down'} ${size}% on ${before}`
 }
 
 type Bucket = {
@@ -289,7 +290,13 @@ type Bucket = {
   /** `now` falls inside `[start, end)` — the one bucket a naive read would mistake for a
    *  collapse rather than for "not over yet". */
   readonly inProgress: boolean
+  /** The days this bucket holds when a typed range cuts it, and `null` when it keeps them all. */
+  readonly part: string | null
 }
+
+/** The first and last days a typed range lets in, as the exclusive bounds it sums between. `null`
+ *  for a side nobody typed. */
+type TypedRange = { readonly from: Date | null; readonly to: Date | null }
 
 /** The bucket key, its own start/end, and its label — one shape both grains share, computed
  *  once per date rather than duplicated at every call site. */
@@ -313,7 +320,17 @@ function bucketRangeOf(at: Date, granularity: Granularity): { readonly key: stri
  *  selection actually reaches `now` (`forceNow`, `null` for a closed custom range that ended
  *  before today) — a month with no sale yet still has to be ON the strip to be marked in
  *  progress rather than simply missing. */
-function buildBuckets(sales: readonly Sale[], granularity: Granularity, forceNow: Date | null): Bucket[] {
+function buildBuckets(sales: readonly Sale[], granularity: Granularity, forceNow: Date | null, typed: TypedRange): Bucket[] {
+  /* A cut bucket is named by the days it holds, never by days the range leaves out or that have not come. */
+  const partOf = (start: Date, end: Date): string | null => {
+    const from = typed.from !== null && start < typed.from && typed.from < end ? typed.from : null
+    const to = typed.to !== null && end > typed.to ? typed.to : null
+    if (from === null && to === null) return null
+    const first = from ?? start
+    const reached = forceNow !== null && dayAfter(forceNow) < end ? dayAfter(forceNow) : end
+    const days = weekOf(first, to ?? reached)
+    return granularity === 'month' ? `${days}, ${first.getFullYear()}` : days
+  }
   const by = new Map<string, { start: Date; end: Date; label: string; gross: number; orders: Set<string> }>()
   for (const sale of sales) {
     const { key, start, end, label } = bucketRangeOf(sale.at, granularity)
@@ -339,6 +356,7 @@ function buildBuckets(sales: readonly Sale[], granularity: Granularity, forceNow
       gross: b.gross,
       orders: b.orders.size,
       inProgress: forceNow !== null && forceNow >= b.start && forceNow < b.end,
+      part: partOf(b.start, b.end),
     }))
 }
 
@@ -685,6 +703,15 @@ function SalesView() {
   const [view, setView] = useState<ProductView>(() => readUrlState().view)
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
   const [boardExpanded, setBoardExpanded] = useState(false)
+  /* Show Fewer is pressed from the middle of a long list, which then goes: the board's foot is
+     brought back into view, so the person is left at the list they folded. */
+  const boardFoot = useRef<HTMLDivElement>(null)
+  const folded = useRef(false)
+  useLayoutEffect(() => {
+    if (!folded.current) return
+    folded.current = false
+    boardFoot.current?.scrollIntoView({ block: 'nearest' })
+  }, [boardExpanded])
 
   const fromId = useId()
   const toId = useId()
@@ -843,23 +870,30 @@ function SalesView() {
   const granularity: Granularity = spanDays <= GRANULARITY_THRESHOLD_DAYS ? 'week' : 'month'
 
   const buckets = useMemo(
-    () => buildBuckets(inPeriod, granularity, nowInScope ? now : null),
-    [inPeriod, granularity, nowInScope, now],
+    () =>
+      buildBuckets(inPeriod, granularity, nowInScope ? now : null, {
+        from: period === 'custom' && customFrom !== null ? windowStart : null,
+        to: nowInScope ? null : nominalEnd,
+      }),
+    [inPeriod, granularity, nowInScope, now, period, customFrom, windowStart, nominalEnd],
   )
 
-  // THE PERIOD'S OWN CANCELED ORDERS. One with no date belongs to no period but All.
+  const activeRange = activeBucket === null ? null : buckets.find((b) => b.key === activeBucket) ?? null
+
+  // THE CANCELED ORDERS OF WHAT THE HEADLINE NAMES: the period, or the pressed month. One with no
+  // date belongs to no month, and to no period but All.
   const canceled = useMemo(
     () =>
       (orders ?? []).filter((order) => {
         if (!isCanceled(order.status)) return false
         const at = order.placed_at === null ? null : new Date(order.placed_at)
-        if (at === null || Number.isNaN(at.getTime())) return period === 'all'
+        if (at === null || Number.isNaN(at.getTime())) return period === 'all' && activeRange === null
+        if (activeRange !== null && (at < activeRange.start || at >= activeRange.end)) return false
         return at >= windowStart && at < elapsedEnd
       }).length,
-    [orders, period, windowStart, elapsedEnd],
+    [orders, period, windowStart, elapsedEnd, activeRange],
   )
 
-  const activeRange = activeBucket === null ? null : buckets.find((b) => b.key === activeBucket) ?? null
   // Memoized: `products` and the photo lookup key off its identity, so a fresh array each render re-asked every render.
   const scopeSales = useMemo(
     () => (activeRange === null ? inPeriod : inPeriod.filter((s) => s.at >= activeRange.start && s.at < activeRange.end)),
@@ -921,7 +955,7 @@ function SalesView() {
   )
 
   // THE THUMBNAIL PRESS, ON ARRIVAL, NOT GATED. Asks only about the SKUs this screen is
-  // about to draw (the board window, or every row under Show all; batched by `getSkuPhotos`), and never
+  // about to draw (the board window, or every row under Show All; batched by `getSkuPhotos`), and never
   // asks about a SKU twice.
   useEffect(() => {
     const askedSkus = asked.current
@@ -1114,8 +1148,12 @@ function SalesView() {
                 }`}
           </p>
           {leftRow}
-          <p className="revenue-shelf-note">{`${holdings.unmarked.names} ${holdings.unmarked.names === 1 ? 'card has' : 'cards have'} never had a price`}</p>
-          <p className="revenue-shelf-note">{`${holdings.sealed_excluded.names} sealed`}</p>
+          {holdings.unmarked.names === 0 ? null : (
+            <p className="revenue-shelf-note">{`${holdings.unmarked.names} ${holdings.unmarked.names === 1 ? 'card has' : 'cards have'} never had a price`}</p>
+          )}
+          {holdings.sealed_excluded.names === 0 ? null : (
+            <p className="revenue-shelf-note">{`${holdings.sealed_excluded.names} sealed`}</p>
+          )}
         </>
       )}
     </div>
@@ -1172,14 +1210,14 @@ function SalesView() {
     )
   }
 
-  const total = sum(inPeriod)
-  const saidLine = [
-    `${orderCount(inPeriod).toLocaleString()} ${orderCount(inPeriod) === 1 ? 'order' : 'orders'}`,
-    `${inPeriod.reduce((n, x) => n + x.quantity, 0).toLocaleString()} copies`,
-    compareClause(total, inPrevious, partial),
-  ]
-    .filter(Boolean)
-    .join(', ')
+  /* The headline is what the list under it shows: the pressed month, or the whole period. A
+     pressed month has no like-for-like stretch before it, so it says no comparison. */
+  const total = sum(scopeSales)
+  const saidCounts = [
+    `${orderCount(scopeSales).toLocaleString()} ${orderCount(scopeSales) === 1 ? 'order' : 'orders'}`,
+    `${scopeSales.reduce((n, x) => n + x.quantity, 0).toLocaleString()} copies`,
+  ].join(', ')
+  const compare = activeRange === null ? compareClause(total, inPrevious, partial) : null
   const periodLabel = PERIODS.find((p) => p.value === period)?.label ?? period
   const periodPhrase =
     period === 'custom'
@@ -1252,10 +1290,16 @@ function SalesView() {
     >
       <section className="revenue-summary">
         <div className="revenue-summary-lead">
-          <p className="bn-eyebrow">{`Gross, ${periodPhrase}`}</p>
+          <p className="bn-eyebrow">{`Gross, ${activeRange?.part ?? activeRange?.label ?? periodPhrase}`}</p>
           <Money value={total} className="revenue-summary-figure" />
-          <p className="revenue-verdict-said" title={saidLine}>
-            {saidLine}
+          <p className="revenue-verdict-said">
+            {saidCounts}
+            {compare === null ? null : (
+              <>
+                {', '}
+                <span className="revenue-verdict-compare">{compare}</span>
+              </>
+            )}
           </p>
           {dropped === 0 ? null : (
             <p className="revenue-verdict-dropped">
@@ -1308,7 +1352,7 @@ function SalesView() {
               </span>
               <span className="revenue-month-label">
                 {b.label}
-                {b.inProgress ? <Pill size="sm" tone="accent">Partial</Pill> : null}
+                {b.inProgress || b.part !== null ? <Pill size="sm" tone="accent">Partial</Pill> : null}
                 {activeBucket === b.key ? <Icon name="x" size={12} aria-hidden="true" /> : null}
               </span>
             </button>
@@ -1469,9 +1513,15 @@ function SalesView() {
                 ))}
               </ul>
               {products.length <= BOARD_SIZE ? null : (
-                <div className="revenue-showall">
-                  <Button variant="ghost" onClick={() => setBoardExpanded((e) => !e)}>
-                    {boardExpanded ? 'Show fewer' : `Show all ${products.length}`}
+                <div ref={boardFoot} className={boardExpanded ? 'revenue-showall bn-pinbar bn-pinbar-foot' : 'revenue-showall'}>
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      folded.current = boardExpanded
+                      setBoardExpanded((e) => !e)
+                    }}
+                  >
+                    {boardExpanded ? 'Show Fewer' : `Show All ${products.length}`}
                   </Button>
                 </div>
               )}
@@ -1483,7 +1533,7 @@ function SalesView() {
               <Button
                 variant="ghost"
                 size="sm"
-                icon="refresh"
+                icon="chart"
                 onClick={refreshReadings}
                 disabled={pricesLoading || products.length === 0}
               >
@@ -1536,13 +1586,11 @@ function SalesView() {
                             />
                           </td>
                           <td title={row.nameIsSku ? undefined : short(row).full}>
-                            {/* The two-line cut is on this box: on the cell it stops being a table cell. */}
-                            <div className="revenue-table-name">
-                              <ProductLink sku={row.sku} name={row.name}>
-                                {row.nameIsSku ? <span className="bn-mono">{row.name}</span> : short(row).short}
-                              </ProductLink>
-                              {isFoil(row.condition) ? <Pill size="sm">Foil</Pill> : null}
-                            </div>
+                            {/* Never cut: the card number and the Foil tag tell two printings apart. */}
+                            <ProductLink sku={row.sku} name={row.name}>
+                              {row.nameIsSku ? <span className="bn-mono">{row.name}</span> : short(row).short}
+                            </ProductLink>
+                            {isFoil(row.condition) ? <Pill size="sm">Foil</Pill> : null}
                           </td>
                           <td className="num">{row.copies.toLocaleString()}</td>
                           <td className="num">
@@ -1567,7 +1615,8 @@ function SalesView() {
                         </tr>
                         {isOpen ? (
                           <tr id={detailId} className="revenue-detail-row">
-                            <td colSpan={prices === null ? 5 : 6}>
+                            {/* The orders stop at the Revenue column, so their Copies and price stand under it and Copies. */}
+                            <td colSpan={4}>
                               <table className="bn-table revenue-detail-table" aria-label={`Orders that included ${row.name}`}>
                                 <thead>
                                   <tr>
@@ -1581,7 +1630,9 @@ function SalesView() {
                                   {lines.map((s, li) => (
                                     <tr key={`${s.order}-${li}`}>
                                       <td>{saleDate(s.at)}</td>
-                                      <td><span className="bn-mono">{s.orderNumber}</span></td>
+                                      <td>
+                                        <OrderLink orderKey={s.order} number={s.orderNumber} />
+                                      </td>
                                       <td className="num">{s.quantity.toLocaleString()}</td>
                                       <td className="num">
                                         {s.priceKnown ? <Money value={s.unitPrice} /> : <span className="revenue-no-price">TCGplayer sent no price</span>}
@@ -1591,6 +1642,7 @@ function SalesView() {
                                 </tbody>
                               </table>
                             </td>
+                            <td colSpan={prices === null ? 1 : 2} />
                           </tr>
                         ) : null}
                       </Fragment>

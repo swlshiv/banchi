@@ -18,7 +18,7 @@
 
 /* The words for the order of the boxes, and each row's Back and Front, which say which way it reads. */
 .shelf-order {
-  margin: 0 0 calc(var(--bn-1) * -1);
+  margin: 0;
   padding: 0 var(--bn-1);
 }
 .shelf-order[data-pair] { visibility: hidden; }
@@ -256,6 +256,9 @@
   white-space: nowrap;
 }
 
+/* The picked count stands where the card count does, as wide as its own words. */
+.shelf-block-picked { align-self: center; }
+
 /* A gap a section can drop into. 40px, the thumb floor. Narrow: it sits BETWEEN sections in
    the row, not the full row width the vertical layout had room for. */
 .shelf-gap.bn-btn {
@@ -273,6 +276,42 @@
 .shelf-gap-text {
   display: none;
 }
+
+/* A GAP FOR A SECTION STANDS ON THE SEAM between two tiles, in room under their words, so it lies over no word and
+   takes no width from the row. The row keeps room for half a gap at each end, where the box clips. */
+.shelf-box[data-seams] .shelf-box-body { padding-inline: var(--bn-6); }
+.shelf-box[data-seams] .shelf-block,
+.shelf-box[data-seams] .shelf-more > .shelf-more-press { padding-bottom: var(--bn-9); }
+.shelf-box[data-seams] .shelf-slot > .shelf-gap {
+  position: absolute;
+  bottom: var(--bn-1);
+  left: calc((var(--bn-8) + var(--bn-1)) / -2);
+}
+.shelf-box[data-seams] .shelf-tail { width: 0; }
+/* A section some of whose cards move still carries them to a gap. */
+.shelf-block[data-some='true'] { cursor: grab; }
+
+/* THE LIFTED SECTION'S CARDS, picked before their box: a grid of presses, each card's number beside its name. */
+.shelf-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: var(--bn-1);
+  margin: 0 0 var(--bn-4);
+  padding: 0;
+  list-style: none;
+}
+.shelf-cards .shelf-card {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--bn-8);
+  justify-content: flex-start;
+  gap: var(--bn-2);
+}
+.shelf-card-number { flex: none; min-width: var(--bn-6); }
+/* On a picked card the number takes the press's own ink, never a faint one on the accent. */
+.shelf-card[aria-pressed='true'] .shelf-card-number { color: inherit; }
+.shelf-card-name { min-width: 0; text-align: start; }
+.shelf-cards-empty { margin: 0 0 var(--bn-4); }
 
 .shelf-lift {
   display: flex;
