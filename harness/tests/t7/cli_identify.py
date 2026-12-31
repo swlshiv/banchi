@@ -2338,6 +2338,70 @@ def _disputed_card(
 PLAIN_ENTRY_REASONS = (routing.FREE_READER_DISAGREES, routing.CLEARED_ANSWER_UNREADABLE)
 
 
+def check_disputed_answer_can_be_undone(checks: Checks) -> None:
+    """A `listing_disputed` answer that offers an Undo (`restores_to`) takes it back through the answer
+    route, for both answers: the listing is right (a confirm) and the listing is the wrong card (a
+    correction). The card, the sent copy and the question are as they were, and a second Undo is refused."""
+    checks.note("")
+    checks.note("DISPUTED LISTING — the Undo the screen offers is not refused")
+    disputed_sku, other_sku = "7100001", "7100002"
+    for chosen, label in ((disputed_sku, "the listing is right"), (other_sku, "the listing is another card")):
+        with isolated_home():
+            key = _disputed_card(80, disputed_sku, other_sku, pushed=1, live=0)
+            identity = Store().read().inventory.identity_snapshot(key)
+            before = _listing_and_card(key, disputed_sku)
+            answered = answers(
+                checks,
+                lambda chosen=chosen: capture_server.do_review_answer(
+                    80, 1, {"sku": chosen, "condition": "Near Mint", "cid": cid_at(80, 1)}
+                ),
+                f"{label}: the answer is saved",
+            )
+            checks.ok((answered or {}).get("restores_to") is not None, f"{label}: scope: the answer offers an Undo")
+            undone = answers(
+                checks,
+                lambda: capture_server.do_review_answer(80, 1, {"undo": True, "cid": cid_at(80, 1)}),
+                f"{label}: that Undo goes through",
+            )
+            checks.equal((undone or {}).get("undone"), True, f"{label}: and it says it was taken back")
+            checks.equal(Store().read().inventory.identity_snapshot(key), identity, f"{label}: the card is as it was")
+            checks.equal(_listing_and_card(key, disputed_sku), before, f"{label}: the old sku keeps its sent copy")
+            checks.ok(
+                not Store().read().review.entries[key].cleared_by_human,
+                f"{label}: and the question is open again",
+            )
+            refused = False
+            try:
+                capture_server.do_review_answer(80, 1, {"undo": True, "cid": cid_at(80, 1)})
+            except capture_server.BadRequest:
+                refused = True
+            checks.ok(refused, f"{label}: a second Undo is refused")
+            checks.equal(_listing_and_card(key, disputed_sku), before, f"{label}: and gives nothing back twice")
+
+
+def check_correction_undo_logs_no_empty_reclaimed(checks: Checks) -> None:
+    """The `sku_correction_undone` line says what went back to the old SKU. Where nothing could go back
+    the line holds no value, never an empty one."""
+    checks.note("")
+    checks.note("CORRECTION UNDONE — an empty `reclaimed` is not logged")
+    disputed_sku, other_sku = "7100001", "7100002"
+    for full, want, label in ((False, {"pushed": 1}, "control: the copy goes back"), (True, None, "no room for the copy")):
+        with isolated_home():
+            key = _disputed_card(81, disputed_sku, other_sku, pushed=1, live=0)
+            capture_server.do_review_answer(81, 1, {"sku": other_sku, "condition": "Near Mint", "cid": cid_at(81, 1)})
+            if full:  # the old SKU's one copy already counts as sent again
+                with Store().write() as snapshot:
+                    snapshot.inventory.listing(disputed_sku, condition="Near Mint").set("pushed", 1)
+            answers(
+                checks,
+                lambda: capture_server.do_correct_answer(81, 1, {"undo": True, "cid": cid_at(81, 1)}),
+                f"{label}: the correction is taken back",
+            )
+            line = last_event(key)
+            checks.equal(line.get("event"), "sku_correction_undone", f"{label}: scope: the newest line is the reversal")
+            checks.equal(line.get("reclaimed"), want, f"{label}: what the line says went back")
+
+
 def check_review_answer_sent_copy(checks: Checks) -> None:
     """POST /review/<box>/<index>/answer with another SKU, on a card whose old copy is sent — the
     owner's word that one physical copy never stands under two SKUs, through both review doors.
@@ -9156,26 +9220,11 @@ def check_paid_run_no_export_holds_at_join(checks: Checks) -> None:
                   "the failed card's line says it is held until join", text)
 
 
-def check_paid_run_readback_matches_queues(checks: Checks) -> None:
-    """The summary's read-back counts are the queues', card for card.
-
-    Held for review is a `readers_disagree` or `second_look_unsure` entry. The main queue is every
-    other open entry. Settled is a card with no open entry in either queue.
-    """
-    from cli import cmd_identify
+def _stand_in_reader(accepted: set, agreed: set) -> dict:
+    """The free reader's three doors: it accepts `accepted`, is not sure of `agreed` (its pick is
+    Dunsparce) and leaves every other card unread."""
     from harness.tests.t7.engine_pick import _accepted, _unaccepted
     from identify import match
-
-    checks.note("")
-    checks.note("PAID RUN READ-BACK — the summary's counts against the queues, card for card")
-    accepted = {"6/1"}
-    agreed = {"6/5"}  # the free reader's pick is Dunsparce, and so is the paid answer: it settles
-    answers = {
-        "6/2": DUNSPARCE_PAYLOAD,  # disagrees with the free reader's pick (Raichu): readers_disagree
-        "6/3": {"name": "Raichu", "number": "026", "printed_total": "102", "finish": "normal", "confidence": "high"},
-        "6/4": None,  # the paid read fails: a failed card
-        "6/5": DUNSPARCE_PAYLOAD,
-    }
 
     def pick_dunsparce(key):
         return match.Result(
@@ -9194,14 +9243,81 @@ def check_paid_run_readback_matches_queues(checks: Checks) -> None:
                 out.append(_unaccepted(item.key))
         return out
 
-    free_reader = {
+    return {
         "read": fake_read,
         "status": lambda *_a, **_k: {"ready": True},
         "preflight": lambda requests, *_a, **_k: {
             "cards": len(requests), "can_read": len(requests), "unread": {}, "state": {"ready": True},
         },
     }
-    with isolated_home() as home, _stand_in_portal(), mock.patch.multiple(match, **free_reader), \
+
+
+def check_paid_run_readback_counts_no_price_card_apart(checks: Checks) -> None:
+    """A second-look card that matched a row with no market price is in no queue and still needs a hand
+    price. The read-back does not call it settled, and the join records it apart from the settled cards
+    (`counts.second_look_no_price`, which the run panel's receipt reads)."""
+    from cli import cmd_identify
+    from identify import match
+
+    checks.note("")
+    checks.note("PAID RUN READ-BACK — a card with no market price is not settled")
+    export = tcgcsv.read_export(FIXTURE_EXPORT)
+    rows = [
+        dict(row, **{tcgcsv.MARKET_PRICE_COLUMN: ""}) if row[tcgcsv.SKU_COLUMN] == DUNSPARCE_SKU else row
+        for row in export.rows
+    ]
+    with tempfile.TemporaryDirectory() as scratch:
+        tcgcsv.write_csv(Path(scratch) / "no-price.csv", export.header, rows)
+        unpriced = (Path(scratch) / "no-price.csv").read_bytes()
+
+    for body, priced, label in ((None, True, "control: the row has a market price"), (unpriced, False, "no market price")):
+        with isolated_home() as home, _stand_in_portal(body=body), \
+                mock.patch.multiple(match, **_stand_in_reader(set(), {"6/5"})), \
+                mock.patch.object(cmd_identify.batch, "run_batch", _paid_transport({"6/5": DUNSPARCE_PAYLOAD})):
+            caps = Path(home) / "noprice-caps"
+            _paid_caps(caps, [(6, 5)])
+            run = runs.create("t7-paid-noprice")
+            _as_child(run.directory)
+            code, lines = _paid_press(run.directory, caps, engine="marqo-b")
+            text = "\n".join(lines)
+            card = _held_card("6/5")
+            checks.equal(
+                (code, card.sku, "6/5" in Store().read().review.entries, "6/5" in Store().read().parked.entries),
+                (0, DUNSPARCE_SKU, False, False),
+                f"{label}: scope: the card is matched and is in no queue",
+            )
+            read_back = [line.split("in the store now: ", 1)[1] for line in lines if "in the store now: " in line]
+            checks.equal(len(read_back), 1, f"{label}: scope: the second look is read back once")
+            said = re.search(r"(\d+) settled", read_back[0] if read_back else "")
+            settled = int(said.group(1)) if said else 0
+            counts = json.loads((run.directory / runs.MANIFEST).read_text("utf-8")).get("counts") or {}
+            if priced:
+                checks.equal((settled, counts.get("second_look_no_price", 0)), (1, 0), f"{label}: it is settled")
+            else:
+                checks.equal(settled, 0, f"{label}: the report does not call it settled: {read_back}")
+                checks.equal(counts.get("second_look_no_price"), 1, f"{label}: and the join records it apart")
+
+
+def check_paid_run_readback_matches_queues(checks: Checks) -> None:
+    """The summary's read-back counts are the queues', card for card.
+
+    Held for review is a `readers_disagree` or `second_look_unsure` entry. The main queue is every
+    other open entry. Settled is a card with no open entry in either queue.
+    """
+    from cli import cmd_identify
+    from identify import match
+
+    checks.note("")
+    checks.note("PAID RUN READ-BACK — the summary's counts against the queues, card for card")
+    accepted = {"6/1"}
+    agreed = {"6/5"}  # the free reader's pick is Dunsparce, and so is the paid answer: it settles
+    answers = {
+        "6/2": DUNSPARCE_PAYLOAD,  # disagrees with the free reader's pick (Raichu): readers_disagree
+        "6/3": {"name": "Raichu", "number": "026", "printed_total": "102", "finish": "normal", "confidence": "high"},
+        "6/4": None,  # the paid read fails: a failed card
+        "6/5": DUNSPARCE_PAYLOAD,
+    }
+    with isolated_home() as home, _stand_in_portal(), mock.patch.multiple(match, **_stand_in_reader(accepted, agreed)), \
             mock.patch.object(cmd_identify.batch, "run_batch", _paid_transport(answers)):
         caps = Path(home) / "readback-caps"
         _paid_caps(caps, [(6, 1), (6, 2), (6, 3), (6, 4), (6, 5)])
@@ -12420,6 +12536,10 @@ def check_card_first_made_by_the_read_keeps_its_claims(checks: Checks) -> None:
         card = _held_card("5/1")
         checks.ok(code == 0 and card is not None, "the read makes the card (control)", "\n".join(lines))
         want = {**claims, "metadata_finish": ["normal"], "game": "pokemon"}
+        # A claim field added later has to be set by this fixture, or the loop below compares None with None.
+        checks.equal(
+            sorted(want), sorted(set(master.CAPTURE_CLAIM_FIELDS) - {"photo"}), "the fixture sets every claim field there is"
+        )
         for name in master.CAPTURE_CLAIM_FIELDS:
             if name == "photo":
                 continue
@@ -14200,7 +14320,8 @@ def check_read_release_refuses_a_run_being_collected(checks: Checks) -> None:
 
 
 def check_read_unreadable_claim_says_what_was_not_counted(checks: Checks) -> None:
-    """One claim record cannot be read. The count and the cost check were asked for, not a send."""
+    """One claim record cannot be read. The count, the cost check and the paid read were asked for, not a
+    send. The press and the cost check say where the record is released: Runs."""
     with isolated_home():
         _capture_cards(2)
         conn = db.connect(Store().directory)
@@ -14223,13 +14344,15 @@ def check_read_unreadable_claim_says_what_was_not_counted(checks: Checks) -> Non
             checks.ok("sending stopped" not in lower, f"{label} does not say that a send stopped", said)
             checks.ok("nothing was sent" not in lower, f"{label} speaks of no send", said)
             checks.ok("count" in lower or "cost" in lower, f"{label} says what was not counted", said)
+            if route is pipeline_routes.do_pipeline_preflight:
+                checks.ok("Runs" in said, f"{label} names the screen that releases the record", said)
         with _fake_children() as spawned:
             refused, _ = _press(box=3)
-            checks.ok(
-                refused is not None and "Nothing was sent" in str(refused) and not spawned,
-                "a press to spend is still refused as a send that did not go (control)",
-                str(refused),
-            )
+            said = str(refused)
+            checks.ok(refused is not None and not spawned, "a press to read is refused and starts nothing (control)", said)
+            checks.ok("sending stopped" not in said.lower(), "the press does not say that a send stopped", said)
+            checks.ok("paid" in said.lower(), "it says that nothing was paid", said)
+            checks.ok("Runs" in said, "and it names the screen that releases the record", said)
 
 
 CHECKS = (
@@ -14244,6 +14367,8 @@ CHECKS = (
     check_correct_answer,
     check_correct_answer_live_release,
     check_correct_answer_waits_for_live,
+    check_disputed_answer_can_be_undone,
+    check_correction_undo_logs_no_empty_reclaimed,
     check_review_answer_sent_copy,
     check_identity_binding,
     check_catalog_number_fields_round_trip,
@@ -14269,6 +14394,7 @@ CHECKS = (
     check_empty_state_refusal_blames_no_missing_folder,
     check_paid_run_ends_joined,
     check_paid_run_no_export_holds_at_join,
+    check_paid_run_readback_counts_no_price_card_apart,
     check_paid_run_readback_matches_queues,
     check_paid_run_clears_pid_marker,
     check_positionless_failed_card_counts_main_queue,
