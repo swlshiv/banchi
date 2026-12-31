@@ -1164,6 +1164,13 @@ body.sheet-open { overflow: hidden; }
 /* A kept pick: one band at the head of its card or line. The pick reads as made, never as a choice to make again. */
 .wlh .wlast .kp { color: var(--good); font-weight: 700; }
 .wlh[aria-expanded="true"] .wlast .kp { display: none; }
+/* Desktop: a kept pick's words are never squeezed out. They set the least width of their column; the message after them adds none, and is cut. */
+@media not all and (max-width: 640px) {
+  .wlh.keptline { grid-template-columns: 14px auto minmax(0, max-content) minmax(min-content, 1fr) auto auto 1em; }
+  .wlh.keptline .wlast { display: flex; gap: .3em; }
+  .wlh.keptline .wlast .kp { flex: none; }
+  .wlh.keptline .wlast .you { flex: 1; min-width: 0; contain: inline-size; overflow: hidden; text-overflow: ellipsis; }
+}
 .keptpick { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; padding: 10px 8px 10px 14px; border-radius: var(--r); background: var(--good-soft); }
 .keptpick > p { margin: 0; overflow-wrap: anywhere; }
 .keptpick > .g.done { grid-row: 1; width: 16px; height: 16px; }

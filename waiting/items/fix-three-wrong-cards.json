@@ -1,11 +1,24 @@
 {
   "added": "2026-12-30T22:46:50Z",
   "alone": true,
+  "closed": "2026-12-31T04:43:08Z",
   "context": "Goal: Banchi sells and pulls the card that lies in the box.\nProblem (money): Three cards are stored as the card that lay under them in their photo, and correcting your real inventory needs your word: shall I correct all three?\nBased on (measured): I looked at the photo of each on December 30, and each shows another card on top than Banchi holds.\nBased on (measured): the new print reader compared 7,436 cards with their photos, and these are the only three on hand that differ.\nDeparts from: the store as it is now \u2014 three cards change their name, number and set, by the Correct press of the card, each with its Undo.\nWaiting on: nothing stopped; I correct them on your yes.\nWB1 R3, Section 6, Card 15: stored as Noxian Drummer (Origins 222/298), the photo shows Arena Bar (Origins 124/298).\nWB1 R4, Section 5, Card 5: stored as Yuumi, Magical Cat (Unleashed 056/219), the photo shows Xerath, Freed (Unleashed 026/219).\nWB1 R4, Section 8, Card 41: stored as Shadow Assassin (Vendetta 013/166), the photo shows Shadow Order Disciple (Vendetta 095/166).\nAll three stored cards have live listings. If Banchi refuses a change while its listing is live, I take that one copy off first, as with the Mystic Poro.",
+  "earlier": [
+    {
+      "answer": {
+        "at": "2026-12-30T22:55:29.751Z",
+        "choice": "a",
+        "followup": true,
+        "note": "make in banchi repo a standing grant to correct these kinds of issues on its own it doesn't need to be asked to me "
+      },
+      "replied": "2026-12-30T23:17:33Z",
+      "reply": "Two of the three are corrected: Arena Bar and Shadow Order Disciple now show the right name, number and set. The third, Xerath, still reads Yuumi, because Banchi refuses that correction even with spare copies on hand. I'm fixing that in the app now, then I correct the card. The standing grant you asked for is written and in a pull request, so I won't ask about cards like these again."
+    }
+  ],
   "home": "step three-cards-stored-as-one-under",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-30T22:55:29.751Z",
+    "at": "2026-12-31T00:17:28.577Z",
     "choice": "a",
     "followup": true,
     "note": "make in banchi repo a standing grant to correct these kinds of issues on its own it doesn't need to be asked to me "
@@ -37,8 +50,6 @@
   "rankWhy": "All three stored names have live listings.",
   "recommended": "a",
   "ref": "step three-cards-stored-as-one-under (three cards stored as the card under them)",
-  "replied": "2026-12-30T23:17:33Z",
-  "reply": "Two of the three are corrected: Arena Bar and Shadow Order Disciple now show the right name, number and set. The third, Xerath, still reads Yuumi, because Banchi refuses that correction even with spare copies on hand. I'm fixing that in the app now, then I correct the card. The standing grant you asked for is written and in a pull request, so I won't ask about cards like these again.",
   "repo": "swlshiv/banchi",
   "short": "Fix three wrong cards",
   "shown": [
@@ -53,7 +64,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Set these three stored cards to what their photos show?",
   "why": "Each photo shows the name and the number clearly, and each change has an Undo."
 }
