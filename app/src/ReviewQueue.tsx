@@ -4224,6 +4224,8 @@ function QueueRefresh({
   /* The cards with no export are said once the price file is back: fetching one is refused while it is lost. */
   const { lost } = held
   const unread = lost === undefined ? held.no_export : undefined
+  const manyGames = new Set(unread?.games ?? unread?.runs.map((row) => row.game_display)).size > 1
+  const unreadGames = unread?.total === 1 ? 'its game' : manyGames ? 'their games' : 'their game'
   /* A refusal that the notices below explain draws no console of its own. */
   const explained = lost !== undefined || unread?.stopped === true
   const tryAgain = () => void send(false)
@@ -4360,10 +4362,12 @@ function QueueRefresh({
                 ) : undefined
               }
             >
-              Banchi holds no TCGplayer card list for {unread.total === 1 ? 'its game' : new Set(unread.runs.map((row) => row.game_display)).size > 1 ? 'their games' : 'their game'}, so it
+              Banchi holds no TCGplayer card list for {unreadGames}, so it
               could not check {unread.total === 1 ? 'it' : 'them'}. To get {unread.runs.length > 1 ? 'them' : 'one'},{' '}
-              {unread.runs.length === 0 ? `open Runs, open a run of ${unread.total === 1 ? 'its' : 'their'} game` : openLinks(unread.runs)}, open its
-              Match step and press Fetch from TCGplayer.{unlinked(unread.total, unread.runs)}
+              {unread.runs.length === 0 ? `open Runs, open a run of ${unreadGames}` : openLinks(unread.runs)}, open its
+              Match step and press Fetch from TCGplayer.
+              {unread.again === true ? ' Then re-check again, because some of these cards are in other runs.' : ''}
+              {unlinked(unread.total, unread.runs)}
             </Notice>
             <RunLinks rows={unread.runs} onOpen={onOpenRun} />
           </div>

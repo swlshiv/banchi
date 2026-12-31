@@ -653,7 +653,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         metavar="FILE.CSV",
         help="an export to resolve against; repeat for several. Defaults to the ones the "
-        "joined runs recorded, newest per game.",
+        "joined runs recorded, each card read from the newest that holds it.",
     )
     refreshing.add_argument(
         "--write",

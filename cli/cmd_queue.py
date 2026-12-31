@@ -4,8 +4,8 @@ FREE, RE-RUNNABLE, AND IT PREVIEWS BY DEFAULT — `join`, `reconcile` and `repri
 posture, for `reconcile --live`'s reason: it rewrites every open entry in the store at once,
 and a migration nobody watched is how a wrong number becomes the new floor.
 
-THE EXPORTS DEFAULT TO THE ONES THE RUNS ALREADY RECORDED, newest per game, and that is the
-ordinary case rather than a convenience. The 513 frozen entries this command exists for do
+THE EXPORTS DEFAULT TO THE ONES THE RUNS ALREADY RECORDED, each card read from the newest that
+holds it, and that is the ordinary case rather than a convenience. The 513 frozen entries this command exists for do
 not need a NEWER catalogue — they need to be re-resolved through CURRENT CODE. `rarity` on a
 candidate row and D137's Near Mint rule are properties of `cli/resolve.py:_candidate_rows`
 and of the candidate path, not of the CSV: re-running the ladder over the very file a run
@@ -40,9 +40,9 @@ def _recorded_exports(root: Optional[Path] = None) -> "List[Tuple[str, Path]]":
     """Every export the JOINED runs recorded, oldest first, deduped by path. A recorded file that is no longer
     there is listed too, so the caller can tell a lost file from a store with no joined run.
 
-    OLDEST FIRST BECAUSE `catalogs_from` LETS THE LAST FILE WIN. A game two runs both
-    recorded an export for answers off the freshest reading, which is D87's rule applied to
-    a catalogue rather than to a quantity.
+    OLDEST FIRST BECAUSE `catalogs_from` LETS THE LAST FILE WIN. A card that two recorded
+    exports both hold answers off the freshest reading, which is D87's rule applied to a
+    catalogue rather than to a quantity.
 
     A run that has never been joined is left out. Its export is a real file and its cards
     are not in any queue this command can reach — `join` has not run, so nothing was queued
@@ -133,7 +133,7 @@ def refresh(args, say) -> int:
     else:
         recorded = _recorded_exports()
         paths = [path for _, path in recorded if path.is_file()]
-        chose = "recorded by the joined runs, newest per game"
+        chose = "recorded by the joined runs, each card read from the newest that holds it"
         if not paths:
             say("")
             say("no export to resolve against.")
@@ -186,7 +186,9 @@ def refresh(args, say) -> int:
     say(f"catalogues      {len(catalogs)} game(s), {chose}")
     for game in sorted(catalogs):
         rows = len(catalogs[game].export.rows)
-        say(f"                   {game:<14} {rows} row(s)  {source[game].name}")
+        older = len(set(catalogs[game].read_in.values()))
+        more = f" and {older} older file(s)" if older else ""
+        say(f"                   {game:<14} {rows} row(s)  {source[game].name}{more}")
     say(f"policy           threshold={threshold} rule={rule} basis={basis}")
     say("")
     say(f"open entries     {plan.examined}")

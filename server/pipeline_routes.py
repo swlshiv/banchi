@@ -6693,10 +6693,16 @@ def do_queue_refresh(payload: dict) -> dict:
         counts = Counter(cards[key].run for key in keys if key in cards and cards[key].run)
         return [{**_summary(files.runs_dir() / run, names), "left": counts[run]} for run in sorted(counts) if listed(run)]
 
-    def runs_to_fetch(keys) -> List[dict]:
-        """The fewest runs whose matches ask for every waiting card's set (`_asks_for`): none of them can be left
-        out. A card that no run's match would ask for keeps its own run linked, where the refusal names what to
-        set. `left` counts each card once, on its own run where that is linked and asks for its set."""
+    def game_of(card) -> str:
+        return str(game_registry.get(card.game or game_registry.DEFAULT_GAME)["display"])
+
+    def runs_to_fetch(keys) -> dict:
+        """`runs`, the fewest runs whose matches ask for every waiting card's set (`_asks_for`): none of them can
+        be left out, and the next re-check reads all their lists (`cli/requeue.py` `catalogs_from`). A card that
+        no run's match would ask for keeps its own run linked, where the refusal names what to set. `left` counts
+        each card once, on its own run where that is linked and asks for its set. `again` says that a card is
+        counted on another run than its own, so only that next re-check prices it. `games` names the games of
+        every card, those in no run too."""
         waiting = {key: cards[key] for key in keys if key in cards and cards[key].run and listed(cards[key].run)}
         asks = {run: _asks_for(files.runs_dir() / run) for run in sorted({card.run for card in waiting.values()})}
         need_of: Dict[str, tuple] = {}
@@ -6726,18 +6732,23 @@ def do_queue_refresh(payload: dict) -> dict:
             if all(found & (set(chosen) - {run}) for found in asked_by.values()):
                 chosen.remove(run)
         held: Dict[str, Counter] = {}
+        again = False
         for key, need in need_of.items():
             usable = [run for run in chosen if run in asked_by[need]]
             run = waiting[key].run if waiting[key].run in usable else usable[0]
-            game = waiting[key].game or game_registry.DEFAULT_GAME
-            held.setdefault(run, Counter())[str(game_registry.get(game)["display"])] += 1
-        return [
-            {**_summary(files.runs_dir() / run, names), "game_display": " and ".join(sorted(games)), "left": sum(games.values())}
-            for run, games in sorted(held.items(), key=lambda row: (sorted(row[1]), row[0]))
-        ]
+            again = again or run != waiting[key].run
+            held.setdefault(run, Counter())[game_of(waiting[key])] += 1
+        return {
+            "runs": [
+                {**_summary(files.runs_dir() / run, names), "game_display": " and ".join(sorted(games)), "left": sum(games.values())}
+                for run, games in sorted(held.items(), key=lambda row: (sorted(row[1]), row[0]))
+            ],
+            "again": again,
+            "games": sorted({game_of(cards[key]) for key in keys if key in cards}),
+        }
 
     if no_export:
-        answer["no_export"] = {"total": len(no_export), "runs": runs_to_fetch(no_export), "stopped": said["no_file"]}
+        answer["no_export"] = {"total": len(no_export), **runs_to_fetch(no_export), "stopped": said["no_file"]}
     if answer["wrote"]:
         left = before - set(after.review.entries) - set(after.parked.entries)
         answer["left"] = len(left)

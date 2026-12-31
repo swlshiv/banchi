@@ -3015,7 +3015,9 @@ export type RefreshAnswer = {
   left?: number
   runs?: MovedRun[]
   lost?: { held: number; message: string }
-  no_export?: { total: number; runs: MovedRun[]; stopped: boolean }
+  /** `games` names the games of every one of those cards. `again` says that some of them are in a run that is not
+   *  the one linked for them, so only a later re-check prices them. */
+  no_export?: { total: number; runs: MovedRun[]; stopped: boolean; games?: string[]; again?: boolean }
 }
 
 export type RunSummary = {

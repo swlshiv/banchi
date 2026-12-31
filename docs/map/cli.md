@@ -57,7 +57,7 @@ Argument parsing and sequencing for the four commands.
 - `cli/cmd_skus.py` — `banchi skus adopt` runs `pipeline/skus.py:fill` once, against an in-memory copy of the table and outside the store lock. `--write` then folds under the lock only the rows that change a SKU's facts and each SKU's last row (`apply_replay`).
   - Decisions: `D88`, `D189`
 - `cli/requeue.py` — The store-wide queue refresh's engine.
-  - Decisions: `D253`, `D28`, `D36`, `D35`, `D26`, `D83`, `D10`, `D3`, `D4`, `D9`, `D25`, `D37`, `D87`, `D137`, `D333`
+  - Decisions: `D253`, `D28`, `D36`, `D35`, `D26`, `D83`, `D10`, `D3`, `D4`, `D9`, `D25`, `D37`, `D87`, `D137`, `D166`, `D333`
   - Tested by: `harness/tests/t7/engine_pick.py`, `harness/tests/t7/undo_queues.py`
 - `cli/resolve.py` — Turning a run's identifications into a join; shared by join and emit.
   - Decisions: `D58`, `D9`, `D36`, `D253`, `D259`, `D59`, `D87`, `D115`, `D7`, `D8`, `D11`, `D150`, `D188`, `D21`, `D166`, `D33`, `D10`, `D183`, `D89`, `D262`, `D145`, `D25`, `D3`, `D26`, `D23`, `D4`, `D12`, `D20`, `D22`, `D24`, `D34`, `D86`, `D56`, `D65`, `D137`, `D147`, `D156`, `D180`, `D37`, `D333`, `D2`
