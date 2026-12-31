@@ -1,0 +1,13 @@
+{
+  "id": "dependency-alerts-dec31",
+  "title": "Clear the 4 Dependabot alerts in app/package-lock.json",
+  "status": "todo",
+  "repo": "swlshiv/banchi",
+  "phase": "Machine load",
+  "owner": "triage",
+  "blockedBy": [],
+  "why": "GitHub reports 4 alerts on the default branch (1 high, 1 moderate, 2 low) in js-yaml and minimatch. They are development tools. Done when npm audit reports 0.",
+  "source": "mail 83f6096fd322 from the CI lane, 2026-12-31",
+  "note": "",
+  "updatedAt": "2026-12-31T06:13:42-06:00"
+}
