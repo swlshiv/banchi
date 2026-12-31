@@ -1971,8 +1971,8 @@ img.bn-crop[data-cropped='true'] {
   position: relative;
   display: flex;
   align-items: flex-start;
-  gap: var(--bn-3);
-  padding: var(--bn-3) var(--bn-3) var(--bn-3) var(--bn-4);
+  gap: var(--bn-1-5);
+  padding: var(--bn-3) var(--bn-2);
   border-radius: var(--bn-r-lg);
   background: var(--bn-ink);
   color: var(--bn-bg);
@@ -2021,7 +2021,7 @@ img.bn-crop[data-cropped='true'] {
 .bn-toast-action:hover { background: rgba(255, 255, 255, 0.24); }
 .bn-toast-action[data-spent] { visibility: hidden; }
 :root[data-theme='dark'] .bn-toast-action { background: var(--bn-accent-tint); }
-.bn-toast-action .bn-kbd { background: transparent; color: inherit; border-color: rgba(255, 255, 255, 0.3); }
+.bn-toast-action .bn-kbd { display: none; background: transparent; color: inherit; border-color: rgba(255, 255, 255, 0.3); }
 /* It is an IconButton now (D288), `size="sm"`: its own box is `.bn-icon-btn` in
    this file. `color: inherit` is why it MUST come after `.bn-icon-btn` in this stylesheet —
    the toast's own ink (white on a coloured toast, `--bn-ink` on the default surface one)
