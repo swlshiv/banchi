@@ -1,5 +1,5 @@
 // Protects: A press, a slow screen, a freeze and an error in the owner's browser reach the Mac's log, and a password never does.
-// Governs: D-one-log-list
+// Governs: D334
 import { test, expect, type Page } from '@playwright/test'
 import { PLAIN_SCREEN, SERVER_STATUS, pageBuiltFrom, sealEveryTest, serverNames } from './shell'
 import { POPULATED_ROUTE_SEEDS, payloadOf, seedPopulatedOrders, seedPopulatedPricing } from './routeFixtures'
@@ -50,6 +50,34 @@ async function hide(page: Page): Promise<void> {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
     document.dispatchEvent(new Event('visibilitychange'))
   })
+}
+
+/** The page goes out of sight and stays loaded, or comes back. `hide` also leaves it (`pagehide`). */
+async function visibility(page: Page, state: 'hidden' | 'visible'): Promise<void> {
+  await page.evaluate((next) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => next })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, state)
+}
+
+/** Holds Revenue's second read, so a press on Try Again waits until `release`. Answers with the page on that button. */
+async function heldPress(page: Page) {
+  let release = () => {}
+  const held = new Promise<void>((done) => (release = done))
+  let asked = 0
+  await page.route(/\/orders$/, async (route) => {
+    asked += 1
+    if (asked === 1) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_error', message: 'planted' } }) })
+    await held
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payloadOf([], [])) })
+  })
+  await page.goto('/#/revenue')
+  const again = page.getByRole('button', { name: 'Try Again' })
+  const press = async () => {
+    await again.click()
+    await expect.poll(() => asked, { message: 'the press asked again' }).toBeGreaterThan(1)
+  }
+  return { again, press, release: () => release() }
 }
 
 /** Two frames: one React commit and one paint of what the last act set. */
@@ -159,19 +187,8 @@ test('typing logs a field’s value once, on commit, with its keys, and never a 
 test('a press’s done time runs until its request is answered and painted', async ({ page }) => {
   await page.clock.install()
   const log = await watch(page)
-  let release = () => {}
-  const held = new Promise<void>((done) => (release = done))
-  let asked = 0
-  await page.route(/\/orders$/, async (route) => {
-    asked += 1
-    if (asked === 1) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_error', message: 'planted' } }) })
-    await held
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payloadOf([], [])) })
-  })
-  await page.goto('/#/revenue')
-  const again = page.getByRole('button', { name: 'Try Again' })
-  await again.click()
-  await expect.poll(() => asked, { message: 'the press asked again' }).toBeGreaterThan(1)
+  const { again, press: pressAgain, release } = await heldPress(page)
+  await pressAgain()
   await page.clock.runFor(3_000)
   release()
   await expect(again).toHaveCount(0)
@@ -181,6 +198,116 @@ test('a press’s done time runs until its request is answered and painted', asy
   expect(press.done, 'the answer was held for 3 s').toBeGreaterThanOrEqual(3_000)
   expect(press.paint, 'the next frame did not wait for it').toBeLessThan(1_000)
   expect(press.screen).toBe('revenue')
+})
+
+const tryAgains = async (log: Awaited<ReturnType<typeof watch>>) => (await log.lines()).filter((line) => line.control === 'Try Again')
+
+test('a hidden page keeps a waiting press, and a page that is left sends it as waiting, then its end', async ({ page }) => {
+  await page.clock.install()
+  const log = await watch(page)
+  const { again, press, release } = await heldPress(page)
+  await press()
+  await page.clock.runFor(1_000)
+  await visibility(page, 'hidden')
+  expect(await tryAgains(log), 'a page that is only hidden keeps the press it still waits on').toEqual([])
+  await visibility(page, 'visible')
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  const left = await tryAgains(log)
+  expect(left, 'a page that is left sends it').toHaveLength(1)
+  expect(left[0]?.waiting, 'and says how long it has waited').toBeGreaterThanOrEqual(1_000)
+  expect(left[0]?.done, 'with no end yet').toBeUndefined()
+  await page.clock.runFor(3_000)
+  release()
+  await expect(again).toHaveCount(0)
+  await page.clock.runFor(500)
+  const both = await flushed(page, log, 'press', (got) => got.filter((l) => l.control === 'Try Again').length >= 2, 'its end follows as a second line')
+  const end = both.filter((line) => line.control === 'Try Again')[1]!
+  expect(end.done, 'timed from the press').toBeGreaterThanOrEqual(4_000)
+  expect(end.waiting).toBeUndefined()
+})
+
+test('a press that waits past a minute is sent as waiting, then again with its done', async ({ page }) => {
+  await page.clock.install()
+  const log = await watch(page)
+  const { again, press, release } = await heldPress(page)
+  await press()
+  await page.clock.runFor(75_000)
+  await expect.poll(async () => (await tryAgains(log)).length, { message: 'it is sent while it waits' }).toBe(1)
+  const [open] = await tryAgains(log)
+  expect(open?.waiting, 'it says it still waits, and for how long').toBeGreaterThanOrEqual(60_000)
+  expect(open?.done).toBeUndefined()
+  release()
+  await expect(again).toHaveCount(0)
+  await page.clock.runFor(11_000)
+  await expect.poll(async () => (await tryAgains(log)).length, { message: 'its end follows as a second line' }).toBe(2)
+  expect((await tryAgains(log))[1]?.done, 'timed from the press').toBeGreaterThanOrEqual(75_000)
+})
+
+test('a queued or debounced write counts from the press, and a much later one does not', async ({ page }) => {
+  await page.clock.install()
+  const log = await watch(page)
+  await openPlain(page)
+  await plant(page, '<button id="t-queued">Queued Press</button><button id="t-later">Debounced Press</button><button id="t-past">Past Press</button>')
+  // The app's own write line. `__write` queues one write, and `__answer` answers it.
+  await page.evaluate(async () => {
+    const url = '/src/writeLine.ts'
+    const { queueWrite } = (await import(/* @vite-ignore */ url)) as { queueWrite: (run: () => Promise<void>) => unknown }
+    const w = window as unknown as { __write: () => void; __answer: () => void }
+    w.__write = () => void queueWrite(() => new Promise<void>((done) => (w.__answer = done)))
+    document.getElementById('t-queued')!.addEventListener('click', () => w.__write())
+  })
+  const write = () => page.evaluate(() => (window as unknown as { __write: () => void }).__write())
+  const answer = async () => {
+    await page.evaluate(() => (window as unknown as { __answer: () => void }).__answer())
+    await page.clock.runFor(500)
+  }
+  await page.locator('#t-queued').click()
+  await page.clock.runFor(3_000)
+  await answer()
+  await page.locator('#t-later').click()
+  await page.clock.runFor(3_000)
+  await write()
+  await page.clock.runFor(2_000)
+  await answer()
+  await page.locator('#t-past').click()
+  await page.clock.runFor(6_000)
+  await write()
+  await page.clock.runFor(2_000)
+  await answer()
+  const presses = await flushed(page, log, 'press', (got) => got.length >= 3, 'three presses reached the log')
+  const done = (control: string) => presses.find((line) => line.control === control)?.done as number
+  expect.soft(done('Queued Press'), 'a write queued by the press holds it open until it answers').toBeGreaterThanOrEqual(3_000)
+  expect.soft(done('Debounced Press'), 'a write asked 3 s after the press is still that press’s').toBeGreaterThanOrEqual(5_000)
+  expect.soft(done('Past Press'), 'a write asked 6 s after it is not').toBeLessThan(1_000)
+})
+
+test('a press on a card row of the box browse carries the card’s position', async ({ page }) => {
+  const log = await watch(page)
+  await POPULATED_ROUTE_SEEDS['#/inventory']!(page)
+  await page.goto('/#/inventory')
+  await page.locator('.browse-rowline > .browse-row').first().click()
+  const presses = await flushed(page, log, 'press', (got) => got.length > 0, 'the row press reached the log')
+  expect(presses[0]?.position, 'the row’s card position').toEqual(expect.stringMatching(/^\d+\/\d+$/))
+})
+
+test('a route’s own keys are presses, a mapped cap too, and another key is not', async ({ page }) => {
+  const log = await watch(page)
+  await POPULATED_ROUTE_SEEDS['#/inventory']!(page)
+  await page.goto('/#/inventory')
+  await expect(page.locator('.browse-row').first()).toBeVisible()
+  await page.keyboard.press('q')
+  await page.keyboard.press('PageDown')
+  await page.keyboard.press('u')
+  const inventory = await flushed(page, log, 'press', (got) => got.some((l) => l.control === 'u'), 'the own letter reached the log')
+  const keys = inventory.map((line) => line.control)
+  expect.soft(keys, 'the cap PgDn is the PageDown key').toContain('PageDown')
+  expect.soft(keys, 'a key that is not the screen’s own').not.toContain('q')
+  await POPULATED_ROUTE_SEEDS['#/capture']!(page)
+  await page.goto('/#/capture')
+  await expect(page.locator('.bn-view')).toBeVisible()
+  await frames(page)
+  await page.keyboard.press('Space')
+  await flushed(page, log, 'press', (got) => got.some((l) => l.control === 'Space' && l.screen === 'capture'), 'the cap Space is the space bar')
 })
 
 /* ---- loads ------------------------------------------------------------------------------ */
@@ -226,6 +353,41 @@ test('a load counts every row, and times the server apart from the drawing', asy
   expect(load.rows, 'all the rows, not the ones drawn').toBe(42)
   expect(load.net, 'the server held the answer 3 s').toBeGreaterThanOrEqual(3_000)
   expect(load.draw, 'and that is not drawing time').toBeLessThan(3_000)
+})
+
+test('a page hidden before the paint gives a load no draw and a press no paint', async ({ page }) => {
+  await page.clock.install()
+  const log = await watch(page)
+  await seedPopulatedPricing(page, 40)
+  let release = () => {}
+  const held = new Promise<void>((done) => (release = done))
+  let asked = false
+  await page.route(/\/pipeline\/pricing(\?|$)/, async (route) => {
+    asked = true
+    await held
+    await route.fallback()
+  })
+  await page.goto('/#/pricing')
+  await expect.poll(() => asked, { message: 'the rows were asked for' }).toBe(true)
+  await plant(page, '<button id="t-away">Away Press</button>')
+  // The press, and the switch away before its frame.
+  await page.evaluate(() => {
+    document.getElementById('t-away')!.click()
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await page.clock.runFor(3_000)
+  release()
+  await expect(page.getByText('Articuno').first()).toBeAttached()
+  await page.clock.runFor(30_000)
+  await visibility(page, 'visible')
+  const loads = await flushed(page, log, 'load', (got) => got.some((l) => l.screen === 'pricing'), 'a load line for pricing')
+  const load = loads.find((line) => line.screen === 'pricing')!
+  expect(load.net, 'the server’s time is still told').toBeGreaterThanOrEqual(3_000)
+  expect.soft(load.draw, 'a hidden page drew nothing').toBeUndefined()
+  const press = (await log.lines()).find((line) => line.control === 'Away Press')
+  expect.soft(press, 'the press is logged').toBeDefined()
+  expect.soft(press?.paint, 'and no frame of it was painted').toBeUndefined()
 })
 
 /* ---- slow input and freezes ------------------------------------------------------------- */
@@ -293,6 +455,54 @@ test('a browser that cannot report freezes or slow input says so in the tab’s 
   const first = JSON.stringify((await log.lines())[0])
   expect(first).toMatch(/freeze/i)
   expect(first).toMatch(/slow/i)
+})
+
+/* ---- cut text ---------------------------------------------------------------------------- */
+
+test('a cut name, position, value, message, path or stack holds no part of a code-card code', async ({ page }) => {
+  const log = await watch(page)
+  await openPlain(page)
+  // Built from parts, so this file holds no string of the shape.
+  const codes = Array.from({ length: 40 }, (_, i) => ['Z9Q', `K${String(i).padStart(3, '0')}`, 'X7T', `M${String(i).padStart(2, '0')}`].join('-'))
+  const all = codes.join(' ')
+  await plant(page, `<ul id="t-codes" data-position="${all}">${codes.map((code) => `<li>${code}</li>`).join('')}</ul><textarea id="t-area" aria-label="Codes field"></textarea>`)
+  await page.evaluate(() => document.getElementById('t-codes')!.click())
+  await page.locator('#t-area').fill(all)
+  await page.locator('#t-area').blur()
+  await page.evaluate((list) => {
+    window.history.replaceState(null, '', `#/gallery?${list.join('&')}`)
+    const report = (message: string, stack: string) => {
+      const fault = new Error(message)
+      fault.stack = stack
+      reportError(fault)
+    }
+    report(`cut ${list.join(' ')}`, Array.from({ length: 5 }, () => `    at ${list.join(' ')}`).join('\n'))
+    // Wide characters, so that the line passes 2 KB and the longest field is halved.
+    const wide = list.map((code) => `${code} ${'漢'.repeat(18)}`).join(' ')
+    report(`halved ${wide}`, `    at ${wide}`)
+  }, codes)
+  const has = (got: Line[], start: string) => got.some((l) => String(l.message).startsWith(start))
+  const errors = await flushed(page, log, 'error', (got) => has(got, 'Error: cut') && has(got, 'Error: halved'), 'both errors reached the log')
+  const lines = await log.lines()
+  const clicked = lines.find((line) => line.kind === 'press' && line.value === undefined)
+  const typed = lines.find((line) => line.value !== undefined)
+  const cut = errors.find((line) => String(line.message).startsWith('Error: cut'))
+  const halved = errors.find((line) => String(line.message).startsWith('Error: halved'))
+  expect(String(halved?.stack).length, '(scope) the 2 KB halving ran on the stack').toBeLessThanOrEqual(300)
+  const cuts = {
+    'the control name': clicked?.control,
+    'the position': clicked?.position,
+    'the value': typed?.value,
+    'the message': cut?.message,
+    'the path': cut?.path,
+    'the stack': cut?.stack,
+    'the halved stack': halved?.stack,
+  }
+  for (const [what, text] of Object.entries(cuts)) {
+    const words = String(text).match(/Z[A-Za-z0-9-]*/g) ?? []
+    expect.soft(words.length, `(scope) ${what} holds codes`).toBeGreaterThan(0)
+    expect.soft(words.filter((word) => !codes.includes(word)), `${what} holds part of a code`).toEqual([])
+  }
 })
 
 /* ---- errors ----------------------------------------------------------------------------- */

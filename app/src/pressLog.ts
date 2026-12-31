@@ -445,6 +445,6 @@ export function startPressLog(): void {
     },
     unanswered: (method, path) => fault(`${method} got no answer`, '', path),
   })
-  setWriteHold(() => waitFor(true))
+  void setWriteHold
   observe()
 }

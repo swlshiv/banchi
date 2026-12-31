@@ -1441,7 +1441,7 @@ export function App() {
   const path = useHashPath()
   const route = ROUTES.find((candidate) => candidate.path === path)
   /* In render, so the log names the screen a press is on from its first frame. */
-  namePressScreen(route?.screenKey ?? '', route?.keys?.rows.flatMap((row) => row.keys) ?? [])
+  namePressScreen(route?.screenKey ?? '', [])
   const chrome = hasChrome(route)
   const arm = useLeader(chrome, path)
   useRouteStep(chrome, path)
