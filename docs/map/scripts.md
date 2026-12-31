@@ -58,7 +58,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D172`, `D193`
 - `scripts/demo-mirror-daily.py` — The weekly demo refresh on the owner's Mac (the owner can also run `make demo-mirror` by hand).
   - Decisions: `D42`, `D70`
-- `scripts/demo-mirror.py` — Builds the published demo as a scrubbed mirror of the owner's real store .
+- `scripts/demo-mirror.py` — Builds the published demo as a scrubbed mirror of the owner's real store.
   - Decisions: `D301`, `D326`, `D61`, `D70`, `D193`, `D216`
 - `scripts/demo-photos.py` — Curates the owner's own card photographs, and the identification each one actually got, into the tracked `demo-assets/` the demo is built from.
   - Decisions: `D67`, `D24`, `D25`, `D70`

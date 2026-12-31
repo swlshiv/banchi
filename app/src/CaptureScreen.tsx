@@ -4353,9 +4353,11 @@ export function CaptureScreen() {
   const photosSavedRef = useRef<() => void>(() => {})
   /* Hands on the cards of a server stop that `retrySaving` takes down. */
   const serverStopClearedRef = useRef<() => void>(() => {})
-  /* The dispenser's `mayPhotograph`: one photo per dealt card, and not before its COMPLETE. Asked
+  /* The dispenser's `mayPhotograph`: one photo per dealt card, and not before its push is answered. Asked
    * before the frame is grabbed, so a refused fire costs no capture id and no save. */
-  const mayPhotographRef = useRef<() => boolean>(() => true)
+  const mayPhotographRef = useRef<Dealer['mayPhotograph']>(() => true)
+  /* The dispenser's `sighted`: the trigger saw what may be a card, so no card is pushed on top of it. */
+  const sightedRef = useRef<Dealer['sighted']>(() => {})
   /* A press that takes no photo says why, under the dispenser button. The line replaces the dealer's
    * own in a slot that already holds two lines, so nothing moves (D313). The dealer's refusal lasts a
    * few seconds; the camera's stands until the camera is ready, any other until the next photo. */
@@ -4386,10 +4388,11 @@ export function CaptureScreen() {
   useEffect(() => {
     assignedRef.current = null
   }, [nextCaptureCardNumber, nextForBox, box])
-  const doCapture = useCallback(async () => {
+  /* `fired`: the trigger asks, which tells the dispenser that a card may be there. A press does not. */
+  const doCapture = useCallback(async (fired = true) => {
     // While any photo is held unsaved nothing new is captured: Retry saving comes first.
     if (photoHeld()) return
-    if (!mayPhotographRef.current()) return
+    if (!mayPhotographRef.current(fired)) return
     if (busyRef.current || (savesOut.current > 0 && !dealingRef.current)) {
       // The card is at the lens whatever is still saving: a photo, or an undo.
       const last = grabbingRef.current || savesOut.current > 0 ? 'one' : 'change'
@@ -5647,6 +5650,7 @@ export function CaptureScreen() {
           traceRef.current?.record(t, d, dBase, luma, event, cells)
         },
         motionControls,
+        (landed) => sightedRef.current(landed),
       ),
     [camera.videoRef],
   )
@@ -6217,7 +6221,9 @@ export function CaptureScreen() {
   photoTakenRef.current = dealer.photoTaken
   photosSavedRef.current = dealer.photosSaved
   mayPhotographRef.current = dealer.mayPhotograph
-  dealingRef.current = dealer.state === 'dealing'
+  sightedRef.current = dealer.sighted
+  // A waiting Start counts: the card it waits for was dealt, so its photo may go while an earlier one saves.
+  dealingRef.current = dealer.state === 'dealing' || dealer.waiting
   /* Last in the list: a halt's own line stays the first reason. */
   const held = photoHeld()
   const stuckLine = way === null ? null : wayOut(way, heldView.length)
@@ -8429,11 +8435,11 @@ export function CaptureScreen() {
               icon="camera"
               className="capture-shutter"
               onClick={() => {
-                if (dealer.state === 'dealing' && !dealer.mayPhotograph()) {
+                if (dealer.state === 'dealing' && !dealer.mayPhotograph(false)) {
                   setPressNote({ kind: 'dealer', text: 'The dispenser takes each photo. Stop it to take one by hand.' })
                   return
                 }
-                void doCapture()
+                void doCapture(false) // a press is no signal from the camera
               }}
               disabled={shutterDisabled}
               aria-describedby={
@@ -8454,14 +8460,15 @@ export function CaptureScreen() {
               block
               icon={dealer.state === 'dealing' ? 'pause' : 'play'}
               className="capture-dealer"
-              busy={dealer.state === 'connecting'}
+              /* A Start that waits for the stopped card says so here, and the same press takes it back. */
+              busy={dealer.waiting ? 'waiting' : dealer.state === 'connecting'}
               disabled={
                 !dealerSupported() ||
                 (dealerIdle && dealerReason !== null) ||
                 dealer.state === 'connecting'
               }
               onClick={() =>
-                void (dealer.state === 'dealing'
+                void (dealer.state === 'dealing' || dealer.waiting
                   ? dealer.stop()
                   : dealerIdle
                     ? dealer.start()

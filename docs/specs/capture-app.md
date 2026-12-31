@@ -203,8 +203,9 @@ A card that passes is recorded, or the screen says why not:
   fire under a halt is counted on the halt instead, or on that warning where the halt draws no
   banner. While a photo is held, the motion chip says `Paused`, and the notice and the Setup block
   say why. A fire the dispenser refuses is neither:
-  before a card's COMPLETE, or after its photo, the fire sees a card that is not yet down or is
-  already photographed. A card that gets no photo ends in the dispenser's no-photo stop.
+  before a push's `MOTOR:COMPLETE` or `MOTOR:END`, or after its card's photo, the fire sees a card that
+  is not yet down or is already photographed. After that answer, a card that the camera saw and did not
+  photograph ends in the dispenser's no-photo stop (`docs/specs/dispenser.md`, "Every order of one push").
   While the section pick is gone, the viewfinder's warning says that too.
 - While a photo or a new section is saving, or a photo is held, leaving the screen or the page
   asks first. It asks too while a card is still owed, counted, in a kept step, asked for by the
