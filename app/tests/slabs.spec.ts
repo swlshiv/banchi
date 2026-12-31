@@ -469,7 +469,8 @@ test('the header keeps its shape while the list loads (D313)', async ({ page }) 
 })
 
 /* A skeleton line is a bar over its words, and its shimmer sweeps across the bar. Past the last word nothing of it
- * paints: a hit test there, with the sweep held at its end, finds the line only where the shimmer reaches. */
+ * paints. A shimmer drawn as a layer over the line can reach past it: a hit test there, with that layer held at the
+ * end of its sweep, finds the line only where the layer reaches. A shimmer that is the line's own ground cannot. */
 for (const width of [1440, 820]) {
   test(`the loading shimmer on a line of text stays on its words at ${width}`, async ({ page }) => {
     const wire = makeWire()
@@ -484,7 +485,9 @@ for (const width of [1440, 820]) {
       const y = rect.top + rect.height / 2
       return {
         inView: x < window.innerWidth,
-        shimmer: getComputedStyle(el, '::after').content !== 'none',
+        // Either drawing counts: a layer over the line, or the line's own moving ground.
+        shimmer: getComputedStyle(el, '::after').content !== 'none'
+          || (getComputedStyle(el).animationName !== 'none' && getComputedStyle(el).backgroundImage !== 'none'),
         past: document.elementFromPoint(x, y) === el,
       }
     })
