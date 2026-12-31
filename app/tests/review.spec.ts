@@ -1336,6 +1336,9 @@ test('U during a held answer leaves the receipt Undo where it was', async ({ pag
   expect(queued, 'the receipt Undo has a box while its reversal is queued').not.toBeNull()
   expect(queued?.x, 'U during a held answer moves the receipt Undo sideways').toBe(before?.x)
 
+  await page.keyboard.press('u')
+  await expect(page.getByText(/already waiting/i).first(), 'a second U while an Undo waits is refused with no words').toBeVisible()
+
   held.release()
   await expect.poll(() => posts().filter((s) => (s.body as { undo?: boolean } | null)?.undo === true).length, 'the queued U sends its reversal on release').toBe(1)
 })
@@ -2763,6 +2766,21 @@ test('the reason the pipeline gave has a sentence, and it says the rows may be a
 })
 
 /* The set hint names one of the sets on offer: the card asks because the hint did not settle it, not because it names none. */
+/* A newer read that changed a card's finish queues it as `ambiguous_no_signal`, marked `declined`, with the finish
+ * that read found (`cli/resolve.py` `newer_read_entry`). The finish was recorded, so the card never says it was not. */
+for (const newer of [true, false] as const) {
+  test(`a card queued with no finish ${newer ? 'after a newer read changed it names the newly read finish' : 'says that none was recorded'}`, async ({ page }) => {
+    const base = entry(53, 'ambiguous_no_signal', null, [candidate(0, '1.00'), candidate(1, '2.00')])
+    const read = newer ? { name: 'Snorlax', number: '014/132', printed_total: '132', detected_finish: 'reverse_holo', declined: true } : base.read
+    await open(page, [{ ...base, read } as Entry])
+    const sentence = page.locator('.review-sentence')
+    if (newer) {
+      await expect(sentence, 'the newly read finish is not named').toContainText(/reverse/i)
+      await expect(sentence, 'the card is told no finish was recorded').not.toContainText(/no finish (was )?recorded/i)
+    } else await expect(sentence, 'control: a card with no finish').toContainText('No finish recorded')
+  })
+}
+
 const HINT_NAMES_AN_OFFERED_SET: Entry[] = [
   {
     ...entry(52, 'set_ambiguous', null, ['Spiritforged', 'Unleashed', 'Vendetta'].map((set, at) => ({
@@ -6077,6 +6095,7 @@ test.describe('the Review band sheets', () => {
         await expect(held.getByText('ValueError: bad claim')).toBeHidden()
         await held.getByText('What the server said').click()
         await expect(held.getByText('ValueError: bad claim')).toBeVisible()
+        await expect(held.locator('details'), 'the sheet hand-rolls the fold the kit draws (`ServerSaid`)').toHaveClass(/\bbn-notice-said\b/)
         await expect(kept.getByText('What the server said')).toHaveCount(0)
       })
 

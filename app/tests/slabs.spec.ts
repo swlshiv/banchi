@@ -468,6 +468,32 @@ test('the header keeps its shape while the list loads (D313)', async ({ page }) 
   expect(await boxes(), 'a column moved or changed width when the rows arrived').toEqual(held)
 })
 
+/* A skeleton line is a bar over its words, and its shimmer sweeps across the bar. Past the last word nothing of it
+ * paints: a hit test there, with the sweep held at its end, finds the line only where the shimmer reaches. */
+for (const width of [1440, 820]) {
+  test(`the loading shimmer on a line of text stays on its words at ${width}`, async ({ page }) => {
+    const wire = makeWire()
+    wire.hold.list = new Gate()
+    await open(page, wire, width)
+    const line = page.locator('.bn-skeleton-text').first()
+    await expect(line).toBeVisible()
+    await page.addStyleTag({ content: '.bn-skeleton::after { animation: none !important; transform: translateX(100%) !important; }' })
+    const found = await line.evaluate((el) => {
+      const rect = el.getClientRects()[0]!
+      const x = rect.right + Math.min(rect.width / 2, 40)
+      const y = rect.top + rect.height / 2
+      return {
+        inView: x < window.innerWidth,
+        shimmer: getComputedStyle(el, '::after').content !== 'none',
+        past: document.elementFromPoint(x, y) === el,
+      }
+    })
+    expect(found.inView, 'scope: the point past the words is on the screen').toBe(true)
+    expect(found.shimmer, 'control: the line still has its shimmer').toBe(true)
+    expect(found.past, 'the shimmer crosses past the end of the words').toBe(false)
+  })
+}
+
 test('an empty list says so in one sentence and offers one Add a Slab', async ({ page }) => {
   await open(page, makeWire({ rows: [] }))
   await expect(page.getByText(/No slabs yet/)).toBeVisible()

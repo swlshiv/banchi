@@ -997,7 +997,11 @@ test('a picked divider that another window took out: no Keep is offered, and the
   await expect(halted(page).getByRole('button', { name: 'Checking the box' })).toHaveCount(0)
   await expect.soft(halted(page).getByRole('button', { name: /^Keep / }), 'Keep is offered for a section he never picked').toHaveCount(0)
   // Outside "What the server said", which holds the server's own words.
-  await expect(halted(page).locator('.capture-halt-text'), 'the stop does not say that the section is gone').toContainText(/\bis gone\b/)
+  const own = halted(page).locator('.capture-halt-text')
+  await expect(own, 'the stop does not say that the section is gone').toContainText(/\bis gone\b/)
+  await expect.soft(own, 'the stop does not say that it is the picked section that is gone').toContainText(/your picked section\b[^.]*\bis gone\b/i)
+  await expect.soft(own, 'the stop can be read as naming the section shown near it').not.toContainText(/\bthat section\b/i)
+  await expect(halted(page).getByText('What the server said'), 'control: the server refused this one, so its words are kept').toHaveCount(1)
 })
 
 /* A LATER READ CALLS THE SECTION GONE ONLY WHERE HIS DIVIDER WAS TAKEN OUT. A moved divider has another key, also
@@ -1360,6 +1364,8 @@ test('Keep after an expired pick restores that section, and the next capture sen
   const posts = capturePosts(page)
   await page.keyboard.press('c')
   await expect(page.locator('.capture-halt')).toBeVisible()
+  /* The screen raised this stop by itself, so the server said nothing. */
+  await expect(page.locator('.capture-halt').getByText('What the server said'), 'the app’s own words stand as the server’s').toHaveCount(0)
 
   await page.getByRole('button', { name: 'Keep Rares' }).click()
   await expect(page.locator('.capture-halt')).toHaveCount(0)

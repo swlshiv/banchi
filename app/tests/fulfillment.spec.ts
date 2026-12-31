@@ -3044,6 +3044,18 @@ const WALK_ORDER_PLAN = {
   counts: { stops: 2, boxes: 2, copies: 2, sections_considered: 2, sections_candidate: 2, exact: true, solve_ms: 2 },
 }
 
+/* `data-typed` marks a value the owner typed, so the casing sweep skips it. The fallback for a box with no name is the
+ * screen's own words. */
+test('the words for a box with no name are not marked as typed', async ({ page }) => {
+  await openList(page)
+  const fallback = view(page).locator('.ff-box-name').filter({ hasText: /^(Unnamed Box|Untitled)$/ })
+  await expect(fallback.first(), 'scope: a box with no name is listed').toBeVisible()
+  await expect(
+    view(page).locator('[data-typed]').filter({ hasText: /^(Unnamed Box|Untitled)$/ }),
+    'the screen’s own words are marked as a typed value',
+  ).toHaveCount(0)
+})
+
 test('two owed cards delivered out of walk order are drawn IN walk order', async ({ page }) => {
   await openList(page, [], { orders: ONE_OPEN_ORDER, plan: WALK_ORDER_PLAN })
   // The wire named Box 5 (Xerneas) before Box 1 (Aerodactyl); the screen draws Box 1 first.
@@ -4471,6 +4483,36 @@ test('a queued Undo whose receipt is spent by the time it runs is skipped: no re
   await expect(sheetUndo, 'the press is skipped and its queued mark clears').not.toHaveAttribute('data-busy', 'queued')
   await expect(view(page).getByText('Waits for the sale to save.'), 'the words go with the queued mark').toHaveCount(0)
   expect(reversals(wire), 'a spent receipt sends no reversal').toEqual([])
+})
+
+test('an Undo of another card pressed while one Undo waits sends nothing and says one is already waiting', async ({
+  page,
+}) => {
+  const wire: Wire[] = []
+  const held = gate()
+  await openList(page, wire, { holdSold: (undo, key) => (!undo && key === IONO_KEY ? held.promise : null) })
+
+  await openCard(page, 'Charizard ex')
+  await sellOpenCard(page)
+  await openCard(page, 'Pidgeot ex')
+  await sellOpenCard(page)
+  await openCard(page, 'Iono')
+  await sellOpenCard(page)
+  await expect.poll(() => sales(wire).length, 'the sale of Iono is out and held').toBe(3)
+  await page.getByRole('button', { name: 'Back to the cards' }).click()
+
+  /* The sheet still holds Pidgeot, and Charizard stands in Pulled today with its own Undo. */
+  const sheetUndo = page.locator('.ff-undo')
+  await sheetUndo.click()
+  await expect(sheetUndo, 'control: the first Undo waits behind the sale').toHaveAttribute('data-busy', 'queued')
+
+  await page.locator('.ff-done-undo').click()
+  await expect(page.getByText(/already waiting/i).first(), 'the second Undo is refused with no words').toBeVisible()
+
+  held.release()
+  await expect.poll(() => reversals(wire).length, 'the waiting Undo goes out').toBe(1)
+  await expect(page.locator('[data-busy="queued"]')).toHaveCount(0)
+  expect(reversals(wire).length, 'the refused press sends nothing').toBe(1)
 })
 
 test('an X pressed while an Undo waits still lets that Undo run once the sale saves', async ({ page }) => {
