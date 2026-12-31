@@ -4106,7 +4106,7 @@ function PullStage({
   }, [viewQuery])
   const [restAtMount] = useState(() => !['show', 'status', 'buyer', 'order', 'q', 'unknown'].some((key) => viewQuery.has(key)))
   const pullableAtRest = restAtMount && !IS_DEMO
-  const [hideUnpullable, setHideUnpullable] = useViewFlag('pullable', pullableAtRest)
+  const [hideUnpullable, setHideUnpullable] = useViewFlag('pullable', false)
 
   /* THE SECOND TIER'S CACHE: real picks and places, fetched on demand for exactly the orders
    *  this screen is looking at (`POST /orders/picks`, `server/capture_server.py:do_orders`'s
