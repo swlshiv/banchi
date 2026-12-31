@@ -1701,7 +1701,7 @@ class Supervisor:
         else:
             try:
                 age = now - store_files.activity_path(self.root).stat().st_mtime
-            except OSError:
+            except FileNotFoundError:
                 age = None
             if age is None or age >= IDLE_SECONDS:
                 reason = "idle"
