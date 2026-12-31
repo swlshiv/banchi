@@ -17,15 +17,15 @@ Rewritten in place on each run by compliance-check.
 | Shared trees: guard lifts | pass | in shape | in shape | compliance_probes.py lifts . |
 | Shared trees: start hooks | pass | in shape | in shape | compliance_probes.py start-hooks . |
 | Shared trees: scripts | gap | in shape | 7 files launch a browser with no mock keychain: app/tests/review.spec.ts, app/tests/stability.spec.ts, two files under docs/design-refs/h-palettes/method, scripts/build-lockup.mjs, scripts/build-mark.mjs, scripts/screenshot.mjs. The 8th hit, a machine-wide kill in scripts/reap-selftest.sh, looks like a false alarm: its lsof call only counts holders | compliance_probes.py scripts . |
-| Git | partial | in shape | main can still be deleted, merges drop lines with no verdict, and one debt file holds 22 gaps | hand rows branch-protection, silent-undo, record-files |
-| Git: record slugs | gap | in shape | 1 name over 32 characters, debt 8, which banchi keeps as it is. 137 names were shortened in this run | compliance_probes.py slugs . |
+| Git | partial | in shape | main can still be deleted, merges drop lines with no verdict, 138 record names are long, and one debt file holds 22 gaps | hand rows branch-protection, silent-undo, record-files |
+| Git: record slugs | gap | in shape | 138 names over 32 characters, all of numbered records. None is renamed: the records check, actions/stamp of claude-settings, refuses a rename on a branch, because a numbered record keeps its key | compliance_probes.py slugs . |
 | Git: stale cites | pass | in shape | in shape | compliance_probes.py stale-cites . |
 | Git: artifact links | pass | in shape | in shape | compliance_probes.py artifacts . |
 | Git: conflict markers | pass | in shape | none | compliance_probes.py markers . |
 | Git: secrets | pass | in shape | no secret file name and no private key | compliance_probes.py secrets . |
-| Git: remote branch pile | pass | in shape | 4 tmp-run branches on origin, and 315 of 391 heads are archive branches | git ls-remote --heads origin |
+| Git: remote branch pile | pass | in shape | 4 tmp-run branches on origin, and 315 of 389 heads are archive branches | git ls-remote --heads origin |
 | Verification | partial | in shape | screen, save, request, waiter, own-check, temp-file and pin rows are gaps | hand rows below |
-| Verification: docs and map checks | partial | in shape | make map-check passes. make docs-audit fails one row, paths, in a linked worktree: it cannot find .git/banchi-refusals.log, which docs/map/scripts.md names | make docs-audit; make map-check |
+| Verification: docs and map checks | partial | in shape | make map-check passes. make docs-audit fails one row, paths, in a linked worktree: it cannot find the refusal log that docs/map/scripts.md names | make docs-audit; make map-check |
 | Verification: playwright apt | pass | in shape | no apt step | compliance_probes.py playwright . |
 | Verification: test suites | n/a | in shape | no Python test file, and no flag that lets zero cases pass | compliance_probes.py suites . |
 | Tokens | in shape | in shape | map-check passes, and a rule for one folder is path-scoped | compliance_probes.py map .; hand row folder-rules |
@@ -52,6 +52,8 @@ Rewritten in place on each run by compliance-check.
 | ci | out | in shape |  | none cited |
 | ci: draft-skip | unknown | in shape | job scope may run on a draft and runs an action of unknown weight (step swlshiv/claude-settings/actions/full-run-once@stable) | .github/workflows/checks.yml |
 | ci: draft-skip | unknown | in shape | job ci-check: its `if:` or a job it needs cannot be read, or depends on an output | .github/workflows/checks.yml |
+| ci: draft-skip | unknown | in shape | job ci-static may run on a draft and has a `run:` step that is not shown to be heavy or light (step Identify git); add ci-static to merge.lintJobs in .github/stamp.json, a list that keeps `checks`, or commit a `ci-heavy-on-draft` reading `pass - "git config --global user.email "check@example.com"" and "git config --global user.name "check"" and "python3 -c "" and "import sqlite3" and "print('sqlite3 module version:', sqlite3.version)" and "print('SQLite library version:', sqlite3.sqlite_version)" and "conn = sqlite3.connect(':memory:')" and "try:" and "conn.execute(\"CREATE VIRTUAL TABLE t USING fts5(x)\")" and "except sqlite3.OperationalError as exc:" and "raise SystemExit(" and "f'FTS5 is not compiled into this Python\'s SQLite (sqlite3 {sqlite3.sqlite_version}): {exc}. '" and "'do_search (store/db.py:_add_search_index) cannot run without it.'" and ")" and "print('FTS5 is available.')" and """ and "set -eu" and "cached="$(dirname "$RUNNER_WORKSPACE")/_actions/swlshiv/claude-settings"" and "set -- "$cached"/*/" and "if [ "$#" -ne 1 ] \|\| [ ! -d "$1" ]; then" and "echo "expected exactly one claude-settings download under $cached, found: $*" >&2" and "exit 1" and "fi" and "root="${1%/}"" and "npm ci --prefix "$root" --ignore-scripts" and "echo "CLAUDE_SETTINGS_DIR=$root" >> "$GITHUB_ENV"" and "set -o pipefail" and "log="$RUNNER_TEMP/make-ci-check-static.log"" and "rc=0" and "make ci-check-static 2>&1 \| tee "$log" \|\| rc=$?" and "scripts/ci-skip-count.sh ci-check-static "$log"" and "exit "$rc"" (ran <the git grep that finds each quote>)`, or add these quotes to the one it has | .github/workflows/checks.yml |
+| ci: draft-skip | unknown | in shape | job revert-guard may run on a draft and has a `run:` step that is not shown to be heavy or light (step revert guard); add revert-guard to merge.lintJobs in .github/stamp.json, a list that keeps `checks`, or commit a `ci-heavy-on-draft` reading `pass - "python3 scripts/revert-audit.py branch --upstream "origin/$BASE_REF"" (ran <the git grep that finds each quote>)`, or add these quotes to the one it has | .github/workflows/checks.yml |
 | ci: draft-skip | unknown | in shape | job mutation-report: its `if:` or a job it needs cannot be read, or depends on an output | .github/workflows/checks.yml |
 | ci: draft-skip | unknown | in shape | job already-passed: its `if:` or a job it needs cannot be read, or depends on an output | .github/workflows/checks.yml |
 | ci: draft-skip | unknown | in shape | job browser-scope: its `if:` or a job it needs cannot be read, or depends on an output | .github/workflows/checks.yml |
@@ -82,36 +84,36 @@ Rewritten in place on each run by compliance-check.
 | tool-versions: node | pass | in shape | 22 in .tool-versions, and each setup step matches it | none cited |
 | tool-versions: python | pass | in shape | 3.12 is older than 3.15, with its reason | .tool-versions:3 |
 | facts | in shape | in shape | 0 claim(s) checked in 0 record(s) | none cited |
-| hand | in shape | in shape | child 2ef13280ec546ab1f6c26ff0d8b400312ad77284, parent 72c3cc79fd8b2b1ee663380ad470ea4aa255d46a | none cited |
-| hand: ci-rollup-job | pass | in shape | "all-jobs-passed:" | .github/workflows/checks.yml:442 |
-| hand: ci-rollup-needs | pass | in shape | "needs: [scope, ci-check, ci-static, revert-guard, records, checks" | .github/workflows/checks.yml:443 |
+| hand | in shape | in shape | child dd5cdc3bf2a9a006b7bf60898c15987ff098d1b4, parent 72c3cc79fd8b2b1ee663380ad470ea4aa255d46a | none cited |
+| hand: ci-rollup-job | pass | in shape | "all-jobs-passed:" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
+| hand: ci-rollup-needs | pass | in shape | "needs: [scope, ci-check, ci-static, revert-guard, records, checks" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-required-checks | pass | in shape | "all-jobs-passed" | ran gh api repos/swlshiv/banchi/rules/branches/main |
-| hand: ci-pr-types | pass | in shape | "types: [opened, synchronize, reopened, ready_for_review]" | .github/workflows/checks.yml:117 |
+| hand: ci-pr-types | pass | in shape | "types: [opened, synchronize, reopened, ready_for_review]" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-heavy-on-draft | pass | in shape | "git config --global user.email "check@example.com"" and "git config --global user.name "check"" and "python3 -c "" and "import sqlite3" and "print('sqlite3 module version:', sqlite3.version)" and "print('SQLite library version:', sqlite3.sqlite_version)" and "conn = sqlite3.connect(':memory:')" and "try:" and "conn.execute(\"CREATE VIRTUAL TABLE t USING fts5(x)\")" and "except sqlite3.OperationalError as exc:" and "raise SystemExit(" and "f'FTS5 is not compiled into this Python\'s SQLite (sqlite3 {sqlite3.sqlite_version}): {exc}. '" and "'do_search (store/db.py:_add_search_index) cannot run without it.'" and ")" and "print('FTS5 is available.')" and """ and "set -eu" and "cached="$(dirname "$RUNNER_WORKSPACE")/_actions/swlshiv/claude-settings"" and "set -- "$cached"/*/" and "if [ "$#" -ne 1 ] \|\| [ ! -d "$1" ]; then" and "echo "expected exactly one claude-settings download under $cached, found: $*" >&2" and "exit 1" and "fi" and "root="${1%/}"" and "npm ci --prefix "$root" --ignore-scripts" and "echo "CLAUDE_SETTINGS_DIR=$root" >> "$GITHUB_ENV"" and "set -o pipefail" and "log="$RUNNER_TEMP/make-ci-check-static.log"" and "rc=0" and "make ci-check-static 2>&1 \| tee "$log" \|\| rc=$?" and "scripts/ci-skip-count.sh ci-check-static "$log"" and "exit "$rc"" and "python3 scripts/revert-audit.py branch --upstream "origin/$BASE_REF"" | ran git grep -nF "<each quote>" -- .github/workflows/checks.yml |
-| hand: ci-run-groups | pass | in shape | "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" | .github/workflows/checks.yml:159 |
-| hand: ci-action-pins | pass | in shape | "swlshiv/claude-settings/*: ref-pin" | .github/zizmor.yml:7 |
-| hand: ci-checkout-creds | pass | in shape | "persist-credentials: false" | .github/workflows/checks.yml:245 |
-| hand: ci-token-scope | pass | in shape | "contents: read" | .github/workflows/checks.yml:150 |
+| hand: ci-run-groups | pass | in shape | "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
+| hand: ci-action-pins | pass | in shape | "swlshiv/claude-settings/*: ref-pin" | ran git grep -nF "<the quote>" -- .github/zizmor.yml |
+| hand: ci-checkout-creds | pass | in shape | "persist-credentials: false" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
+| hand: ci-token-scope | pass | in shape | "contents: read" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-pr-target | pass | in shape | "no match, exit 1" | ran git grep -n pull_request_target HEAD -- .github/workflows |
-| hand: ci-job-ifs | pass | in shape | "needs.scope.outputs.pr_full != 'false'" | .github/workflows/checks.yml:229 |
-| hand: ci-done | pass | in shape | "actions/ci-done-comment@stable" | .github/workflows/checks.yml:1063 |
-| hand: ci-pipe-exit | pass | in shape | "a lost measurement must not turn a green shard red" | .github/workflows/checks.yml:901 |
-| hand: ci-audit-step | pass | in shape | "swlshiv/claude-settings/actions/zizmor@stable" | .github/workflows/checks.yml:647 |
-| hand: ci-fetch-depth | pass | in shape | "the stamp check, the STE lint and the slug-length step diff against the base" | .github/workflows/checks.yml:497 |
-| hand: ci-shard-guard | pass | in shape | "every spec runs: whole on one shard, or as all of its halves" | scripts/browser-scope.py:1724 |
+| hand: ci-job-ifs | pass | in shape | "needs.scope.outputs.pr_full != 'false'" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
+| hand: ci-done | pass | in shape | "actions/ci-done-comment@stable" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
+| hand: ci-pipe-exit | pass | in shape | "a lost measurement must not turn a green shard red" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
+| hand: ci-audit-step | pass | in shape | "swlshiv/claude-settings/actions/zizmor@stable" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
+| hand: ci-fetch-depth | pass | in shape | "the stamp check, the STE lint and the slug-length step diff against the base" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
+| hand: ci-shard-guard | pass | in shape | "every spec runs: whole on one shard, or as all of its halves" | ran git grep -nF "<the quote>" -- scripts/browser-scope.py |
 | hand: ci-longest-job | gap | in shape | a draft waits on one job per edited spec, and the slow ones have one run each: gallery.spec.ts 1158 s (run 52946380618), capture-section.spec.ts 861 s (run 52942647582). A file is cut only above the mean shard load (D328). Merge queue and daily runs are measured over several runs and end on one of 12 packed shards; the three daily runs ended on shard 8, 203 to 411 s late, and all predate the shard table re-time of 2026-12-31 | runs 52961032962, 52959572548, 52956745801, 52893502099, 52670596229, 52441398620, 52946380618, 52942647582 |
 | hand: ci-hang-unread | pass | in shape | n/a: no job calls a remote reusable workflow, the one job-level call is $/.github/workflows/try.yml, and the tree tracks no action.yml or action.yaml | none cited |
-| hand: ci-coverage | pass | in shape | "target: [ci-check-product, ci-check-product-2" | .github/workflows/checks.yml:234 |
+| hand: ci-coverage | pass | in shape | "target: [ci-check-product, ci-check-product-2" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-queue-narrowing | pass | in shape | n/a: no scope output narrows a queue run: design-check reads merge_group first, the spec pick is all outside a pull request, and full-run-once skips only a hand-started run | none cited |
-| hand: ci-self-hosted | pass | in shape | "runs-on: macos-26" | .github/workflows/mac.yml:45 |
+| hand: ci-self-hosted | pass | in shape | "runs-on: macos-26" | ran git grep -nF "<the quote>" -- .github/workflows/mac.yml |
 | hand: tests-first | gap | in shape | in the newest 40 non-merge commits, 8e74ec7e5 (demo-preview takes this checkout's port) changed server/ports.py with no test commit and no Red-run line, and no test names preview_port | commit 8e74ec7e5 |
 | hand: model-raise | pass | in shape | n/a: no raise, .claude/settings.json names no SUBAGENT_MODEL and no _agentCapUntil | none cited |
-| hand: lane-worktrees | pass | in shape | ".claude/worktrees/" | .gitignore:116 |
-| hand: own-ports-data | pass | in shape | "json.dump(c, open(".serve/shoot.json", "w"))" | Makefile:1559 |
-| hand: main-by-pr | pass | in shape | "subprocess.run([str(MERGE), num, "--confirm"]" | scripts/demo-mirror-daily.py:306 |
+| hand: lane-worktrees | pass | in shape | ".claude/worktrees/" | ran git grep -nF "<the quote>" -- .gitignore |
+| hand: own-ports-data | pass | in shape | "json.dump(c, open(".serve/shoot.json", "w"))" | ran git grep -nF "<the quote>" -- Makefile |
+| hand: main-by-pr | pass | in shape | "subprocess.run([str(MERGE), num, "--confirm"]" | ran git grep -nF "<the quote>" -- scripts/demo-mirror-daily.py |
 | hand: branch-protection | gap | in shape | main can be deleted: classic protection has allow_deletions true and the ruleset has no deletion rule. Force-push is blocked by the classic protection, and requiredChecks matches GitHub's list | ran gh api repos/swlshiv/banchi/branches/main/protection; gh api repos/swlshiv/banchi/rules/branches/main |
-| hand: record-files | gap | in shape | one debt file, DEBT8 (recorded and correctly unfixed), holds 22 gaps, and it is the one record name still over 32 characters | ran compliance_probes.py slugs .; git grep -c "^- \*\*" -- docs/debts/008-recorded-and-correctly-unfixed.md |
-| hand: records-page | pass | in shape | "uses: swlshiv/claude-settings/actions/pages@stable" | .github/workflows/pages.yml:30 |
+| hand: record-files | gap | in shape | 138 record names are over 32 characters, and the records check of claude-settings refuses to rename a numbered record on a branch. One debt file, DEBT8 (recorded and correctly unfixed), holds 22 gaps | ran compliance_probes.py slugs .; git grep -c "^- \*\*" -- docs/debts/008-recorded-and-correctly-unfixed.md |
+| hand: records-page | pass | in shape | "uses: swlshiv/claude-settings/actions/pages@stable" | ran git grep -nF "<the quote>" -- .github/workflows/pages.yml |
 | hand: silent-undo | gap | in shape | merges drop lines and no record holds a verdict for them: ad5569645, e58d6b1af, 91f23d3f7 and 7fbaa0e2c each still have hits. The newest 40 first-parent merges have none. The full-history scan did not finish, so the total is unknown | ran check_silent_undo.audit_item with window 0 on those four merges and the newest 40 first-parent merges |
 | hand: label-runs | pass | in shape | n/a: no workflow under .github/workflows names labeled or unlabeled | none cited |
 | hand: screen-checks | gap | in shape | no check draws each screen at each size in each theme: the contrast spec draws all four themes at 1440 only, and shoot.json takes light and dark only. label_once.py was not run on any page | ran grep -n "setViewport" app/tests/theme-contrast.spec.ts |
@@ -122,15 +124,15 @@ Rewritten in place on each run by compliance-check.
 | hand: waiter-loops | gap | in shape | loops sleep to wait on a condition in tool scripts and self-tests: scripts/demo-mirror-daily.py, scripts/serve.py, scripts/suite-lock.py, scripts/sweep-memory.py, scripts/worktree-create-selftest.sh and others | ran compliance_probes sleep_hits and read the loops |
 | hand: own-checks | gap | in shape | the capability homes row reads a file that it cannot parse as no use of a primitive: its _uses function returns [] on SyntaxError, and a probe source read 0 uses against 1. The other checks were not all read | ran docs_audit.capability_homes._uses on a source with a syntax error; scripts/docs_audit/capability_homes.py |
 | hand: test-temp-files | gap | in shape | test calls dated 2026-10-23 or later write temp files outside the run_folder helper of harness/tests/home.py, such as mkdtemp in harness/tests/t7/send_markdown.py and TemporaryDirectory in harness/tests/t7/common.py | ran git blame on those two files |
-| hand: old-pins | gap | in shape | at least seven pins were a major version behind on the day written and give no reason: anthropic>=0.69, Pillow>=9, numpy>=1.21, typescript ^5.9.0, @vitejs/plugin-react ^5.0.0, vite ^7.1.0 and node 22. Each has a note that says no reason is recorded | ran a PyPI, npm and nodejs.org release-date read; docs/notes/pin-*.md |
+| hand: old-pins | gap | in shape | at least seven pins were a major version behind on the day written and give no reason: anthropic>=0.69, Pillow>=9, numpy>=1.21, typescript ^5.9.0, @vitejs/plugin-react ^5.0.0, vite ^7.1.0 and node 22. Each has a note that says no reason is recorded | ran a PyPI, npm and nodejs.org release-date read; the seven pin notes |
 | hand: ios-by-hand | pass | in shape | n/a: no iOS app, the tree tracks no project.yml or .xcodeproj, and identify/printread.swift is a Mac script | none cited |
-| hand: folder-rules | pass | in shape | "A rule that matters under one folder lives in" | CLAUDE.md:15 |
+| hand: folder-rules | pass | in shape | "A rule that matters under one folder lives in" | ran git grep -nF "<the quote>" -- CLAUDE.md |
 | hand: module-tests | gap | in shape | 33 of 259 product modules are named by no test or self-test file, such as cli/cmd_sku_name_contradictions.py, identify/pidalive.py and app/src/useRead.ts | ran a name search of each module stem over harness, app/tests and the self-tests |
 | hand: design-records | gap | in shape | 42 of the 47 design folders under docs/design are named by no decision, spec or docs/DESIGN.md, and the CLI commands scan, rescue, boxes, match, queue, prices, readings, holdings-roster, skus, archive and reprice have no `banchi <command>` line in the README or the Makefile | ran git grep -qwF for each folder name and each command |
-| hand: cited-id-names | gap | in shape | 1620 Markdown lines in 357 files hold a D number followed straight by punctuation, with no name after it, and 115 lines in 20 files hold a record path or an artifact link (some are Home lines, not cites) | ran git grep -cE over *.md |
+| hand: cited-id-names | gap | in shape | 1620 Markdown lines in 357 files hold a D number followed straight by punctuation, with no name after it, and 112 lines in 19 files hold a record path or an artifact link (some are Home lines, not cites) | ran git grep -cE over *.md |
 | hand: writing-rule-shown | pass | in shape | n/a: the one model call, identify/batch.py, returns card fields in a schema and writes no prose | none cited |
 | hand: child-prose-ste | pass | in shape | "0 errors" | ran git ls-files -z *.md into ste_lint.py --fail-on error --quiet |
-| hand: readme-serves-person | pass | in shape | "It is for one seller" | README.md:4 |
+| hand: readme-serves-person | pass | in shape | "It is for one seller" | ran git grep -nF "<the quote>" -- README.md |
 | hand: local-rule-checks | gap | in shape | the shell-mistakes rule in CLAUDE.md is explained in a long paragraph, and the Working agreement line on screen work names no check and no reason. The .claude/rules files and each hook's record were not all read | ran git grep -nF -e "Three shell mistakes are refused before they run" -e "Screen work: experience is everything" -- CLAUDE.md |
 
 ## Notes
