@@ -3203,10 +3203,6 @@ export function CaptureScreen() {
       }
       if (sectionsDetail.length < 2) return
       // A step is no answer to the stop, so it moves nothing under one. A held photo still says what comes first.
-      if (sectionAsked) {
-        refuseWhileSaving(false)
-        return
-      }
       const at = pickedSection === null ? sectionsDetail.length - 1 : pickedSection.section - 1
       const next = toward === 'back' ? Math.max(0, at - 1) : Math.min(sectionsDetail.length - 1, at + 1)
       const span = sectionsDetail[next]
@@ -3810,7 +3806,7 @@ export function CaptureScreen() {
       } else if (openField === 'section') {
         const span = sectionsDetail[nth]
         if (span !== undefined) {
-          pickFromList(span.section === sectionsDetail.length ? null : (span.div ?? null))
+          pickSection(span.section === sectionsDetail.length ? null : (span.div ?? null))
           closeField()
         }
       } else if (openField === 'game') {
@@ -6001,7 +5997,7 @@ export function CaptureScreen() {
   useEffect(() => {
     // The camera is back: the next press is Resume, or the save of a held photo where the banner holds it.
     if (lostHalt && camera.ready)
-      haltRef.current?.querySelector<HTMLButtonElement>('[data-first], .capture-resume-go')?.focus({ preventScroll: true })
+      haltRef.current?.querySelector<HTMLButtonElement>('.capture-resume-go')?.focus({ preventScroll: true })
   }, [lostHalt, camera.ready])
 
   /* Why the oldest held photo cannot be sent, where it cannot. Read off the photo, so it outlasts Resume. */
@@ -8503,7 +8499,7 @@ export function CaptureScreen() {
                     <Opt
                       key={span.section}
                       k={OPTION_KEYS[position]}
-                      on={!sectionAsked && pickedSection !== null && pickedSection.section === span.section}
+                      on={pickedSection !== null && pickedSection.section === span.section}
                       name={`Section ${span.section} of ${sectionsDetail.length}`}
                       sfx={span.name === null ? null : ` ${span.name}`}
                       // MARK BACK AND FRONT PER D260: section 1 is the far back of the box,
@@ -8522,7 +8518,7 @@ export function CaptureScreen() {
                       // The stop's answer is allowed while a photo is held: it re-aims that photo.
                       disabled={held && !sectionAsked}
                       onPick={() => {
-                        pickFromList(isLast ? null : (span.div ?? null))
+                        pickSection(isLast ? null : (span.div ?? null))
                         closeField()
                       }}
                     />
