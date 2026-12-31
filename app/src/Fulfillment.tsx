@@ -1130,6 +1130,15 @@ function staysSaid(sale: Sale): boolean {
   return sale.missed !== undefined || sale.said === SOLD_SAID
 }
 
+/** `held` with `key`'s receipt in the sheet: every other one closes, and one that stays said (`staysSaid`) goes under it. */
+function raiseReceipt(held: readonly Sale[], key: string): Sale[] {
+  const next = held.map((standing) => {
+    if (standing.card.key === key) return { ...standing, closed: false }
+    return staysSaid(standing) ? standing : { ...standing, closed: true }
+  })
+  return [...next.filter((standing) => !staysSaid(standing)), ...next.filter(staysSaid)]
+}
+
 /** `held` with `sale` as its newest receipt. A receipt with no row goes for good under a newer one: it has no row to wait
  *  in. One he has not closed of a sale that did not become his (`staysSaid`) stays, unless the newer receipt speaks of
  *  its card. */
@@ -1965,14 +1974,10 @@ export function Fulfillment() {
     setSales((held) => {
       const open = held.find((standing) => standing.closed !== true)
       const raise = (fromKey && open === undefined) || (!seen && open?.card.key !== card.key)
-      const next = held.map((standing) => {
-        const mine = standing.card.key === card.key
-        if (mine) return { ...standing, closed: raise ? false : standing.closed, canUndo: dead ? false : standing.canUndo, note }
-        /* A sale that did not become his stays said, under the receipt raised. */
-        return raise && !staysSaid(standing) ? { ...standing, closed: true } : standing
-      })
-      if (!raise) return next
-      return [...next.filter((standing) => !staysSaid(standing)), ...next.filter(staysSaid)]
+      const next = held.map((standing) =>
+        standing.card.key === card.key ? { ...standing, canUndo: dead ? false : standing.canUndo, note } : standing,
+      )
+      return raise ? raiseReceipt(next, card.key) : next
     })
   }, [])
 
@@ -2120,6 +2125,11 @@ export function Fulfillment() {
       if (undoWaiting.current !== null && isQueued(undoWaiting.current)) {
         /* His own screen draws no toast, so the refused press is said beside the Undo he pressed. */
         setQueued((held) => (held === null ? held : { ...held, refused: card.key }))
+        /* A `U` can name a sale whose Undo is drawn nowhere (every receipt closed on a card view or a search): its
+           receipt takes the sheet, so the words have a place. */
+        if (fromKey && !rowSeen(card.key)) {
+          setSales((held) => (held.find((standing) => standing.closed !== true)?.card.key === card.key ? held : raiseReceipt(held, card.key)))
+        }
         return
       }
       if (ahead === 'undo' && undoOut.current === card.key) return

@@ -54,7 +54,8 @@ only the newest reversible write. Every sold row keeps its own Undo until that w
 holds on Inventory and on Cards to pull. Fulfillment's "Pulled today" list works the same way, and a pull from an
 earlier day keeps its row and its Undo under "Pulled earlier".
 On Cards to pull, `U` takes the sale on the receipt where that sale can be undone. That is the newest sale, except
-after a refused Undo put an older sale's receipt back on the sheet.
+after a refused Undo put an older sale's receipt back on the sheet. A `U` pressed while an Undo waits, on a sale whose
+row is not in view, puts that sale's receipt on the sheet to say so.
 There, a `U` that takes back a sale the open receipt does not name puts up a receipt that names that card.
 Inventory follows the same receipt rule: a newer receipt with an Undo, whether a sale, move or retire, spends the Undo on every older standing receipt (`remember` in `app/src/Inventory.tsx`). A `U` or a toast's Undo
 pressed while a write is out on its screen queues behind that write and shows the queued state (D329, the press

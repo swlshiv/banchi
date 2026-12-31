@@ -490,6 +490,15 @@ export function unconfirmedSaleUndo(name: string, place: string | null): Unconfi
   return unconfirmedCopyWrite('undo', name, place, ROW_CONTROL_SEEN.undo)
 }
 
+/** AN UNDO THAT THE CARD'S OWN MENU TAKES: a retirement's, which no row holds, or one pressed in that menu. The body names `item`,
+ *  the press under Actions, which is gone once the write went through. `reach` is how to get to the card first, and is left out
+ *  where its menu is open. */
+export function unconfirmedMenuUndo(name: string, place: string, item = 'Bring this card back', reach?: string): Unconfirmed {
+  const whose = `${name}, ${place}`
+  const first = reach === undefined ? '' : `${reach}. `
+  return { ...unconfirmedWrite('undo', `${whose}. ${first}If ${item} is under Actions, press it. If it is not, the undo went through.`), whose }
+}
+
 /** A PRESS ON A LIST (an order, a line, a backlog) THAT GOT NO ANSWER: "<act> for <subject>", and to press it again. The list is read
  *  again after every write (`afterWrite`), so it shows what the store holds. A notice draws the title and the body as two elements.
  *  This one is for a button whose label changes with the press (a count): it names the button as it says now. */

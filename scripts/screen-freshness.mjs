@@ -364,7 +364,7 @@ const RECORDED = {
     'failureGotNoAnswer', 'unconfirmedWrite', 'unconfirmedLine', 'unconfirmedCopyWrite',
     // The sentences for a press on an old screen (`box_changed`, `sale_changed`). Pure strings, no request.
     'boxChangedSaid', 'saleChangedSaid',
-    'unconfirmedCopyMove', 'unconfirmedMoveUndo', 'unconfirmedSale', 'unconfirmedSaleUndo', 'unconfirmedButtonSays',
+    'unconfirmedCopyMove', 'unconfirmedMoveUndo', 'unconfirmedSale', 'unconfirmedSaleUndo', 'unconfirmedMenuUndo', 'unconfirmedButtonSays',
     'unconfirmedStillThere', 'unconfirmedStandDown', 'unconfirmedListUndo', 'unconfirmedPressUndo',
     'unconfirmedListRead', 'unconfirmedPriceSave', 'unconfirmedPriceSaveAtSend', 'unconfirmedClear',
     'unconfirmedPriceUndo', 'unconfirmedRestore', 'unconfirmedSaid', 'noAnswerFailure', 'noAnswerToast', 'failureParts',

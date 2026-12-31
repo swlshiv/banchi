@@ -53,7 +53,10 @@ import {
   undoMove,
   moveInTheWay,
   gotNoAnswer,
+  failureParts,
+  noAnswerFailure,
   unconfirmedLine,
+  unconfirmedMenuUndo,
   unconfirmedWrite,
 } from './server'
 import { BoxIdentity, BoxOps, CLAIM_LABELS, ClaimEditor, heldAs, joinAgainSaid, listingOffSaid, openRunPress, type ClaimPatch } from './BoxOps'
@@ -3935,11 +3938,11 @@ function CardOps({
     if (busy) return
     setBusy(true)
     setTrouble(null)
+    /* THE CARD AND ITS BOX, NOT ITS PLACE: a departed card's label would say the card just brought back is still
+     * departed (D68), and its store index is not its number in the box. */
+    const who = nameOf(row.card) ?? 'The card'
+    const where = row.card.place?.box_name ?? UNNAMED_BOX
     try {
-      /* THE CARD AND ITS BOX, NOT ITS PLACE: a departed card's label would say the card just brought back is still
-       * departed (D68), and its store index is not its number in the box. */
-      const who = nameOf(row.card) ?? 'The card'
-      const where = row.card.place?.box_name ?? UNNAMED_BOX
       /* ONE VOCABULARY (UN-5, finding #15, the Opus review round, `docs/specs/undo.md`
        * §11.9): a true reversal is always "<what it undid> undone", the same words
        * `Inventory.tsx` uses for the identical write reached from its own screen. */
@@ -3971,7 +3974,8 @@ function CardOps({
         setOriginUnknown(true)
       }
       if (failure.code === SALE_BUILT_ON) setBuiltOn(true)
-      setTrouble(failure)
+      /* With no answer the undo may be saved, so the words never say to try again. */
+      setTrouble(noAnswerFailure(err, () => unconfirmedMenuUndo(who, where)))
     } finally {
       setBusy(false)
     }
@@ -3993,9 +3997,9 @@ function CardOps({
     if (busy) return
     setBusy(true)
     setTrouble(null)
+    const who = nameOf(row.card) ?? 'The card'
+    const where = row.card.place?.box_name ?? UNNAMED_BOX
     try {
-      const who = nameOf(row.card) ?? 'The card'
-      const where = row.card.place?.box_name ?? UNNAMED_BOX
       const result = await afterWrite(() => saleStillHere({ ...cardAim(row.card), state_at: row.card.state_at }))
       toast({
         kind: 'ok',
@@ -4007,7 +4011,7 @@ function CardOps({
       setMenu(false)
       setBuiltOn(false)
     } catch (err) {
-      setTrouble(describeFailure(err))
+      setTrouble(noAnswerFailure(err, () => unconfirmedMenuUndo(who, where, 'This card is still here')))
     } finally {
       setBusy(false)
     }
@@ -4121,10 +4125,12 @@ function CardOps({
               ) : trouble === null ? null : (
                 <Notice
                   tone={failureTone(trouble)}
-                  title={isOriginUnknown(trouble.code) ? 'Nothing was changed.' : trouble.message}
+                  title={isOriginUnknown(trouble.code) ? 'Nothing was changed.' : failureParts(trouble).title}
                   detail={isOriginUnknown(trouble.code) ? trouble.message : undefined}
                   code={trouble.code}
-                />
+                >
+                  {failureParts(trouble).body}
+                </Notice>
               )}
             </>
           ) : (

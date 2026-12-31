@@ -42,6 +42,7 @@ import {
   ROW_CONTROL_SEEN,
   unconfirmedCopyMove,
   unconfirmedCopyWrite,
+  unconfirmedMenuUndo,
   unconfirmedMoveUndo,
   unconfirmedSaid,
   unconfirmedSale,
@@ -530,15 +531,15 @@ function copyPlaceName(copy: SearchCopy): string {
 }
 
 /* A WRITE THAT GOT NO ANSWER MAY HAVE COMMITTED, so `unconfirmed` says it (from `server.ts`, given the card's name and the copy's place). Any other
-   failure is the server's "no", and its own sentence stands. */
-function reportWrite(err: unknown, place: string, name: string | null, unconfirmed: (name: string, place: string) => Unconfirmed): void {
+   failure is the server's "no", and its own sentence stands. `action` leads to what the no-answer words name. */
+function reportWrite(err: unknown, place: string, name: string | null, unconfirmed: (name: string, place: string) => Unconfirmed, action?: { label: string; onPress: () => void }): void {
   const failure = describeFailure(err)
   if (!gotNoAnswer(err)) {
     report(failure)
     return
   }
   const said = unconfirmedSaid(failure, () => unconfirmed(name ?? 'This card', place))
-  toast({ kind: 'refusal', tone: failureTone(failure), title: said.title, body: said.body })
+  toast({ kind: 'refusal', tone: failureTone(failure), title: said.title, body: said.body, action })
 }
 
 /* ONE OWNER-SIDE VIEW OF STORED CARDS (D31), SEEN TWO WAYS: the walk, card by card, and the
@@ -1347,6 +1348,11 @@ function InventoryWalk({
                 showCard(receipt.key, receipt.box)
               }
               toast({ kind: 'refusal', tone: 'warn', ...said, keep: true, action: onScreen.current ? { label: 'Show It Again', onPress: again } : undefined })
+            } else if (receipt.kind === 'retirement') {
+              /* A retired row holds no Undo, so the words name the card menu's press, and the toast leads to the card. */
+              const show = onScreen.current ? { label: 'Show Card', onPress: () => showCard(receipt.key, receipt.box) } : undefined
+              const reach = show === undefined ? 'Search for the card' : 'Show the card'
+              reportWrite(err, receipt.place, receipt.name, (name, place) => unconfirmedMenuUndo(name, place, undefined, reach), show)
             } else reportWrite(err, receipt.place, receipt.name, unconfirmedSaleUndo)
             setBusyKey(null)
             return
