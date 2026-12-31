@@ -931,7 +931,7 @@ def build_app(root: Path = REPO_ROOT) -> bool:
         (nxt / BUILD_STAMP).write_text(f"{stamp}\n", "utf-8")
     try:
         if (root / DIST).exists():
-            exchange_folders(nxt, root / DIST)
+            os.replace(root / DIST, prev); os.replace(nxt, root / DIST)
         else:
             os.replace(nxt, root / DIST)
     except OSError as exc:
