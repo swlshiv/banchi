@@ -4326,7 +4326,7 @@ function PullStage({
      must not drop the buyer from the list under the hand. `pinned` is who was pullable when the
      view was last set by an explicit input (the same moment `take` below is retaken), and stays
      shown until the next one. A buyer who BECOMES pullable still shows at once. */
-  const kept = (group: BuyerGroup) => groupPullable(group) || pinned.has(group.key)
+  const kept = (group: BuyerGroup) => groupPullable(group)
   const passesPullable = (group: BuyerGroup) => !hideUnpullable || kept(group)
   const passesHide = (group: BuyerGroup) => passesHideUnknown(group, hideUnknown, answers) && passesPullable(group)
   /* A shortage two buyers share is neither buyer's own, so their pills stay as they are. "Partly picked" still lists
