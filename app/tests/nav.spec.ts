@@ -577,6 +577,28 @@ for (const width of [1440, 820]) {
     })
     expect(sizes.arrows.length, 'control: arrow caps are drawn').toBeGreaterThan(0)
     expect.soft(Math.min(...sizes.arrows), 'the arrows are drawn no larger than a letter').toBeGreaterThan(sizes.plain)
+
+    /* Neither bundled face holds a side arrow, so the next face of the caps' stack that will draws it. The mono fallback
+       (Courier's metrics) draws a low stub, so it must leave both arrows to the face after it: here a serif. */
+    const stack = await sheet.locator('kbd').first().evaluate((cap) => getComputedStyle(cap).fontFamily)
+    expect(stack, 'control: the caps are set in the stack that holds the mono fallback').toContain('JetBrains Mono Fallback')
+    const faces = await page.evaluate(async () => {
+      const pen = document.createElement('canvas').getContext('2d')!
+      const wide = (font: string, glyph: string) => {
+        pen.font = font
+        return pen.measureText(glyph).width
+      }
+      const found: { weight: number; letters: boolean; arrows: string[] }[] = []
+      for (const weight of [400, 700]) {
+        await document.fonts.load(`${weight} 100px "JetBrains Mono Fallback"`, 'M←→')
+        const takes = (glyph: string) =>
+          Math.abs(wide(`${weight} 100px "JetBrains Mono Fallback", serif`, glyph) - wide(`${weight} 100px serif`, glyph)) > 1
+        found.push({ weight, letters: takes('M'), arrows: ['←', '→'].filter(takes) })
+      }
+      return found
+    })
+    expect(faces.map((face) => face.letters), 'control: the mono fallback draws letters on this machine').toEqual([true, true])
+    expect.soft(faces.flatMap((face) => face.arrows.map((arrow) => `${arrow} at ${face.weight}`)), 'the mono fallback draws a side arrow as a stub').toEqual([])
     await expect(sheet, 'the view is called Map').not.toContainText('Shelf')
   })
 }
