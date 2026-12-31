@@ -507,9 +507,9 @@ jobs:
 
       # THE SHARED RECORD SLUG CHECK (claude-settings' `lint/check_record_slugs.py`), in its file-argument form. With no
       # argument the script reads claude-settings' own tree, never this repo's, so this step names the record files the
-      # PR adds and the script judges their file-name length (at most 32 characters, `.md` not counted, the `D-`, `_`
+      # PR adds or renames (the new name) and the script judges their file-name length (at most 32 characters, `.md` not counted, the `D-`, `_`
       # or `D<n>-` prefix counted). Its note-form, Seen and feel-fix checks need the no-argument form and do not run here.
-      # The step skips when the PR adds no file: an empty argument list is that no-argument form. The file form reads
+      # The step skips when the PR adds or renames no file: an empty argument list is that no-argument form. The file form reads
       # no git, so `CI` (set as claude-settings' own step sets it) changes nothing here. The shared copy is the one the `uses:` lines above downloaded, as in the map job.
       - name: Record slug length
         env:
@@ -524,11 +524,11 @@ jobs:
             exit 1
           fi
           checker="${1%/}/lint/check_record_slugs.py"
-          git diff -z --name-only --diff-filter=A "origin/$BASE_REF...HEAD" > "$RUNNER_TEMP/added.nul"
+          git diff -z --name-only --diff-filter=AR "origin/$BASE_REF...HEAD" > "$RUNNER_TEMP/added.nul"
           added=()
           while IFS= read -r -d '' f; do added+=("$f"); done < "$RUNNER_TEMP/added.nul"
           if [ "${#added[@]}" -eq 0 ]; then
-            echo "Record slug length: the PR adds no file, nothing to check."
+            echo "Record slug length: the PR adds or renames no file, nothing to check."
             exit 0
           fi
           python3 "$checker" "${added[@]}"
