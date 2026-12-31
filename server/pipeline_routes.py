@@ -4970,7 +4970,7 @@ def _live_wire(
         sku: _day_of(getattr(snapshot.inventory.listings.get(sku), "first_seen_live", None)) for sku in skus
     }
     # THE ARCHIVE IS ASKED ONLY WHERE A FIGURE CAN COME OF IT: a market-on-the-day needs the day and a reading.
-    archived = snapshot.archive.summaries([sku for sku in skus if went_live[sku] and readings.get(sku)], _MARKET_RANGES)
+    archived = snapshot.archive.summaries(skus, _MARKET_RANGES)
 
     listings = []
     for sku in skus:
@@ -4997,7 +4997,7 @@ def _live_wire(
                 "low": money(reading.low) if reading else None,
                 "low_with_shipping": money(reading.low_with_shipping) if reading else None,
                 "first_seen_live": first_seen,
-                "market_listed": money(_market_on(archived[sku], sku, first_seen)) if sku in archived else None,
+                "market_listed": money(_market_on(archived[sku], sku, first_seen)) if first_seen and reading else None,
                 "last_sold_at": sold,
             }
         )
