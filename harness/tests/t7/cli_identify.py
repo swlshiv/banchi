@@ -2345,9 +2345,10 @@ def check_disputed_answer_can_be_undone(checks: Checks) -> None:
     checks.note("")
     checks.note("DISPUTED LISTING — the Undo the screen offers is not refused")
     disputed_sku, other_sku = "7100001", "7100002"
-    for chosen, label in ((disputed_sku, "the listing is right"), (other_sku, "the listing is another card")):
+    # A confirm offers its Undo only where no copy of the SKU is sent. A correction releases the sent copy.
+    for chosen, sent, label in ((disputed_sku, 0, "the listing is right"), (other_sku, 1, "the listing is another card")):
         with isolated_home():
-            key = _disputed_card(80, disputed_sku, other_sku, pushed=1, live=0)
+            key = _disputed_card(80, disputed_sku, other_sku, pushed=sent, live=0)
             identity = Store().read().inventory.identity_snapshot(key)
             before = _listing_and_card(key, disputed_sku)
             answered = answers(
@@ -2365,7 +2366,7 @@ def check_disputed_answer_can_be_undone(checks: Checks) -> None:
             )
             checks.equal((undone or {}).get("undone"), True, f"{label}: and it says it was taken back")
             checks.equal(Store().read().inventory.identity_snapshot(key), identity, f"{label}: the card is as it was")
-            checks.equal(_listing_and_card(key, disputed_sku), before, f"{label}: the old sku keeps its sent copy")
+            checks.equal(_listing_and_card(key, disputed_sku), before, f"{label}: the old sku's counts are as they were")
             checks.ok(
                 not Store().read().review.entries[key].cleared_by_human,
                 f"{label}: and the question is open again",

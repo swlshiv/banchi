@@ -2666,7 +2666,7 @@ def check_step_note_counts_the_other_failures(checks: Checks) -> None:
         with world(checks, extra_runs=2):
             left = [f"{name} did not join" for name in names[:failing]]
 
-            def step(*_args, **_kwargs):
+            def step(*_args, left=left, **_kwargs):
                 return {"ok": False, "console": left.pop(0)} if left else {"ok": True, "console": ""}
 
             with mock.patch.object(pipeline_routes, "do_pipeline_step", step):
@@ -2676,8 +2676,8 @@ def check_step_note_counts_the_other_failures(checks: Checks) -> None:
         with world(checks):
             games_held = ("pokemon", "riftbound", "one_piece")[:failing]
             left = [f"{name} catalog was refused" for name in names[:failing]]
-            with mock.patch.object(pipeline_routes, "_run_games", lambda _name: games_held), \
-                    mock.patch.object(pipeline_routes, "_game_catalog", lambda _group, _game: (None, left.pop(0))):
+            with mock.patch.object(pipeline_routes, "_run_games", lambda _name, held=games_held: held), \
+                    mock.patch.object(pipeline_routes, "_game_catalog", lambda _group, _game, left=left: (None, left.pop(0))):
                 attempt(checks, "catalog: the refresh runs", lambda: pipeline_routes.do_prices_refresh(history=None))
             judge("catalog", failing, message_of("catalog"), "alpha catalog was refused")
 
