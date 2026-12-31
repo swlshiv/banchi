@@ -9280,7 +9280,6 @@ def check_paid_run_readback_counts_no_price_card_apart(checks: Checks) -> None:
             run = runs.create("t7-paid-noprice")
             _as_child(run.directory)
             code, lines = _paid_press(run.directory, caps, engine="marqo-b")
-            text = "\n".join(lines)
             card = _held_card("6/5")
             checks.equal(
                 (code, card.sku, "6/5" in Store().read().review.entries, "6/5" in Store().read().parked.entries),
