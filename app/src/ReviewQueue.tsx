@@ -1678,7 +1678,7 @@ export function ReviewQueue() {
       const stillUp = mine || current === null || save.positions.includes(current.entry.position)
       const answers = counted && stillUp ? kept.pressed : undefined
       const [returned] = oneCardPerPosition(kept.rows)
-      const filteredOut = reasonFilter !== null && (returned === undefined || lensKey(returned.entry) !== reasonFilter)
+      const filteredOut = reasonFilter !== null && (returned === undefined || returned.entry.reason !== reasonFilter)
       /* The queue of a later visit may not list the card, so an earlier visit's save is said over the screen. So is one
          whose card the reason filter hides. */
       if (back && kept.onCard && counted && !filteredOut) {
