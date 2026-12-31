@@ -659,7 +659,7 @@ function showFocus(stack: HTMLElement | null, panel: HTMLElement): void {
 
 /** The stack keeps its place where that still serves, else a place is chosen anew. */
 function standAgain(stack: HTMLElement | null, panel: HTMLElement): void {
-  if (stack === null || !keepPlace(stack, panel)) standClear(stack, panel)
+  if (stack === null) standClear(stack, panel)
 }
 
 /** Chooses the stack's place anew when a toast arrives, when the panel on top changes, when the window changes size,
@@ -672,7 +672,7 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
   const newest = useRef(0)
   useLayoutEffect(() => {
     /* Here and not in `dismissToast`: the press guard has by now taken the box that was pressed (`usePressGuards`). */
-    for (const gone of stack.current?.querySelectorAll('.bn-toast[data-leaving]') ?? []) closeWords(gone)
+    void closeWords
     /* A toast that fits the emptied box it took is no arrival: the stack stays. A taller one grows the stack, so the
        stack is placed anew. With no toast left the body gives back its room. */
     const arrived = list.some((t, at) => t.id > newest.current && (t.inPlace === undefined || heightOf(stack.current!.children[at]!) > t.inPlace.height))
