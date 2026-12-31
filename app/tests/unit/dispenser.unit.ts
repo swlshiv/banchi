@@ -463,6 +463,7 @@ type Saver = Dealer & {
   photoTaken: (save: () => Promise<unknown>) => Promise<unknown>
   mayPhotograph?: (camera?: boolean) => boolean
   sighted?: (landed: boolean) => void
+  watched?: (d: number, saw: string | null, moving: boolean) => void
 }
 const starts = () => rig.writes.filter((w) => w === 'MOTOR:START').length
 const SAVE_WAIT = () => (dealerModule as unknown as { SAVE_WAIT_MS?: number }).SAVE_WAIT_MS
@@ -1221,6 +1222,9 @@ test('movement that may be a card holds the next push, after a COMPLETE whenever
   await saving.stop()
 })
 
+/** What the log says the camera made of each push, in order. */
+const camera = (dealer: unknown) => logOf(dealer).entries.filter((e) => e.event === 'camera').map((e) => e.detail)
+
 test('a fire the dealer refuses is no landing: END after it counts no card', async () => {
   const stopped = await byHand()
   await advance(100)
@@ -1232,12 +1236,35 @@ test('a fire the dealer refuses is no landing: END after it counts no card', asy
   const dealer = await byHand()
   await advance(100)
   expect(dealer.mayPhotograph?.()).toBe(false) // a fire before COMPLETE
+  dealer.watched?.(30, 'fire', false)
   for (let n = 1; n <= 6; n += 1) {
     expect(await pushed(n), `push ${n} never went out after the refused fire`).toBe(true)
     await say('MOTOR:END', 540)
   }
   await advance(10_000)
   expect(`${starts()} pushes, ${read(dealer).said}`).toBe('6 pushes, Out of cards after 0')
+  expect(camera(dealer)[0], 'the log calls an END push with a bare fire a landing').toBe('fired')
+
+  // the same fire, and then a COMPLETE with no landing: the log must not say why the photo is missing with `landed`
+  const paid = await byHand()
+  await advance(100)
+  expect(paid.mayPhotograph?.()).toBe(false)
+  paid.watched?.(30, 'fire:rescued', false)
+  await say('MOTOR:COMPLETE', 320)
+  await advance(10_000)
+  expect(`${read(paid).said} | camera ${camera(paid).join()}`).toBe(
+    'Stopped: no photo came after the last card. Check the tray. | camera fired',
+  )
+
+  // a photographed card is `landed`, also when no later frame comes to say so
+  for (const saw of [null, 'fire']) {
+    const card = await byHand()
+    await say('MOTOR:COMPLETE', 415)
+    card.watched?.(30, saw, saw === null)
+    expect(await lands(card)).toBe(true)
+    expect(camera(card), `a photographed card, last judged ${saw ?? 'moving'}, is not logged as landed`).toEqual(['landed'])
+    await card.stop()
+  }
 })
 
 /* A push that was out at Stop owes a photo to a later run only for a card. The later run's asks are presses. */

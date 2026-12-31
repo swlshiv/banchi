@@ -7793,10 +7793,7 @@ export function CaptureScreen() {
             {!emptyStand && !haltShown && missedNow === 0 && triggerMode !== 'manual' && standChanged ? (
               <div className="capture-stage-warn" role="alert">
                 <Icon name="alert" size={16} />
-                <p className="capture-refused">Clear the stand, then press Re-baseline.</p>
-                <Button size="sm" icon="refresh" onClick={() => motionControls.current?.rebaseline()}>
-                  Re-baseline
-                </Button>
+                <p className="capture-refused">Take the card off the stand.</p>
               </div>
             ) : null}
 

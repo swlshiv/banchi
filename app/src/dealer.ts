@@ -101,8 +101,8 @@ type Written = { -readonly [K in keyof DealerEntry]: DealerEntry[K] }
  *  stand), else movement that never settled, else none. */
 export type CameraSaid = 'landed' | 'fired' | 'shake' | 'baseline' | 'unsettled' | 'no movement'
 const SETTLED_AS: Partial<Record<MotionEvent, CameraSaid>> = {
-  fire: 'fired',
-  'fire:rescued': 'fired',
+  fire: 'landed',
+  'fire:rescued': 'landed',
   'suppressed:shake': 'shake',
   'suppressed:unchanged': 'shake',
   'suppressed:no-card': 'baseline',
@@ -342,7 +342,6 @@ export function createDealer({
   /* A card is there: the camera saw it arrive, or photographed it. */
   const arrived = (of: Push) => {
     of.seen = true
-    if (of.camera !== null) of.camera.detail = 'landed' // no later frame of this push may come to say so
     if (of.answer === 'end' || of.answer === 'empty') of.answer = 'complete'
   }
   /* The camera saw movement that may be a card. A `landed` one is a card: it counts, and it takes back an END. One
