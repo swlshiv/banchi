@@ -6,6 +6,7 @@ import { CARD, GAP_LUMA, armMotion, cardLanded, control, endStretchedWaits, fake
 import type { CDPSession, Page } from '@playwright/test'
 import { setViewport } from './phoneSwitch'
 import { DEALING_RAIL_TILES, SAVE_WAIT_MS } from '../src/dealer'
+import { installCanvasCamera } from './canvasCamera'
 
 /* A LONG SITTING MUST NOT FREEZE THE MAIN THREAD. A `longtask` observer reports only tasks of
  * 50 ms or more, so "no entry" is the bar. Three cases:
@@ -166,23 +167,7 @@ async function stubWire(
 
 /** A canvas camera at 1920x1080, for the hand-fed cases. */
 async function handCamera(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const canvas = document.createElement('canvas')
-    canvas.width = 1920
-    canvas.height = 1080
-    const context = canvas.getContext('2d')
-    if (context !== null) {
-      context.fillStyle = 'rgb(180,180,180)'
-      context.fillRect(0, 0, 1920, 1080)
-    }
-    const stream = canvas.captureStream(30)
-    const media = navigator.mediaDevices as unknown as {
-      enumerateDevices: () => Promise<unknown[]>
-      getUserMedia: () => Promise<MediaStream>
-    }
-    media.enumerateDevices = async () => [{ deviceId: 'canvas', kind: 'videoinput', label: 'Canvas Cam Link', groupId: 'g' }]
-    media.getUserMedia = async () => stream
-  })
+  await installCanvasCamera(page, { width: 1920, height: 1080 })
 }
 
 /** Camera chosen on the rig, then the box. Pressed until it lands: the key listener is a passive
@@ -717,7 +702,7 @@ test('10 captures in one sitting fetch no /photo, and each tile shows its own ca
       c.fillRect(0, 0, 640, 360)
       c.fillStyle = '#fff'
       c.fillText(String(n * 7919), 20 + (n % 500), 40 + (n % 300))
-    }, 15)
+    }, 500)
     const media = navigator.mediaDevices as unknown as { enumerateDevices: () => Promise<unknown[]>; getUserMedia: () => Promise<MediaStream> }
     const stream = canvas.captureStream(30)
     media.enumerateDevices = async () => [{ deviceId: 'canvas', kind: 'videoinput', label: 'Canvas Cam Link', groupId: 'g' }]
@@ -741,6 +726,10 @@ test('10 captures in one sitting fetch no /photo, and each tile shows its own ca
   await pickCameraAndBox(page)
   await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
   for (let n = 1; n <= 10; n += 1) {
+    // Each press waits for a frame the video has not shown yet, so two captures never grab one picture.
+    await page.evaluate(
+      () => new Promise<void>((shown) => document.querySelector<HTMLVideoElement>('video.capture-media')!.requestVideoFrameCallback(() => shown())),
+    )
     await page.keyboard.press('c')
     await expect(tiles(page).first()).toHaveAttribute('aria-label', new RegExp(`Card ${n}$`), { timeout: 15_000 })
   }
