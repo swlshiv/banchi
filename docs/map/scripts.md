@@ -337,8 +337,8 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D5`, `D13`, `D24`, `D31`, `D39`, `D43`, `D86`, `D63`, `D69`, `D227`
 - `scripts/cloud-setup-selftest.sh` — `make cloud-setup-selftest`: runs worktree-guard.sh in throwaway clones with stubbed downloads, and proves that it sets up a cloud session's clone and leaves the owner's main checkout alone.
   - Decisions: `D18`, `D257`
-- `scripts/what-happened.py` — One line of time from every record `store/records.py` lists, for a date, a range or a time and a screen: the logs, the store's events (read-only) and the app's receipts, of the main checkout. At most 200 lines, secrets cut.
-  - Decisions: `D-one-log-list`
+- `scripts/what-happened.py` — One line of time from every record `store/records.py` lists, for a date, a range or a time and a screen: the logs, the store's events (read-only) and the app's receipts, of the main checkout, with secrets cut.
+  - At most 200 lines of the records — `CAP = 200`
   - Tested by: `harness/tests/t7/server_lanes.py`
 - `scripts/worktree-create-selftest.sh` — `make worktree-create-selftest`: runs worktree-create.sh for four names at once, five rounds, in a throwaway repo with an origin.
   - Decisions: `D18`

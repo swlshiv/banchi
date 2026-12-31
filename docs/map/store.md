@@ -40,8 +40,6 @@ The master store: inventory, cache, standing queues, order ledger and the histor
 - `store/readings.py` — The `readings` table (sku -> the newest market reading, one row per SKU) and `readings_sources` beside it (one row per file `collect` read, and how many SKUs it offered BEFORE arbitration — not recoverable from `readings` alone once two sources have collided on a SKU).
   - Decisions: `D88`, `D189`, `D7`, `D86`, `D87`
 - `store/records.py` — `RECORDS`, the one list of every record of what happened, and the one helper that stamps, scrubs, cuts and writes a log line: the wrapper on the server's and the readers' output, the repeat limit, and the turnover of `capture.log`. Standard library only, and nothing from `store`, so the reader's watcher loads it by its path.
-  - Decisions: `D-one-log-list`
-  - Tested by: `harness/tests/t7/server_lanes.py`
 - `store/rows.py` — `Rows`: a keyed mapping of records that is a dict to every caller and, bound to a `Source`, loads one row, one indexed column's matches, or column values with no object built at all.
   - Decisions: `D192`, `D88`
   - Tested by: `harness/tests/t7/read_budget.py`

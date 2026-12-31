@@ -1145,6 +1145,10 @@ def slow_requests() -> List[str]:
     keeps and turns over, so a short live log is filled up from `.1`. The prefix and the line's form
     are `store/records.py`'s, the writer's own. Nothing here judges the cause; each line names it.
     """
+    # No server has run here without this folder, and then nothing is imported: the audit runs a copy of
+    # this script that has no `store` package beside it.
+    if not (ROOT / ".serve").is_dir():
+        return []
     from store import records
 
     log = ROOT / ".serve" / records.CAPTURE_LOG

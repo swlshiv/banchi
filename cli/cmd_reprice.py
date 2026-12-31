@@ -51,7 +51,7 @@ from store import db as store_db
 from store import files, master, records, sendclaims
 from store.session import Store
 
-DIRNAME = "markdowns"
+DIRNAME = records.MARKDOWNS_DIR
 WORKLIST = "worklist.csv"
 IMPORT = "import.csv"
 #: The rows a mark-down's press sent. A later `apply` rewrites `IMPORT`, never this file.
@@ -65,7 +65,9 @@ RECEIPT = "receipt.txt"
 #: The rows the apply that wrote `IMPORT` refused, so a later look still names each card that never went.
 REFUSED = "refused.json"
 #: The push receipt beside `import.csv`. Read here to close a read whose prices are live or held.
-PUSH_RECORD = "push.json"
+PUSH_RECORD = records.PUSH_RECEIPT
+#: The receipt of a mark-down's rollback, beside its push receipt (`server/send_routes.py` writes it).
+ROLLBACK_RECORD = records.ROLLBACK_RECEIPT
 
 #: How many rows of a block are printed before it is summarised. The report is read in a
 #: terminal and in a `<pre>` on `#/runs`; a full store is 441 live rows.

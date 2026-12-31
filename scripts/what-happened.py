@@ -37,7 +37,19 @@ NAMED_FILES = 3
 WORST = ("file", "error", "slow", "press", "load", "slow-input", "freeze", "dropped")
 
 _FIELD = re.compile(r'([\w-]+)=("(?:[^"\\]|\\.)*"|\S+)')
-_ERROR = re.compile(r'Traceback \(most recent|^Exception in thread|\bunhandled \w+|^[\w.]*(?:Error|Exception): |HTTP/1\.\d" 5\d\d ')
+#: A line that says something broke: a traceback, an exception's name (Python's own `Name: message`, or
+#: `files.log_cause`'s `what: Name: message`), or a 5xx answer.
+_ERROR = re.compile(
+    r'Traceback \(most recent|^Exception in thread|\bunhandled \w+|^[\w.]*(?:Error|Exception): |'
+    r'^[^:"]+: _?[A-Z]\w*:(?: |$)|HTTP/1\.\d" 5\d\d '
+)
+#: The words the jobs, the supervisor and the server use for a thing that did not happen. Not read in a
+#: request line, which its status judges: its path and query hold the person's own words.
+_FAILED = re.compile(
+    r"\bfailed\b|\bcould not\b|\bdid not\b|\bnot (?:starting|restarting|building|finished|executable)\b|"
+    r": not found\b|\bnothing published\b|\btimed out\b|\bexited \(",
+    re.IGNORECASE,
+)
 _NAMED_TIME = re.compile(r"(\d{8}-\d{6})")
 
 
@@ -109,7 +121,7 @@ def line_entry(record: records.Record, at: datetime, rest: str) -> Entry:
             weight = number(fields.get("net", "0")) + number(fields.get("draw", "0"))
         else:
             weight = number(fields.get({"press": "done", "dropped": "dropped"}.get(kind, "ms"), "0"))
-    elif _ERROR.search(rest) or (record.name.endswith("-job") and re.search(r"\bfailed\b", rest)):
+    elif _ERROR.search(rest) or (" HTTP/1." not in rest and _FAILED.search(rest)):
         kind = "error"
     return Entry(at, record.name, rest, kind, screen, weight)
 
@@ -184,15 +196,23 @@ def file_entry(record: records.Record, paths: List[Path], where: Path, window: W
     return [Entry(held[-1][0], record.name, f"no line times: {'; '.join(named)}{more}", "file")]
 
 
+def from_epoch(seconds: Optional[int]) -> Optional[datetime]:
+    return None if seconds is None else datetime.fromtimestamp(seconds, timezone.utc)
+
+
 def read_table(record: records.Record, conn: sqlite3.Connection, window: Window) -> Tuple[List[Entry], Optional[datetime]]:
     moment, *shown = record.columns
     table = record.path
-    # A stamp is text, so the bounds are a day wide of the window, and each row is judged as a time.
-    low = (window.start - timedelta(days=1)).astimezone(timezone.utc).isoformat()
-    high = (window.end + timedelta(days=1)).astimezone(timezone.utc).isoformat()
+    # SQLite matches no number against a text bound, so the bounds take the column's own form. Both are a
+    # day wide of the window, and each row is judged as a time.
+    wide = (window.start - timedelta(days=1), window.end + timedelta(days=1))
+    if record.kind == records.EPOCH_TABLE:
+        read, (low, high) = from_epoch, (int(bound.timestamp()) for bound in wide)
+    else:
+        read, (low, high) = clock.parse, (bound.astimezone(timezone.utc).isoformat() for bound in wide)
     card = ", payload" if table == "events" else ""
     try:
-        first = clock.parse(conn.execute(f"SELECT MIN({moment}) FROM {table}").fetchone()[0])  # noqa: S608
+        first = read(conn.execute(f"SELECT MIN({moment}) FROM {table}").fetchone()[0])  # noqa: S608
         rows = conn.execute(
             f"SELECT {moment}, {', '.join(shown)}{card} FROM {table} WHERE {moment} >= ? AND {moment} < ?",  # noqa: S608
             (low, high),
@@ -201,7 +221,7 @@ def read_table(record: records.Record, conn: sqlite3.Connection, window: Window)
         return [], None  # an older store that has no such table
     entries = []
     for row in rows:
-        at = clock.parse(row[0])
+        at = read(row[0])
         if at is None or not window.holds(at):
             continue
         if card:
@@ -248,7 +268,7 @@ def gather(main: Path, window: Window) -> Tuple[List[Entry], List[str]]:
                              f"use Save Trace and hand the file over.")
             elif record.kind == records.NEVER:
                 continue
-            elif record.kind == records.TABLE:
+            elif record.kind in (records.TABLE, records.EPOCH_TABLE):
                 if conn is not None:
                     found, first = read_table(record, conn, window)
                     entries += found

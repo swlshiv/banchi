@@ -6790,7 +6790,7 @@ def do_run_rescue(name: str, payload: dict) -> dict:
 # ------------------------------------------------------------- the stale-listing markdown
 
 
-MARKDOWNS = "markdowns"
+MARKDOWNS = cmd_reprice.DIRNAME
 _STAMP = re.compile(r"^[0-9]{8}-[0-9]{6}$")
 
 

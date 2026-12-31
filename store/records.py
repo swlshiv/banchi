@@ -36,6 +36,9 @@ RESCUE_DIR = "logs"
 APP_BUILD = "app-build.json"
 SENDS_DIR = "sends"
 SEND_RECEIPT = "send.json"
+MARKDOWNS_DIR = "markdowns"
+PUSH_RECEIPT = "push.json"
+ROLLBACK_RECEIPT = "rollback.json"
 MANIFEST = "manifest.json"
 PRICE_JOB_LOG = "price-refresh-daily.log"
 DEMO_JOB_LOG = "demo-mirror-daily.log"
@@ -61,6 +64,7 @@ def turned(log: Path, number: int) -> Path:
 
 LINES = "lines"  # a time opens each line; a file whose lines have none is one entry
 TABLE = "table"  # a store table, read and never copied: the time column, then the columns shown
+EPOCH_TABLE = "epoch-table"  # a `TABLE` whose time column is a number: seconds since 1970, not text
 STAMPS = "stamps"  # a JSON file whose `at` and `*_at` keys are times
 OUTPUT = "output"  # no line times: one entry
 NAMED = "named"  # the time is in the file's name
@@ -83,11 +87,15 @@ RECORDS: Tuple[Record, ...] = (
     Record("capture", LINES, "tree", f".serve/{CAPTURE_LOG}", (), "make status", "it is the one log"),
     Record("events", TABLE, "store", "events", ("at", "event", "position"), "Undo and the counts",
            "they stand on it"),
-    Record("price-postings", TABLE, "store", "price_postings", ("at", "sku", "price", "source", "run"),
+    Record("price-postings", EPOCH_TABLE, "store", "price_postings", ("at", "sku", "price", "source", "run"),
            "the price code and screens", "app data"),
     Record("send-claims", TABLE, "store", "send_claims", ("started_at", "kind", "state"), "a send", "app data"),
     Record("read-claims", TABLE, "store", "submissions", ("started_at", "state", "run"), "a paid read", "app data"),
     Record("send-receipts", STAMPS, "home", f"inventory/{SENDS_DIR}/*/{SEND_RECEIPT}", (), "Pricing", "app data"),
+    Record("markdown-pushes", STAMPS, "home", f"inventory/{MARKDOWNS_DIR}/*/{PUSH_RECEIPT}", (), "Pricing",
+           "app data"),
+    Record("markdown-rollbacks", STAMPS, "home", f"inventory/{MARKDOWNS_DIR}/*/{ROLLBACK_RECEIPT}", (), "Pricing",
+           "app data"),
     Record("run-manifests", STAMPS, "home", f"runs/*/{MANIFEST}", (), "Runs", "app data"),
     Record("console", OUTPUT, "home", f"runs/*/{CONSOLE}", (), "Runs", "the screen serves each job's own text"),
     Record("rescue", NAMED, "home", f"runs/*/{RESCUE_DIR}/{rescue_log('*')}", (), "a person at the Mac",
