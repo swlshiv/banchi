@@ -190,7 +190,6 @@ export function createDealer({
     if (!ALLOWED.includes(text)) return Promise.reject(new Error(`payload off the allow list: ${text}`))
     const run = queue.then(() => {
       if (command === null) {
-        record('send-failed', text)
         throw new Error('no link')
       }
       record('sent', text)
@@ -382,7 +381,7 @@ export function createDealer({
     } catch (e) {
       const { name = '', message = '' } = e as { name?: string; message?: string }
       if (name === 'AbortError' || (name === 'NotFoundError' && /cancel/i.test(message))) {
-        record('chooser-canceled')
+        record('connect-failed', name)
         state = 'idle' // the owner closed the chooser: nothing to say
       } else {
         record('connect-failed', name)
@@ -550,7 +549,7 @@ export function createDealer({
           onMark?.('save-answered', ticket.card)
           return v
         } catch (e) {
-          if (neverSaves(e)) void stop(SAID_DROPPED, 'dropped')
+          if (neverSaves(e)) void stop(SAID_DROPPED, 'not-saved')
           else void stop(SAID_NOT_SAVED, 'not-saved')
           throw e
         } finally {
