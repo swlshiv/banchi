@@ -349,13 +349,38 @@ export function factGroupsOf(
 /* -------------------------------------------------------------------------- the hero head */
 
 /** A side figure with a text box that opens on hover and on keyboard focus (Escape closes it). The box is
- *  `visibility`-toggled in CSS, so it holds its room and moves nothing (D313). */
+ *  `visibility`-toggled in CSS, so it holds its room and moves nothing (D313). It hangs under its own figure, inside
+ *  the card panel. */
 function FigureChip({ tip, children }: { readonly tip: string; readonly children: ReactNode }) {
   const id = useId()
+  const box = useRef<HTMLSpanElement>(null)
+  /* Measured as the box opens: the line of figures wraps, so only the drawn figure says where the box fits. */
+  const place = (chip: HTMLElement) => {
+    const panel = chip.closest<HTMLElement>('.browse-card')
+    const line = chip.offsetParent
+    if (panel === null || line === null || box.current === null) return
+    const start = panel.getBoundingClientRect().left + panel.clientLeft
+    const end = start + panel.clientWidth
+    const at = chip.getBoundingClientRect()
+    const wide = box.current.getBoundingClientRect().width
+    /* Starting on the figure, else centered on it, else ending on it. */
+    const fits = [at.left, at.left + (at.width - wide) / 2, at.right - wide].find((left) => left >= start && left + wide <= end)
+    const left = fits ?? Math.max(start, Math.min(at.left, end - wide))
+    const from = line.getBoundingClientRect()
+    chip.style.setProperty('--tip-left', `${left - from.left}px`)
+    chip.style.setProperty('--tip-top', `${at.bottom - from.top}px`)
+  }
   return (
-    <span className="browse-hero-chip" tabIndex={0} aria-describedby={id} onKeyDown={(e) => e.key === 'Escape' && e.currentTarget.blur()}>
+    <span
+      className="browse-hero-chip"
+      tabIndex={0}
+      aria-describedby={id}
+      onMouseEnter={(e) => place(e.currentTarget)}
+      onFocus={(e) => place(e.currentTarget)}
+      onKeyDown={(e) => e.key === 'Escape' && e.currentTarget.blur()}
+    >
       {children}
-      <span id={id} role="tooltip" className="browse-hero-chip-tip">
+      <span ref={box} id={id} role="tooltip" className="browse-hero-chip-tip">
         {tip}
       </span>
     </span>

@@ -533,9 +533,8 @@
   font-size: var(--bn-fs-sm);
   color: var(--bn-ink-3);
 }
-/* A figure's text box hangs under the whole line and is never wider than it. A hidden box still counts toward what the
-   card panel can scroll: hung from its own chip it reached past the panel, and a scroll to the sold row then moved the
-   panel sideways. */
+/* A figure's text box hangs under its own figure, where `FigureChip` places it as it opens. A hidden box still counts
+   toward what the card panel can scroll, so until then it waits under the line's start, never wider than the line. */
 .browse-hero-chip-tip {
   position: absolute;
   inset-block-start: calc(100% + var(--bn-1));
@@ -553,7 +552,11 @@
   pointer-events: none;
 }
 .browse-hero-chip:hover .browse-hero-chip-tip,
-.browse-hero-chip:focus .browse-hero-chip-tip { visibility: visible; }
+.browse-hero-chip:focus .browse-hero-chip-tip {
+  inset-block-start: calc(var(--tip-top, 100%) + var(--bn-1));
+  inset-inline-start: var(--tip-left, 0);
+  visibility: visible;
+}
 .browse-hero-side b { color: var(--bn-ink); font-weight: 600; font-variant-numeric: tabular-nums; margin-left: var(--bn-1); }
 /* The two lead figures, equal weight, split by a hairline. */
 .browse-hero-lead { display: grid; grid-auto-flow: column; grid-auto-columns: auto; align-items: start; }

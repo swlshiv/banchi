@@ -224,7 +224,7 @@ export function lastDrawnDay(range: ProductHistoryRange, fills: readonly Fill[],
  *  on the lower part of the plot, so words can sit above them. Null is drawn where the window has none of them.
  *  `lastDay` dates the last price under the words of an empty chart. `reach` is `historyReach` of the whole
  *  history, where a coarse bucket's span ends. */
-export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestion, frame, lastDay, reach = null }: { range: ProductHistoryRange; fills: readonly Fill[]; w?: number; h?: number; asking?: readonly AskingPosting[]; suggestion?: number | null; frame?: { readonly fromMs: number; readonly toMs: number }; lastDay?: string | null; reach?: string | null }) {
+export function ProductChart({ range, span, fills, w = 640, h = 160, asking, suggestion, frame, lastDay, reach = null }: { range: ProductHistoryRange; span?: string; fills: readonly Fill[]; w?: number; h?: number; asking?: readonly AskingPosting[]; suggestion?: number | null; frame?: { readonly fromMs: number; readonly toMs: number }; lastDay?: string | null; reach?: string | null }) {
   const parsed = useMemo(() => {
     if (frame !== undefined) {
       const { fromMs } = frame
@@ -304,7 +304,7 @@ export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestio
       className="producthistory-chart"
       viewBox={`${-GUTTER_L} 0 ${w + GUTTER_L + gutterR} ${h + GUTTER_B}`}
       role="img"
-      aria-label={`${rangeLabel(range)} market prices, with your sales marked`}
+      aria-label={`${span ?? rangeLabel(range)} market prices, with your sales marked`}
     >
       {/* THREE PRICE TICKS AND THREE DATE TICKS (B7), faint guides, in reserved gutters: the viewBox
           holds them from the first paint, so nothing moves on load (D313). */}
