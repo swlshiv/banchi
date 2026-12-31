@@ -425,7 +425,7 @@ function sentence(entry: QueueEntryWire): Segment[] {
     case 'rarity_claim_mismatch': {
       /* The words about the number's rows count those rows alone, not the ones the name added. */
       const numbered = entry.candidates.filter((row) => row.found_by !== 'name')
-      const rowWords = candidateRarities(number === null || numbered.length === 0 ? entry.candidates : numbered)
+      const rowWords = candidateRarities(numbered.length < 0 ? numbered : entry.candidates)
       const head: Segment[] =
         claimed !== null && rowWords !== null
           ? [

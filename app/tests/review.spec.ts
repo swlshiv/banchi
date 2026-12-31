@@ -2828,6 +2828,20 @@ test('the contradiction names both words, not just that there was one', async ({
   await expect(sentence).not.toContainText('rarities claimed at capture')
   await expect(sentence).toContainText('A confident misread number')
 
+  /* A row that the name added is not one that the number found: its rarity is not said of the number. */
+  const added = NAMED_CONTRADICTION.map((one) => ({
+    ...one,
+    candidates: [
+      { ...one.candidates[0]!, found_by: 'number' as const },
+      { ...one.candidates[0]!, sku: '9100003', number: '083/221', rarity: 'Uncommon', found_by: 'name' as const },
+    ],
+  }))
+  await open(page, added) // a later route for /queues wins over the earlier one
+  await page.reload()
+  await expect(page.locator('.review-candidate')).toHaveCount(2)
+  await expect.soft(sentence, "the number's own rarity is not said").toContainText('082/221 found is Rare.')
+  await expect.soft(sentence, "a name row's rarity is said of the number").not.toContainText('Uncommon')
+
   /* The free reader matched a picture and read no number, so nothing was misread. */
   const free = NAMED_CONTRADICTION.map((one) => ({ ...one, read: { ...one.read, free_reader: true } }))
   await open(page, free) // a later route for /queues wins over the earlier one
@@ -7455,15 +7469,52 @@ test('a card with no listing that offers cards says they carry the name, and the
 })
 
 test('a card with no listing and no number read offers cards without saying there is no listing', async ({ page }) => {
-  await open(page, [guessed(1, 2, { number: null })])
+  await open(page, [guessed(1, 2, { number: null }), guessed(2, 2, { number: null }), entry(5, 'low_confidence', '1.10', [candidate(0, '1.10')])])
   await expect(page.locator('.review-candidate')).toHaveCount(2)
   await expect(page.locator('.review-card'), 'it says there is no listing above the cards it offers').not.toContainText(/no listing (on TCGplayer|for this card)/i)
+
+  /* The reason's short label stands in the Next tooltip, the Queue list and the reason filter too. */
+  await expect.soft(page.locator('.review-next'), 'the Next tooltip says there is no listing').toHaveAttribute('title', /Listing not matched$/)
+  await page.getByRole('button', { name: /Queue, 3/i }).click()
+  await expect.soft(page.locator('.review-row-reason[title="no_catalog_row"]'), 'a Queue row says there is no listing').toHaveText(['Listing not matched', 'Listing not matched'])
+  await page.keyboard.press('Escape')
+  await page.locator('.review-filters .bn-filterbar-trigger').click()
+  await page.locator('.bn-filterbar-popover .bn-fchip > .bn-pick').click()
+  /* The reasons stand in the order of the words they show. */
+  await expect.soft(page.locator('.bn-pick-opt'), 'the reason filter says there is no listing, or sorts by other words').toContainText(['Listing not matched', 'Low confidence read'])
 })
 
-test('cards offered for a blank read name are not said to carry the name', async ({ page }) => {
-  await open(page, [guessed(1, 2, { name: null })])
-  await expect(page.locator('.review-candidate')).toHaveCount(2)
-  await expect(page.locator('.review-sentence')).not.toContainText(/(carry|carries|share|match(es)?|with) (the|this|that) name/i)
+test('offered cards are said to carry the name only when every card on screen holds it', async ({ page }) => {
+  const sentence = page.locator('.review-sentence')
+  const pick = { name: 'Quillon Drake', number: '003/298', set: 'Origins', reason: 'the name differs' }
+  /* A card with no listing that the free reader also picked for, offered rows of these names. */
+  const show = async (name: string | null, ...rows: string[]): Promise<void> => {
+    const base = guessed(1, rows.length, { name })
+    const candidates = base.candidates.map((row, at) => ({ ...row, name: rows[at]! }))
+    await open(page, [{ ...base, candidates, read: { ...base.read, matcher_pick: pick } }]) // a later route for /queues wins over the earlier one
+    await page.reload()
+    await expect(page.locator('.review-candidate')).toHaveCount(rows.length)
+  }
+  const carries = /(carry|carries|share|match(es)?|with) (the|this|that) name/i
+
+  await show(null, 'Snorlax', 'Snorlax')
+  await expect.soft(sentence, 'a blank read name is said to be carried').not.toContainText(carries)
+
+  for (const [name, what, ...rows] of [
+    ['Zorblat Keepr', 'a near spelling', 'Zorblat Keeper'],
+    ['Zorblat Keeper', 'one row of another name', 'Zorblat Keeper', 'Quillon Drake'],
+    ['Zorblat Keeper', 'the name inside a longer word', 'Zorblat Keepers'],
+  ] as [string, string, ...string[]][]) {
+    await show(name, ...rows)
+    await expect.soft(sentence, `${what}: the read name is not told apart from the rows`).toContainText(`The name read is ${name}. Check each card against the photograph.`)
+    await expect.soft(sentence, `${what}: the rows are said to carry the name`).not.toContainText(carries)
+    await expect.soft(sentence, `${what}: the rows are said to look like the photograph`).not.toContainText(/looks? (like|alike)/i)
+  }
+
+  /* A half of a name after its comma holds it, and so does another case or an accent. */
+  await show('Keeper of Storms', 'Zorblatimus, Keeper of Storms', 'Vex, KEEPER OF STÓRMS')
+  await expect.soft(sentence, 'rows that hold the name are not said to carry it').toContainText('These cards carry the name Keeper of Storms.')
+  await expect.soft(sentence, 'the rows are said to look like the photograph').not.toContainText(/looks? (like|alike)/i)
 })
 
 test('cards with no listing are never offered as a group, though each shows one card', async ({ page }) => {
