@@ -674,8 +674,8 @@ export function ShipStage({
      is a press for it. */
   const inSavedFile = (row: ShippingRow) => row.lane === 'parcel' && hub.savedOrders.has(row.order) && isOut(row)
   const canceledSince = batch.rows.filter(inSavedFile).length
-  /* A re-read can bring it with no press, so it stands out of the flow, under the cards in the
-     legend's place, and moves nothing. */
+  /* A re-read can bring it with no press, so it stands out of the flow, in the place of lines the
+     screen already draws, and moves nothing. */
   const sinceWarning =
     canceledSince === 0 ? null : (
       <div className="shipping-card-foot">
