@@ -2221,7 +2221,7 @@ def _spare_copies_cover_live(checks: Checks) -> None:
             press=lambda: correct_new(35),
         )
 
-    # A shipped order with no card pulled leaves its card counted as staying, so it lowers nothing either.
+    # A shipped order newer than the reading with no card pulled takes one that may be live and holds one.
     with isolated_home() as home:
         key = shelf(home, 36, 4, pushed=4, live=4)
         _open_order(old_sku, 1, "O-SHIPPED", status="Shipped - In Transit")
@@ -2286,6 +2286,49 @@ def _spare_copies_cover_live(checks: Checks) -> None:
         capture_server.do_mark_sold(41, 2, {"undo": True, "cid": cid_at(41, 2)})
         pull_second(41, "O-STILL-OPEN")
         moved(41, 4, "that way out lets the correction through: the pulled card counts once")
+
+    # A MARK GOES TO AN ORDER THE READING HOLDS FIRST. Order A, older than the reading, shipped and its
+    # card 2 was marked sold. A newer order B whose card left with no record cannot take that mark.
+    def shipped_b() -> None:
+        _open_order(old_sku, 1, "O-B", status="Shipped - In Transit")
+
+    def filled_b() -> None:
+        _open_order(old_sku, 1, "O-B")
+        filled("O-B")
+
+    for box, newer, why in (
+        (42, None, "control: order A before the reading, its card marked sold, 3 stay for 4 live"),
+        (43, shipped_b, "the same and a newer order B shipped with no card recorded"),
+        (44, filled_b, "the same and a newer order B filled by hand as sold separately"),
+    ):
+        with isolated_home() as home:
+            shelf(home, box, 5, pushed=5, live=4)
+            _open_order(old_sku, 1, "O-A", status="Shipped - In Transit", placed_at="2019-01-01T00:00:00+00:00")
+            capture_server.do_mark_sold(box, 2, {"cid": cid_at(box, 2)})
+            if newer is not None:
+                newer()
+            refuses(box, master.position_key(box, 5), 1, why, press=lambda box=box: correct_new(box))
+
+    # A SHIPPED ORDER WHOSE CARD IS NOT PULLED OR MARKED SOLD STILL OWNS A CARD, so that card does not stay.
+    for box, live, why in (
+        (45, 3, "4 sent, 1 order shipped with no card pulled, a fresh read of 3 live"),
+        (46, 2, "control: the same with a fresh read of 2 live, which the 2 that stay cover"),
+    ):
+        with isolated_home() as home:
+            key = shelf(home, box, 4, pushed=4, live=4)
+            _open_order(old_sku, 1, "O-GONE-OUT", status="Shipped - In Transit", placed_at="2019-01-01T00:00:00+00:00")
+            with Store().write() as snapshot:
+                snapshot.inventory.listings[old_sku].observe_live(live, "2999-01-01T00:00:00+00:00")
+            if live == 2:
+                answers(checks, lambda box=box: act(box, sku=new_sku), why)
+                continue
+            refuses(box, key, 1, why)
+            _code, said = _refusal_text(lambda box=box: act(box, sku=new_sku)) or ("", "")
+            checks.ok(
+                "On Orders, pull each card that went out" in said,
+                "and the refusal says to pull the shipped order's card on Orders",
+                f"said: {said!r}",
+            )
 
     with isolated_home() as home:
         shelf(home, 32, 5, pushed=4, live=4)

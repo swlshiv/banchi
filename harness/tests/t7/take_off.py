@@ -834,6 +834,14 @@ def check_correction_take_off(checks: Checks) -> None:
         live = _live_export_bytes(quantities).decode("utf-8")
         return pipeline_routes.do_reconcile_live({"export": {"name": "live.csv", "content": live}, "write": True})
 
+    def forget_read_times() -> None:
+        conn = store_db.connect(files.inventory_dir())
+        try:
+            conn.execute("DELETE FROM meta WHERE key LIKE 'live_checked_at:%'")
+            conn.commit()
+        finally:
+            conn.close()
+
     with _case(checks, "sent again within 15 minutes"), send_portal() as portal, synced_home() as home:
         first = send_more(portal, home, (1, 2))
         second = send_more(portal, home, (3,))
@@ -903,12 +911,7 @@ def check_correction_take_off(checks: Checks) -> None:
         with just_sent(label) as (portal, stamp):
             fourth_copy()
             # A SKU has no read time of its own until a live check after the upgrade writes one.
-            conn = store_db.connect(files.inventory_dir())
-            try:
-                conn.execute("DELETE FROM meta WHERE key LIKE 'live_checked_at:%'")
-                conn.commit()
-            finally:
-                conn.close()
+            forget_read_times()
             checks.equal(
                 Store().read().inventory.listings[ARTICUNO_SKU].live_as_of,
                 None,
@@ -948,6 +951,62 @@ def check_correction_take_off(checks: Checks) -> None:
             (answer.get("refused"), (answer.get("take_off") or {}).get("state"), _portal_rows(portal)),
             ("take_off_uncounted", None, {}),
             "1 live read and 3 unchecked copies: the take-off does not answer matches, and sends nothing",
+        )
+
+    # A shipped order with no card pulled holds one, so the take-off is sized one higher.
+    with listed("a shipped order with no card pulled") as portal:
+        fourth_copy()
+        _open_order(ARTICUNO_SKU, 1, "O-GONE-OUT", status="Shipped - In Transit", placed_at="2019-01-01T00:00:00+00:00")
+        took = press().get("take_off") or {}
+        checks.equal(
+            (_portal_rows(portal), took.get("state"), took.get("taken_off")),
+            ({ARTICUNO_SKU: "-1"}, "on_its_way", 1),
+            "4 on hand, 3 live, 1 leaving, 1 shipped and not pulled: one copy comes off",
+        )
+
+    # One check has read the downloaded file and no check can follow it: a later Runs screen read ends the wait.
+    with just_sent("a downloaded file, then a Runs screen read", download=True) as (portal, stamp):
+        _age_receipt(stamp)
+        check_live(portal, 0)
+        directory = send_routes.sends_dir() / stamp
+        record = send_routes._read(directory)
+        long_ago = "2000-01-01T00:00:00+00:00"
+        record["first_checked_at"] = record["checked_at"] = record["check"]["read_at"] = long_ago
+        send_routes._write(directory, record)
+        forget_read_times()
+        with Store().write() as snapshot:
+            snapshot.inventory.listings[ARTICUNO_SKU].live_as_of = long_ago
+        waits("scope: one check inside the wait, and no read since")
+        screen_read({ARTICUNO_SKU: 0})
+        checks.equal(
+            (_refusal_text(correct), sku_now()),
+            (None, DUNSPARCE_SKU),
+            "a Runs screen read past the wait counts the file's copies, so the correction goes through",
+        )
+
+    # THE TAKE-OFF ROW CARRIES THE EXPORT'S PRICE, and the export shows the old one just after a publish.
+    with _case(checks, "a new price just published"), send_portal() as portal, synced_home() as home:
+        _settled_live(checks, portal)
+        markdown = _markdown_dir(home, "20260924-180000")
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 3})
+        send_routes.do_markdown_send(markdown.name, {"confirm": True})
+        portal["rows"].clear()
+        code, said = _refusal_text_route(aim) or ("", "")
+        checks.equal(
+            (code, _portal_rows(portal)),
+            ("take_off_price_not_current", {}),
+            "inside the publish wait the take-off sends nothing",
+        )
+        checks.ok(
+            "old price" in said and re.search(r"Try again after \d{1,2}:\d\d [AP]M", said) is not None,
+            "and the refusal says why and when to try again",
+            f"said: {said!r}",
+        )
+        record = files.read_json(markdown / cmd_reprice.PUSH_RECORD, {})
+        files.write_json(markdown / cmd_reprice.PUSH_RECORD, dict(record, published_at="2000-01-01T00:00:00+00:00"))
+        press()
+        checks.equal(
+            _portal_rows(portal), {ARTICUNO_SKU: "-1"}, "control: past the publish wait the same press sends"
         )
 
 
