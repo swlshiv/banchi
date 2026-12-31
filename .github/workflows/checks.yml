@@ -140,6 +140,10 @@ on:
         description: Open or update the nightly-failure issue if this run fails (a schedule always does)
         type: boolean
         default: false
+      again:
+        description: Run the whole suite on work that a run by hand has already proven green (a flaky case, a new runner). Without it such a run skips the heavy jobs
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -177,18 +181,36 @@ jobs:
   # draft, and on a ready run whose base has a merge queue. `draft_unqueued` is true on a draft whose base has
   # no queue. `draft_proven` is true on the run of marking a draft ready, on a queued base, when the draft run
   # of the same head passed. The rollup's name and this job's name are fixed: `draft_proven` reads both.
+  # A RUN BY HAND ON PROVEN WORK ALSO ANSWERS `pr_full` FALSE (D136): `scripts/full-run-proof.py` says whether a run by
+  # hand already ran the whole suite green on this work. It takes `pr_full`, and no output of its own, because the
+  # rollup passes a skipped heavy job on that flag alone. `long_sitting` asks for a case no earlier run need hold.
   scope:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      actions: read   # `draft_proven` reads the earlier run of this head
+      actions: read   # `draft_proven` reads the earlier run of this head, `proven` the earlier runs of checks.yml
     outputs:
-      pr_full: ${{ steps.stage.outputs.pr_full }}
+      pr_full: ${{ steps.proven.outputs.skip == 'true' && 'false' || steps.stage.outputs.pr_full }}
       draft_unqueued: ${{ steps.stage.outputs.draft_unqueued }}
       draft_proven: ${{ steps.stage.outputs.draft_proven }}
     steps:
       - id: stage
         uses: swlshiv/claude-settings/actions/queue-scope@stable # tracks claude-settings stable
+
+      # The full history: the test of a join with main reads `origin/main`.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Has this work a green full run already?
+        id: proven
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGAIN: ${{ inputs.again || inputs.long_sitting }}
+        run: python3 scripts/full-run-proof.py
 
   # SAYS THIS HEAD HAD NO FULL RUN. The shared merge tool reads this job by name, and refuses a direct merge of
   # such a head when the base has no queue. Keep the name. `all-jobs-passed` does not need it: its skip is the
