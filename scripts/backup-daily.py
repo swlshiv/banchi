@@ -418,8 +418,10 @@ def run():
             verdict += "; " + "; ".join(problems)
     line = records.clean("%s %s" % (time.strftime("%Y-%m-%dT%H:%M:%S"), verdict))
     if not linked():
-        with contextlib.suppress(OSError):  # a log line never changes the run's own result
+        try:
             last_run_file().write_text(line + "\n")
+        except OSError as exc:  # a log line never changes the run's own result
+            records.say_unwritten(last_run_file(), exc)
         if not ok:
             sidecar_file().write_text(json.dumps(counts) + "\n")  # a good run only: the next night compares to it
     print(line)

@@ -1834,7 +1834,7 @@ def _spawn_prepare():
         files.write_json(matcher.progress_path(), record)
         try:
             with records.open_append(log_path) as log:
-                log.write(f"{records.entry('$ ' + ' '.join(argv))}\n".encode("utf-8"))
+                records.write_line(lambda line: log.write(line.encode("utf-8")), records.entry("$ " + " ".join(argv)))
                 child = subprocess.Popen(  # noqa: S603
                     argv,
                     cwd=str(REPO_ROOT),

@@ -226,7 +226,8 @@ def file_entry(
 ) -> List[Entry]:
     """One entry for a record with no line times: each file's name, its time and its line count. A file
     holds nothing of the window if it was last written before it, and one named for its moment only if
-    that moment is inside. Of the files written after the window, the first one may have run through it."""
+    that moment is inside. A file written after the window may have run through it, so each one is named
+    or counted."""
     dated: List[Tuple[datetime, Path]] = []
     for path in paths:
         if record.kind == records.NAMED:
@@ -244,21 +245,23 @@ def file_entry(
                 continue
             at = written
         dated.append((at, path))
-    dated.sort()
-    inside = [one for one in dated if one[0] <= window.end]
-    held = inside + [one for one in dated if one[0] > window.end][:1]
-    if not held:
+    if not dated:
         return []
+    dated.sort()
+    # The first file written after the window, else the last one inside it. The names end at it, so the
+    # nearest to the window are the ones named, and it gives the entry its time.
+    nearest = min(sum(at <= window.end for at, _ in dated), len(dated) - 1)
+    first_named = max(0, nearest + 1 - NAMED_FILES)
     named = []
-    for at, path in held[-NAMED_FILES:]:
+    for at, path in dated[first_named:first_named + NAMED_FILES]:
         with unread.reading(record.name):
             count = line_count(path)
             named.append(
                 f"{os.path.relpath(path, where)}, written {local(at)[:16]}, {count} line{'' if count == 1 else 's'}")
     if not named:
         return []
-    more = f", and {len(held) - NAMED_FILES} more files" if len(held) > NAMED_FILES else ""
-    return [Entry(held[-1][0], record.name, f"no line times: {'; '.join(named)}{more}", "file")]
+    more = f", and {len(dated) - NAMED_FILES} more files" if len(dated) > NAMED_FILES else ""
+    return [Entry(dated[nearest][0], record.name, f"no line times: {'; '.join(named)}{more}", "file")]
 
 
 def from_epoch(seconds: Optional[int]) -> Optional[datetime]:

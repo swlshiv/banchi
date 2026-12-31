@@ -2,12 +2,19 @@
 
 `RECORDS` is the list: each record's name, where it is, how it is read, who reads it and why it stays
 apart. Writers take their file names from here, and `scripts/what-happened.py` is built from the list.
-A Python file that writes a log of its own anywhere else fails `make docs-audit`.
+A Python file that writes a log of its own anywhere else fails `make docs-audit`, unless that check names
+it with its reason (`scripts/docs_audit/code_invariants.py` `LOG_WRITES_ALLOWED`). It does not read the
+tests: `harness/` and the selftests.
 
 A line is `<UTC time in ms> <text>`, with every secret cut out of it, at most 2 KB long. The server,
 the reader's worker and `match prepare` get that form for all they print (`stamp_output`).
 
-A log line never stops what it reports on: every one is written through `write_line`.
+A log line never stops what it reports on: a line added to a log is written through `write_line`. Three
+writes are not, and are never counted as lost lines: the line that opens a run's console
+(`server/pipeline_routes.py` `_start_child`, where no child starts without it), the rescue log, written
+whole after the rescue (`server/pipeline_routes.py` `do_run_rescue`, whose answer fails with it), and
+`backup-last-run`, which the backup job replaces whole and whose failure it says on standard error.
+What a job itself prints into a run's console or a `.out` file is its output, not a line of this kind.
 
 THE STANDARD LIBRARY ONLY AT MODULE SCOPE, AND NOTHING FROM `store`: the reader's watcher
 (`identify/sweep.py`) loads this file by its path, because it must not import the `store` package.
@@ -163,7 +170,7 @@ def read_line(line: str) -> Tuple[Optional[datetime], str]:
 
 # ------------------------------------------------------------------------------------------ secrets
 
-_SECRET = "[secret]"
+_CUT_MARK = "[secret]"
 #: A code card's printed groups. A COPY OF `codes/qr.py`'s shape, on purpose: that file needs Pillow, so
 #: this one cannot import it, and the commit hook runs it alone, so it cannot import this one.
 _CODE_CARD = re.compile(
@@ -171,17 +178,17 @@ _CODE_CARD = re.compile(
 )
 _PATTERNS = tuple((re.compile(pattern), keep) for pattern, keep in (
     # A cookie header's whole value, and an authorization header's.
-    (r"(?i)\b((?:set-)?cookie[\"']?\s*:\s*[\"']?)[^\s\"';=]+=[^\"'\n]*", r"\1" + _SECRET),
+    (r"(?i)\b((?:set-)?cookie[\"']?\s*:\s*[\"']?)[^\s\"';=]+=[^\"'\n]*", r"\1" + _CUT_MARK),
     (r"(?i)\b(authorization[\"']?\s*[:=]\s*[\"']?(?:(?:bearer|basic|token|apikey)\s+)?)[^\s\"',;]+",
-     r"\1" + _SECRET),
-    (r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{12,}", r"\1" + _SECRET),
-    (r"\b(TCG[A-Za-z]*(?:Auth|Ticket|Session)[A-Za-z_]*=)[^;\s\"']+", r"\1" + _SECRET),
+     r"\1" + _CUT_MARK),
+    (r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{12,}", r"\1" + _CUT_MARK),
+    (r"\b(TCG[A-Za-z]*(?:Auth|Ticket|Session)[A-Za-z_]*=)[^;\s\"']+", r"\1" + _CUT_MARK),
     # Keys and tokens by their own shape, and by the name they travel under.
-    (r"\bsk-ant-[A-Za-z0-9_-]{8,}", _SECRET),
-    (r"\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]+", _SECRET),
+    (r"\bsk-ant-[A-Za-z0-9_-]{8,}", _CUT_MARK),
+    (r"\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]+", _CUT_MARK),
     (r"(?i)\b((?:access_token|refresh_token|id_token|api_key|apikey|x-api-key|password)[\"']?\s*[:=]\s*[\"']?)"
-     r"[^\s\"',;&}\]]+", r"\1" + _SECRET),
-    (r"(?i)([?&](?:key|token)=)[^&\s\"']+", r"\1" + _SECRET),
+     r"[^\s\"',;&}\]]+", r"\1" + _CUT_MARK),
+    (r"(?i)([?&](?:key|token)=)[^&\s\"']+", r"\1" + _CUT_MARK),
 ))
 _SECRETS_SECONDS = 1.0
 _held: list = [float("-inf"), frozenset()]  # when the settings were last read, and every secret seen
@@ -190,7 +197,7 @@ _held: list = [float("-inf"), frozenset()]  # when the settings were last read, 
 def _code_card(found: "re.Match") -> str:
     """A code is printed in capitals. Four words joined by hyphens in small letters are not one."""
     text = found.group(0)
-    return _SECRET if text == text.upper() or any(c.isdigit() for c in text) else text
+    return _CUT_MARK if text == text.upper() or any(c.isdigit() for c in text) else text
 
 
 def secrets(env_file: Optional[Path] = None) -> frozenset:
@@ -212,7 +219,7 @@ def scrub(text: str) -> str:
     keys, tokens and code-card codes. Everything else stays."""
     for value in sorted(secrets(), key=len, reverse=True):
         if value in text:
-            text = text.replace(value, _SECRET)
+            text = text.replace(value, _CUT_MARK)
     for pattern, keep in _PATTERNS:
         text = pattern.sub(keep, text)
     return _CODE_CARD.sub(_code_card, text)
@@ -282,13 +289,24 @@ def stream_writer(stream) -> Callable[[str], None]:
     return write
 
 
+def say_unwritten(path: Path, exc: Exception) -> None:
+    """Say on standard error that a one-shot job's log was not written. The job ends before a later write
+    could count the loss (`write_line`). It raises nothing, so the job's exit code stands."""
+    with contextlib.suppress(OSError, ValueError):
+        stream_writer(sys.stderr)(entry(f"{path} was not written: {exc}") + "\n")
+
+
 def append(path: Path, text: str) -> None:
     """One line, in the caller's own time form, to a job's log: scrubbed, cut and written once."""
 
     def write(line: str) -> None:
-        Path(path).parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "a", encoding="utf-8") as handle:
-            handle.write(line)
+        try:
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "a", encoding="utf-8") as handle:
+                handle.write(line)
+        except (OSError, ValueError) as exc:
+            say_unwritten(path, exc)
+            raise
 
     write_line(write, clean(text))
 
