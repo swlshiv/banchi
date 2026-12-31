@@ -57,7 +57,6 @@ DEBT34 Categories and products never expire, on a membership claim this store ca
 DEBT39 the public demo refuses every box map move
 DEBT41 Pricing never offers "Make this the rule"
 DEBT44 pokemontcg.io is deprecated (ends 2027-03-01), and `pipeline/stockimages.py` does not call it today
-DEBT48 `scripts/reap-selftest.sh` has no arm for an UNKNOWN verdict
 DEBT50 git traps hit from this checkout
 DEBT59 the refusal for an unreadable claim does not say where to release it
 DEBT60 the demo builds with Hide unpullable forced off

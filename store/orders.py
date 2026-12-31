@@ -197,7 +197,7 @@ SPAN_PULL, SPAN_FILL, SPAN_CLOSED = "pull", "fill", "closed"
 # completion. A shipped order stays open until it is stood down or completed.
 # HAND-AUTHORED AND CLOSED, exactly like `FILL_REASONS` and `CLOSE_REASONS` above
 # — see `scripts/docs-audit.py:check_terminal_statuses`, which pins this set against its own
-# claim in `docs/decisions/D063-…md`, in both directions, because `make docs-audit` answers
+# claim in D63, in both directions, because `make docs-audit` answers
 # from the tree alone (`make lan-check`'s reasoning: no live store is ever read by it) and so
 # cannot compare this against the DISTINCT strings a real feed has actually sent.
 #
