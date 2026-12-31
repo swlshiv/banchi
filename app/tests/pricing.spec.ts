@@ -60,7 +60,7 @@ const RUN = '2026-08-30-box7-01'
 type Wire = { method: string; path: string; body: unknown }
 
 /** One stubbed answer: `status` 200 keeps it; anything else is a refusal with its `code` and `message`. */
-type TickAnswer = { status: number; code?: string; message?: string }
+type TickAnswer = { status: number; code?: string; message?: string; revision?: string; moved?: boolean }
 
 /** `GET /pipeline/sends` for a store that has sent nothing. */
 const SENDS_NONE = { sends: [], unconfirmed: { copies: 0, stamps: [] }, due: false, check_at: null, now: '2026-09-24T12:00:00+00:00' }
@@ -421,6 +421,8 @@ async function open(
     /** Answers `POST /pricing/ticks`, one tick's press. Default: the server keeps it. A refusal names its code and message,
      *  and may wait on a promise, so a case can look at the row before the server answers. */
     ticks?: (body: Record<string, unknown>) => TickAnswer | Promise<TickAnswer>
+    /** The digest of the kept ticks the worklist answers (`ticks_revision`), asked at each read. Absent: the key is left off. */
+    ticksRevision?: () => string
     /** `GET /pipeline/runs` answers a 503 while this says true. */
     runsDown?: () => boolean
     /** `GET /pricing` answers the save's own revision, `rev-2`, once a `PUT /pricing` is in the wire, as the server does.
@@ -733,7 +735,7 @@ async function open(
       contentType: 'application/json',
       body: JSON.stringify(
         answer.status === 200
-          ? { ok: true, kept: Object.keys(ticks).length, dropped: drop.length, ticked }
+          ? { ok: true, kept: Object.keys(ticks).length, dropped: drop.length, ticked, revision: answer.revision, moved: answer.moved }
           : { error: { code: answer.code ?? 'refused', message: answer.message ?? 'The server said no.' } },
       ),
     })
@@ -918,6 +920,7 @@ async function open(
         floor: '0.40',
         ...(options.unreachable === undefined ? {} : { unreachable: typeof options.unreachable === 'function' ? options.unreachable() : options.unreachable }),
         ...(options.live === undefined ? {} : { live: typeof options.live === 'function' ? options.live(wire) : options.live }),
+        ...(options.ticksRevision === undefined ? {} : { ticks_revision: options.ticksRevision() }),
       }),
     })
   })
@@ -14783,7 +14786,8 @@ test('an answered Send reads the worklist and the saved prices once each, after 
 
 test('a kept tick or untick reads neither the prices worklist nor the saved prices, and the box stays as pressed', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
-  await open(page, { live: ONE_LIST_LIVE })
+  let kept = 'ticks-1'
+  const wire = await open(page, { live: ONE_LIST_LIVE, ticksRevision: () => kept, ticks: () => ({ status: 200, revision: (kept = `${kept}+`), moved: false }) })
   const sent = recordSent(page)
   const iono = listGroup(page, 'Needs You').getByRole('checkbox', { name: 'Send the new price for Iono' })
   /* Two presses, one after the other: a read the first one owed has left by the time the second is answered. */
@@ -14797,7 +14801,65 @@ test('a kept tick or untick reads neither the prices worklist nor the saved pric
   const after = readsAfterWrite(sent, 'POST', '/pricing/ticks')
   expect(after, 'a kept tick read the whole prices worklist').not.toContain('/pipeline/pricing')
   expect(after, 'a kept tick read the saved prices').not.toContain('/pricing')
+  const seen = ticksPosts(wire).map((post) => (post.body as { seen?: string }).seen)
+  expect(seen, 'each press names the kept ticks last laid: the worklist read, then the answer of the press before it').toEqual(['ticks-1', 'ticks-1+'])
 })
+
+/* ANOTHER TAB OR DEVICE unticks Gardevoir after this screen loaded. The stub is the server's own rule: a press whose `seen`
+   is not the digest of the kept ticks is answered `moved`. In the second case the read that press owes fails once. */
+for (const readFails of [false, true]) {
+  test(`one list: kept ticks: an untick made in another tab comes in with a tick press${readFails ? ', also after the read of the list failed' : ''}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const held: Record<string, boolean> = {}
+    let digest = 'ticks-1'
+    const wire = await open(page, {
+      live: () => ONE_LIST_LIVE.map((one) => (held[one.sku] === undefined ? one : { ...one, ticked: held[one.sku] })),
+      ticksRevision: () => digest,
+      ticks: (body) => {
+        const moved = body.seen !== undefined && body.seen !== digest
+        for (const [id, one] of Object.entries((body.ticks ?? {}) as Record<string, { on: boolean }>)) held[id] = one.on
+        digest = `${digest}+`
+        return { status: 200, revision: digest, moved }
+      },
+    })
+    const sent = recordSent(page)
+    const iono = listGroup(page, 'Needs You').getByRole('checkbox', { name: 'Send the new price for Iono' })
+    const gardevoir = page.getByRole('checkbox', { name: 'Send the new price for Gardevoir ex' })
+    await expect(gardevoir, 'precondition: Gardevoir starts ticked').toBeChecked()
+    await expect(pressNaming(page, { changes: 1 }), 'precondition: the send carries one price change, Gardevoir').toBeVisible()
+    held['9000002'] = false
+    digest = 'other-tab'
+
+    let failNext = readFails
+    await page.route(/\/pipeline\/pricing(\?|$)/, async (route) => {
+      if (!failNext) return route.fallback()
+      failNext = false
+      await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
+    })
+    await iono.click()
+    if (readFails) {
+      await expect.poll(() => failNext, { message: 'the press that found the ticks changed read the list' }).toBe(false)
+      await afterPaint(page)
+      await iono.click()
+    }
+    await expect(gardevoir, 'the untick made in another tab is drawn after the press').not.toBeChecked()
+    await expect(iono, 'the box pressed here stays as pressed').toBeChecked({ checked: !readFails })
+    if (readFails) await expect(page.getByRole('button', { name: /^Send [^]*price change/ }), 'the send carries no price change').toHaveCount(0)
+    else await expect(pressNaming(page, { changes: 1 }), 'the send carries one price change, Iono, and not Gardevoir').toBeVisible()
+
+    /* THE READ TOOK THE NEW DIGEST, so the next press names it and reads nothing. */
+    const presses = ticksPosts(wire).length
+    const readDigest = digest
+    const answered = page.waitForResponse((response) => response.url().endsWith('/pricing/ticks'))
+    const reads = () => sent.filter((one) => one.method === 'GET' && one.path === '/pipeline/pricing').length
+    const before = reads()
+    await iono.click()
+    await answered
+    await afterPaint(page)
+    expect((ticksPosts(wire)[presses]?.body as { seen?: string }).seen, 'the next press names the digest the list read answered').toBe(readDigest)
+    expect(reads(), 'and it reads the list no more').toBe(before)
+  })
+}
 
 test('a saved price re-reads the saved prices and never the prices worklist', async ({ page }) => {
   await open(page)

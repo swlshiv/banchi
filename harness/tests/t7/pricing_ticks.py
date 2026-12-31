@@ -736,7 +736,42 @@ def check_send_drops_a_tick_whose_suggestion_is_gone(checks: Checks) -> None:
                          "the send drops Articuno's tick, whose suggestion is gone, and no tick is left on disk")
 
 
+def check_ticks_say_when_another_writer_moved_them(checks: Checks) -> None:
+    """A press that names the digest of the kept ticks its screen last read answers `moved` false, and true once
+    another tab or device has written one since. This runs on both branches of the worklist, which carries the digest."""
+    tick = {"price": "2.20", "asking": "2.50", "group": SUGGESTED}
+    other = {"price": "2.06", "asking": "3.00", "group": NEEDS_YOU, "on": True}
+    for with_run in (False, True):
+        where = "with a run on disk" if with_run else "with no run on disk"
+        checks.note("")
+        checks.note(f"TICKS, MOVED — a press says when another writer changed the kept ticks, {where}")
+        with run_folder() as run, isolated_home(run), _served() as port:
+            _world(checks, with_run=with_run)
+            with _case(checks, f"ticks moved: {where}"):
+                def digest():
+                    return _json(request(port, "GET", PRICING_PATH)[1]).get("ticks_revision")
+
+                def press(seen, sku, row):
+                    return _post(port, {"ticks": {sku: row}, "drop": [], "seen": seen})[1]
+
+                loaded = digest()
+                checks.ok(bool(loaded), f"the worklist answers ticks_revision ({where})", str(loaded))
+                first = press(loaded, DUNSPARCE_SKU, {**tick, "on": True})
+                checks.equal(first.get("moved"), False,
+                             f"a press that names the worklist's digest, with no other writer, answers moved false ({where})")
+                checks.equal(first.get("revision"), digest(),
+                             f"and answers the digest the next worklist read carries ({where})")
+                checks.equal(press(None, DUNSPARCE_REVERSE_SKU, other).get("moved"), False,
+                             f"a press that names no digest answers moved false ({where})")
+                stale = press(first.get("revision"), DUNSPARCE_SKU, {**tick, "on": False})
+                checks.equal(stale.get("moved"), True,
+                             f"after another writer's press, the screen's old digest answers moved true ({where})")
+                checks.equal(press(stale.get("revision"), DUNSPARCE_SKU, {**tick, "on": True}).get("moved"), False,
+                             f"and the digest that press answered is current again ({where})")
+
+
 CHECKS = (
+    check_ticks_say_when_another_writer_moved_them,
     check_group_flip_does_not_carry_a_tick,
     check_send_ticked_flag_needs_a_kept_tick,
     check_send_drops_a_tick_whose_suggestion_is_gone,
