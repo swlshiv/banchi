@@ -721,14 +721,16 @@ async function open(
     const body = route.request().postDataJSON() as Record<string, unknown>
     wire.push({ method: 'POST', path: '/pricing/ticks', body })
     const answer: TickAnswer = (await options.ticks?.(body)) ?? { status: 200 }
-    const ticks = (body.ticks ?? {}) as Record<string, unknown>
-    const drop = (body.drop ?? []) as unknown[]
+    const ticks = (body.ticks ?? {}) as Record<string, { on: boolean }>
+    const drop = (body.drop ?? []) as string[]
+    /* `ticked`: how the tick of each card sent stands now, and no other card's (`do_pricing_ticks`). */
+    const ticked = Object.fromEntries([...Object.entries(ticks).map(([sku, one]) => [sku, one.on]), ...drop.map((sku) => [sku, null])])
     await route.fulfill({
       status: answer.status,
       contentType: 'application/json',
       body: JSON.stringify(
         answer.status === 200
-          ? { ok: true, kept: Object.keys(ticks).length, dropped: drop.length }
+          ? { ok: true, kept: Object.keys(ticks).length, dropped: drop.length, ticked }
           : { error: { code: answer.code ?? 'refused', message: answer.message ?? 'The server said no.' } },
       ),
     })
@@ -14241,7 +14243,7 @@ test('a restore of the last clear the server refuses with a 4xx keeps the server
    refusal puts the row back to what the server holds and reads nothing else, so the worklist, which carries each row's `ticked`,
    is not read again. Each case asserts that a GET of /pipeline/pricing was sent after the tick's POST. */
 /* WHICH READS A WRITE OWES. A Send that answered re-reads the worklist and the saved prices once, through its own reload.
-   A kept tick re-reads the worklist and no price. A price save re-reads the saved prices and no worklist. Each case waits
+   A kept tick reads neither. A price save re-reads the saved prices and no worklist. Each case waits
    for the read it expects, then states what else left after the write. */
 test('an answered Send reads the worklist and the saved prices once each, after the send', async ({ page }) => {
   const wire = await open(page)
@@ -14258,16 +14260,22 @@ test('an answered Send reads the worklist and the saved prices once each, after 
   expect(priced.sort(), 'the reads after the Send are the worklist and the saved prices, each once').toEqual(['/pipeline/pricing', '/pricing'])
 })
 
-test('a kept tick re-reads the prices worklist and never the saved prices', async ({ page }) => {
+test('a kept tick or untick reads neither the prices worklist nor the saved prices, and the box stays as pressed', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
-  const wire = await open(page, { live: ONE_LIST_LIVE })
+  await open(page, { live: ONE_LIST_LIVE })
   const sent = recordSent(page)
-  await listGroup(page, 'Needs You').getByRole('checkbox', { name: 'Send the new price for Iono' }).click()
-  await expect.poll(() => ticksPosts(wire).length, { message: 'the tick reached the server' }).toBe(1)
-  await expect.poll(() => readAfterPost(sent, '/pricing/ticks', '/pipeline/pricing'), {
-    message: 'the kept tick is followed by a read of the prices worklist',
-  }).toBe(true)
-  expect(readsAfterWrite(sent, 'POST', '/pricing/ticks'), 'a kept tick read the saved prices').not.toContain('/pricing')
+  const iono = listGroup(page, 'Needs You').getByRole('checkbox', { name: 'Send the new price for Iono' })
+  /* Two presses, one after the other: a read the first one owed has left by the time the second is answered. */
+  for (const on of [true, false]) {
+    const answered = page.waitForResponse((response) => response.url().endsWith('/pricing/ticks'))
+    await iono.click()
+    await answered
+    await afterPaint(page)
+    await expect(iono, `the box stays ${on ? 'ticked' : 'unticked'} once the server has answered`).toBeChecked({ checked: on })
+  }
+  const after = readsAfterWrite(sent, 'POST', '/pricing/ticks')
+  expect(after, 'a kept tick read the whole prices worklist').not.toContain('/pipeline/pricing')
+  expect(after, 'a kept tick read the saved prices').not.toContain('/pricing')
 })
 
 test('a saved price re-reads the saved prices and never the prices worklist', async ({ page }) => {
@@ -16602,6 +16610,145 @@ for (const width of [1440, 820]) {
     await expect(rowByPriceField(page, 'Ahri').locator('.pricing-reason'), 'the listing at the rule is given no line').toHaveCount(0)
   })
 }
+
+/* REASON LINES THAT ARE CUT, `count` of them: each listing loads with short words, and a rule press brings words far past its box. */
+const OVERLONG = `Market up 18% since listed, and ${'this sentence runs on well past the line the load drew for it, '.repeat(4)}so it is cut.`
+async function openCutLines(page: Page, count: number): Promise<(at: number) => string> {
+  /* The names carry the count, so a price typed on one list is not held for the other. */
+  const card = (at: number) => `Card ${count}-${at}`
+  const wire = await open(page, {
+    decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: {} },
+    skus: [sku()],
+    live: (seen) =>
+      Array.from({ length: count }, (_, at) => ({
+        ...listing(String(9100000 + count * 100 + at), card(at), 'suggested', '3.40', underUndercut(seen) ? '3.70' : '3.90'),
+        reason: underUndercut(seen) ? OVERLONG : 'Market up.',
+        reason_room: TRIGGERS,
+      })),
+  })
+  await answerSavedCorpus(page, wire)
+  await expect(page.getByRole('textbox', { name: `Price for ${card(0)}`, exact: true })).toHaveValue('3.90')
+  await pressUndercut(page, { field: card(0), value: '3.70' })
+  await expect(page.locator('.pricing-reason-words[data-cut]'), 'control: every listing has a cut line').toHaveCount(count)
+  return card
+}
+
+test('a typed price with its Enter, and a tick, lay the page out no more times with 24 reason lines than with 4', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Performance.enable')
+  const layouts = async () => (await cdp.send('Performance.getMetrics')).metrics.find((one) => one.name === 'LayoutCount')!.value
+  const measure = async (count: number) => {
+    await page.goto('about:blank')
+    const card = await openCutLines(page, count)
+    const first = page.getByRole('textbox', { name: `Price for ${card(0)}`, exact: true })
+    await first.focus()
+    await settleMotion(page)
+    await afterPaint(page)
+    let before = await layouts()
+    await page.keyboard.type('3.75')
+    await page.keyboard.press('Enter')
+    await expect(first, 'the Enter moved on to the next box').not.toBeFocused()
+    await afterPaint(page)
+    const enter = (await layouts()) - before
+    await settleMotion(page)
+    before = await layouts()
+    const answered = page.waitForResponse((response) => response.url().endsWith('/pricing/ticks'))
+    await sendTick(page, card(2)).click()
+    await answered
+    await afterPaint(page)
+    return { enter, tick: (await layouts()) - before }
+  }
+  const few = await measure(4)
+  const many = await measure(24)
+  /* Six over the smaller list is room for the float, the focus and a toast. A layout per line is twenty more. */
+  expect.soft(many.enter, `a price typed and entered: ${few.enter} layouts with 4 lines, ${many.enter} with 24`).toBeLessThanOrEqual(few.enter + 6)
+  expect(many.tick, `one tick: ${few.tick} layouts with 4 lines, ${many.tick} with 24`).toBeLessThanOrEqual(few.tick + 6)
+})
+
+test('a window made narrower or wider cuts a reason line anew, to the lines its box holds', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await openCutLines(page, 1)
+  const words = page.locator('.pricing-reason-words')
+  const cut = () =>
+    words.evaluate((el: HTMLElement) => ({
+      cut: el.dataset['cut'] === 'true',
+      clamp: Number(el.style.webkitLineClamp),
+      lines: Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)),
+    }))
+  const held: number[] = []
+  for (const width of [1440, 820, 1440]) {
+    await setViewport(page, { width, height: 900 })
+    await expect
+      .poll(async () => {
+        const at = await cut()
+        return at.cut && at.clamp === at.lines ? 'cut to its box' : `clamped to ${at.clamp} lines in a box of ${at.lines}`
+      }, { message: `the line at ${width} wide` })
+      .toBe('cut to its box')
+    held.push((await cut()).lines)
+  }
+  expect(held[1], 'control: the narrow box holds another count of lines, so a stale cut would show').not.toBe(held[0])
+})
+
+/* THE SHELF RULE IS TRIED ONLY ON THE SHELF. A browser tries a rule on every element its last part can name, unless that part or an
+   ancestor of it asks for a class the page does not hold. So a rule of the shelf's bar that ends in a bare `button` after a sibling
+   is tried on every button of this screen, on every change of style. */
+test('no rule of the shelf bar is tried on the buttons of Pricing', async ({ page }) => {
+  await open(page)
+  await expect(field(page)).toBeVisible()
+  const read = await page.evaluate(() => {
+    /* The parts of one selector, subject first, each with the combinator on its left. Text in brackets is not split. */
+    const parts = (selector: string) => {
+      const found: { compound: string; right: string }[] = []
+      let depth = 0
+      let compound = ''
+      for (const char of selector.trim().replace(/\s*([>+~])\s*/g, '$1')) {
+        if (char === '(' || char === '[') depth += 1
+        if (char === ')' || char === ']') depth -= 1
+        if (depth === 0 && /[\s>+~]/.test(char)) {
+          found.unshift({ compound, right: char })
+          compound = ''
+        } else compound += char
+      }
+      const all = [{ compound, right: '' }, ...found]
+      return all.map((part, at) => ({ compound: part.compound, left: all[at + 1]?.right ?? '' }))
+    }
+    const list = (text: string) => {
+      const out = ['']
+      let depth = 0
+      for (const char of text) {
+        if (char === '(' || char === '[') depth += 1
+        if (char === ')' || char === ']') depth -= 1
+        if (depth === 0 && char === ',') out.push('')
+        else out[out.length - 1] += char
+      }
+      return out
+    }
+    let rules = 0
+    const tried: string[] = []
+    const walk = (all: CSSRuleList) => {
+      for (const rule of Array.from(all)) {
+        if (rule instanceof CSSStyleRule) {
+          rules += 1
+          for (const selector of list(rule.selectorText).filter((one) => one.includes('.shelf-mode-bar'))) {
+            let gated = false
+            for (const part of parts(selector)) {
+              const outer = part.compound.replace(/\([^)]*\)|\[[^\]]*\]/g, '')
+              if ((outer.match(/[.#][\w-]+/g) ?? []).some((name) => document.querySelector(name) === null)) gated = true
+              if (part.left !== ' ' && part.left !== '>') break
+            }
+            if (!gated) tried.push(selector.trim())
+          }
+        }
+        if ('cssRules' in rule) walk((rule as CSSGroupingRule).cssRules)
+      }
+    }
+    for (const sheet of Array.from(document.styleSheets)) walk(sheet.cssRules)
+    return { rules, tried }
+  })
+  expect(read.rules, 'control: the style rules of the app are read').toBeGreaterThan(500)
+  expect(read.tried, 'these rules are tried on the elements of Pricing').toEqual([])
+})
 
 /* A RULE PRESS GROWS NO ROW (D313). It drops the tick on a row's suggestion, so the saved price stands again, far under
  * market; and a listing with nothing to add stops being suggested. Neither row gains a line or words before the next load. */
