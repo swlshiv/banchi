@@ -2384,6 +2384,7 @@ for (const width of [1440, 820]) {
     const panel = page.locator('[data-bn-pick-panel]')
     await expect(page.locator('.revenue-table tbody tr')).toHaveCount(3)
 
+    await settleMotion(page)
     await press.evaluate((el) => el.scrollIntoView({ block: 'start' }))
     await press.click()
     await expect(panel).toBeVisible()
