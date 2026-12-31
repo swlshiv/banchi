@@ -937,7 +937,7 @@
   /* The place wraps between its parts, never inside one. Each dot hangs in the gap before its part, so no line ends
      with one, and a part that starts a line hangs its dot past the left edge, where it is cut. Only that edge cuts: a
      box name wider than the column still shows whole. */
-  .ff-where .ff-place { display: flex; flex-wrap: wrap; column-gap: var(--bn-5); clip-path: inset(-1em -100vmax -1em 0); }
+  .ff-where .ff-place { display: flex; flex-wrap: wrap; column-gap: var(--bn-5); }
   .ff-place > .ff-place-elem { position: relative; }
   .ff-place > .ff-place-elem:not(:first-child)::before { position: absolute; right: 100%; width: var(--bn-5); margin: 0; text-align: center; }
 }
