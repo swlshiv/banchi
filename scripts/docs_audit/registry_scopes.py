@@ -1318,12 +1318,26 @@ def _yaml_job_block(text: str, name: str) -> Optional[str]:
 #: What the pass recorder's own gate step must read: the six conditions a tree needs before a
 #: browser-tested record may be written for it. `{job}` is the classifier's job.
 _RECORD_GATE_ANSWER = "steps.gate.outputs.record == 'true'"
+#: The checkout and the shard times warning may also run off a pull request: neither writes a record.
+_RECORD_OR_OFF_PR = f"({_RECORD_GATE_ANSWER} || github.event_name != 'pull_request')"
 
 
 def _never_runs(step: str) -> bool:
     """A step under `if: false` never runs, so no gate need hold it. Such a step is how a job
     downloads claude-settings for the hang stop."""
     return re.search(r"^ {8}if: false\s*$", step, re.M) is not None
+
+
+def _writes_no_record(step: str) -> bool:
+    """A step that may take the wider gate, read off its own keys: its `uses:` is the checkout, or a
+    command of its `run:` is the shard times warning. Text a step only prints does not count."""
+    if re.search(r"^(?: {8})?uses:\s*actions/checkout@", step, re.M):
+        return True
+    lines = step.split("\n")
+    return any(
+        command.startswith("python3 scripts/browser-scope.py shard-drift ")
+        for i, line in enumerate(lines) if (key := re.match(r"(?: {8})?run:\s*(.*)$", line))
+        for command in _run_body(lines, i, 8, key.group(1)))
 
 
 def _recorder_findings(where: str, passed: str, job: Optional[str]) -> List[Tuple[str, str]]:
@@ -1388,7 +1402,8 @@ def _recorder_findings(where: str, passed: str, job: Optional[str]) -> List[Tupl
         # A step-level `if:` sits at the step's own key indent (8 spaces), never inside a block
         # scalar or a `with:` map, which are indented deeper.
         own = re.search(r"^ {8}if:\s*(.+?)\s*$", step, re.M)
-        if own is None or own.group(1) != _RECORD_GATE_ANSWER:
+        allowed = (_RECORD_GATE_ANSWER, _RECORD_OR_OFF_PR) if _writes_no_record(step) else (_RECORD_GATE_ANSWER,)
+        if own is None or own.group(1) not in allowed:
             kind = "upload step" if "upload-artifact" in step else "step"
             out.append((where, (
                 f"`design-check-passed` {kind} `{label}` is not gated on `{_RECORD_GATE_ANSWER}`.\n"

@@ -22,7 +22,9 @@ WHAT THIS PROVES, on the plan the browser matrix reads (`plan_shards`, `shard`, 
   `shards=` line when git cannot make the diff.
 - `file_imports` reads an import that follows a `/*` held by a `//` comment, a string or a template literal.
 - `drift_warning` names the worst specs and the refresh command when the table's plan is far out of balance on the
-  measured times, and says nothing when it is close or the run is partial. `shard-drift` prints it as a
+  measured times and the table is really wrong: more than 0.10 of the run's time is misplaced (half the sum over
+  the specs of |measured share - table share|). It says nothing when the plan is close, when one slow runner
+  unbalances a plan from a table that is still right, or when the run is partial. `shard-drift` prints it as a
   `::warning::` line and in the step summary, and exits 0.
 
 WHY THIS IS A FILE OF ITS OWN. The in-file `selftest` of `browser-scope.py` (a 70 s run) holds the older plan
@@ -638,6 +640,20 @@ def drift_cases() -> None:
             ok(got == "", f"run-to-run noise of 10% per spec says nothing (seed {seed}): {got!r}")
             got = warn(specs, new, {name: secs * 1.5 for name, secs in new.items()}, SHARDS)
             ok(got == "", f"a runner half as fast again on every spec moves no shard, so it says nothing: {got!r}")
+            whole = [p for p in bs.plan_shards(specs, SHARDS, new) if not p.part][1]
+            slow = {Path(s).name for s in whole.specs}
+            one_slow = {name: secs * (1.3 if name in slow else 1) for name, secs in new.items()}
+            slow_cost = bs.spec_cost(specs, one_slow)
+            ratio = (max(sum(slow_cost[s] for s in p.specs) / (p.part[1] if p.part else 1)
+                         for p in bs.plan_shards(specs, SHARDS, new))
+                     / max(p.load for p in bs.plan_shards(specs, SHARDS, one_slow)))
+            table_cost = bs.spec_cost(specs, new)
+            share = sum(abs(slow_cost[s] / sum(slow_cost.values()) - table_cost[s] / sum(table_cost.values()))
+                        for s in specs) / 2
+            ok(ratio > 1.15 and share <= 0.10,
+               f"scope: one slow runner plans {ratio:.2f} x the best with {share:.3f} of the time misplaced")
+            got = warn(specs, new, one_slow, SHARDS)
+            ok(got == "", f"one slow runner unbalances the plan but the table is right, so it says nothing: {got!r}")
             lacks = {name: secs for name, secs in new.items() if name != "codes.spec.ts"}
             got = warn(specs, lacks, new, SHARDS)
             ok(got == "", f"one small spec the table lacks says nothing: {got!r}")
