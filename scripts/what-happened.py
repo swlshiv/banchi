@@ -4,25 +4,29 @@
   python3 scripts/what-happened.py [screen] <date | from..to> [HH:MM] [--span 15]
 
 Dates and times are US Central. With HH:MM it shows everything within --span minutes either side of it. A
-date or a range alone shows the worst presses, loads, slow inputs, freezes, slow requests and errors.
-With a screen, the browser's lines for other screens are left out.
+date or a range alone shows the worst presses, loads, slow inputs, freezes, slow requests and errors, and
+says how many other records it left out. With a screen, the browser's lines for other screens are left out.
 
-It reads the main checkout, from a worktree too, and the store read-only. It writes nothing, and prints at
-most 200 lines of the records, each scrubbed of secrets.
+It reads the main checkout, from a worktree too, and the store read-only. A record that it could not read is
+named as unknown, with the reason. It writes nothing, and prints at most 200 lines of the records, each
+scrubbed of secrets.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fnmatch
 import json
 import os
 import re
 import sqlite3
+import stat
 import subprocess
 import sys
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
-from typing import Dict, List, NamedTuple, Optional, Tuple
+from typing import Dict, Iterator, List, NamedTuple, Optional, Tuple
 
 TREE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TREE))
@@ -86,17 +90,41 @@ def local(moment: datetime) -> str:
     return f"{moment.astimezone(clock.CENTRAL):%Y-%m-%d %H:%M:%S.%f}"[:-3]
 
 
-def main_checkout() -> Path:
-    """The checkout that holds the live store: the parent of git's common folder, from a worktree too."""
+class Unread(Dict[str, List[str]]):
+    """Each record that could not be read, with its reasons. The answer names them, and only an answer with
+    none of them says that there is nothing."""
+
+    def add(self, record: str, reason: str) -> None:
+        self.setdefault(record, []).append(reason)
+
+    @contextlib.contextmanager
+    def reading(self, record: str, why: str = "it could not be read") -> Iterator[None]:
+        """Every read of a record stands inside this: a read that fails is unknown, never empty."""
+        try:
+            yield
+        except (OSError, ValueError, sqlite3.Error, files.StoreError, db.TooManyRaces) as exc:
+            self.add(record, f"{why} ({type(exc).__name__}: {exc})")
+
+    def lines(self) -> List[str]:
+        return [
+            f"{record}: unknown, {reasons[0]}"
+            + (f", and {len(reasons) - 1} more like it." if len(reasons) > 1 else ".")
+            for record, reasons in self.items()
+        ]
+
+
+def main_checkout() -> Tuple[Path, str]:
+    """`(the checkout that holds the live store, why git did not say)`: the parent of git's common folder,
+    from a worktree too. Where git does not say, this checkout, and the reason."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     try:
         found = subprocess.run(
             ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=TREE, env=env,
             capture_output=True, text=True, check=True, timeout=30,
         ).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return TREE
-    return Path(found).parent if found else TREE
+    except (OSError, subprocess.SubprocessError) as exc:
+        return TREE, f"{type(exc).__name__}: {str(getattr(exc, 'stderr', None) or exc).strip()}"
+    return (Path(found).parent, "") if found else (TREE, "git printed no folder")
 
 
 def roots(main: Path) -> Dict[str, Path]:
@@ -140,16 +168,32 @@ def line_entry(record: records.Record, at: datetime, rest: str) -> Entry:
 # ------------------------------------------------------------------------------------ the records
 
 
-def paths_of(record: records.Record, where: Dict[str, Path]) -> List[Path]:
-    """The record's files, oldest turned one first."""
-    root = where[record.root]
-    found = sorted(root.glob(record.path)) if "*" in record.path else [root / record.path]
+def paths_of(record: records.Record, where: Dict[str, Path], unread: Unread) -> List[Path]:
+    """The record's files, oldest turned one first. A folder or file not made yet is none."""
+    found = [where[record.root]]
+    for part in Path(record.path).parts:
+        if "*" not in part:
+            found = [folder / part for folder in found]
+            continue
+        listed: List[Path] = []
+        for folder in found:
+            # Not `glob`, which takes a folder that it cannot list for an empty one.
+            with unread.reading(record.name), contextlib.suppress(FileNotFoundError, NotADirectoryError):
+                listed += sorted(folder / name for name in os.listdir(folder) if fnmatch.fnmatch(name, part))
+        found = listed
     if record.kind == records.LINES:
         found = [records.turned(path, n) for path in found for n in range(records.TURNED_KEPT, 0, -1)] + found
-    return [path for path in found if path.is_file()]
+    present = []
+    for path in found:
+        with unread.reading(record.name), contextlib.suppress(FileNotFoundError, NotADirectoryError):
+            if stat.S_ISREG(path.stat().st_mode):
+                present.append(path)
+    return present
 
 
-def read_lines(record: records.Record, paths: List[Path], window: Window) -> Tuple[List[Entry], List[Path], Optional[datetime]]:
+def read_lines(
+    record: records.Record, paths: List[Path], window: Window, unread: Unread
+) -> Tuple[List[Entry], List[Path], Optional[datetime]]:
     """`(entries in the window, files with no line times, the record's first time)`. A line with no time
     of its own takes the time of the line before it."""
     entries: List[Entry] = []
@@ -157,16 +201,17 @@ def read_lines(record: records.Record, paths: List[Path], window: Window) -> Tup
     first: Optional[datetime] = None
     for path in paths:
         at: Optional[datetime] = None
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            for raw in handle:
-                moment, rest = records.read_line(raw.rstrip("\n"))
-                if moment is not None:
-                    at = aware(moment)
-                    first = at if first is None else min(first, at)
-                if at is not None and rest.strip() and window.holds(at):
-                    entries.append(line_entry(record, at, rest.strip()))
-        if at is None and path.stat().st_size:
-            untimed.append(path)
+        with unread.reading(record.name):
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                for raw in handle:
+                    moment, rest = records.read_line(raw.rstrip("\n"))
+                    if moment is not None:
+                        at = aware(moment)
+                        first = at if first is None else min(first, at)
+                    if at is not None and rest.strip() and window.holds(at):
+                        entries.append(line_entry(record, at, rest.strip()))
+            if at is None and path.stat().st_size:
+                untimed.append(path)
     return entries, untimed, first
 
 
@@ -176,7 +221,9 @@ def line_count(path: Path) -> int:
     return data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
 
 
-def file_entry(record: records.Record, paths: List[Path], where: Path, window: Window) -> List[Entry]:
+def file_entry(
+    record: records.Record, paths: List[Path], where: Path, window: Window, unread: Unread
+) -> List[Entry]:
     """One entry for a record with no line times: each file's name, its time and its line count. A file
     holds nothing of the window if it was last written before it, and one named for its moment only if
     that moment is inside. Of the files written after the window, the first one may have run through it."""
@@ -190,9 +237,12 @@ def file_entry(record: records.Record, paths: List[Path], where: Path, window: W
             if not window.holds(at):
                 continue
         else:
-            at = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
-            if at < window.start:
+            written: Optional[datetime] = None
+            with unread.reading(record.name):
+                written = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+            if written is None or written < window.start:
                 continue
+            at = written
         dated.append((at, path))
     dated.sort()
     inside = [one for one in dated if one[0] <= window.end]
@@ -201,9 +251,13 @@ def file_entry(record: records.Record, paths: List[Path], where: Path, window: W
         return []
     named = []
     for at, path in held[-NAMED_FILES:]:
-        count = line_count(path)
-        named.append(f"{os.path.relpath(path, where)}, written {local(at)[:16]}, {count} line{'' if count == 1 else 's'}")
-    more = f", and {len(held) - NAMED_FILES} more files" if len(held) > NAMED_FILES else ""
+        with unread.reading(record.name):
+            count = line_count(path)
+            named.append(
+                f"{os.path.relpath(path, where)}, written {local(at)[:16]}, {count} line{'' if count == 1 else 's'}")
+    if not named:
+        return []
+    more = f", and{len(held) - NAMED_FILES} more files" if len(held) > NAMED_FILES else ""
     return [Entry(held[-1][0], record.name, f"no line times: {'; '.join(named)}{more}", "file")]
 
 
@@ -304,42 +358,44 @@ def read_table(
     return entries, first
 
 
-def read_stamps(record: records.Record, paths: List[Path], window: Window) -> List[Entry]:
+def read_stamps(record: records.Record, paths: List[Path], window: Window, unread: Unread) -> List[Entry]:
     entries = []
     for path in paths:
-        if datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) < window.start:
-            continue  # written before the window: it holds no stamp of it
-        try:
+        with unread.reading(record.name, f"{path.parent.name}/{path.name} could not be read"):
+            if datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) < window.start:
+                continue  # written before the window: it holds no stamp of it
             held = json.loads(path.read_text("utf-8"))
-        except (OSError, ValueError):
-            continue
-        for key, value in held.items() if isinstance(held, dict) else ():
-            if (key == "at" or key.endswith("_at")) and isinstance(value, str):
-                at = clock.parse(value.replace("Z", "+00:00"))
-                if at is not None and window.holds(at):
-                    entries.append(Entry(at, record.name, f"{path.parent.name} {key}", "event"))
+            if not isinstance(held, dict):
+                raise ValueError("it holds no JSON object")
+            for key, value in held.items():
+                if (key == "at" or key.endswith("_at")) and isinstance(value, str):
+                    at = clock.parse(value.replace("Z", "+00:00"))
+                    if at is not None and window.holds(at):
+                        entries.append(Entry(at, record.name, f"{path.parent.name} {key}", "event"))
     return entries
 
 
-def gather(main: Path, window: Window) -> Tuple[List[Entry], List[str]]:
-    """Every record's entries in the window, and what a reader has to know about the records."""
+def gather(main: Path, window: Window, lost: str) -> Tuple[List[Entry], List[str], bool]:
+    """Every record's entries in the window, what a reader has to know about the records, and whether any
+    of them is unknown. `lost` is why git did not name the main checkout."""
     where = roots(main)
     entries: List[Entry] = []
     notes: List[str] = []
+    unread = Unread()
+    if lost:
+        moved = {"tree"} if os.environ.get(files.HOME_ENV, "").strip() else {"tree", "home", "store"}
+        unread.add(", ".join(r.name for r in records.RECORDS if r.root in moved and r.kind != records.NEVER),
+                   f"git did not name the main checkout, so only {main} was read ({lost})")
     store = where["home"] / files.INVENTORY_DIRNAME / db.DB_NAME
     conn, cards = None, Cards({}, {}, {}, [])  # no store, or cards that could not be read
-    if store.is_file():
-        try:
-            conn = db.open_read_only(store)
-        except (sqlite3.Error, OSError, db.TooManyRaces) as exc:
-            tables = ", ".join(r.name for r in records.RECORDS if r.kind in (records.TABLE, records.EPOCH_TABLE))
-            notes.append(f"{tables}: unknown, the store could not be read ({type(exc).__name__}: {exc}).")
+    with unread.reading(", ".join(r.name for r in records.RECORDS if r.root == "store"),
+                        "the store could not be read"):
+        store.stat()  # no store is unknown, never empty, and the open must not make one
+        conn = db.open_read_only(store)
     try:
         if conn is not None:
-            try:
+            with unread.reading("cards", "so an event may name no card"):
                 cards = read_cards(conn)
-            except (sqlite3.Error, ValueError, files.StoreError) as exc:
-                notes.append(f"cards: unknown, so an event may name no card ({type(exc).__name__}: {exc}).")
         for record in records.RECORDS:
             first = None
             if record.kind == records.UNREAD:
@@ -349,27 +405,24 @@ def gather(main: Path, window: Window) -> Tuple[List[Entry], List[str]]:
                 continue
             elif record.kind in (records.TABLE, records.EPOCH_TABLE):
                 if conn is not None:
-                    try:
+                    with unread.reading(record.name, "the store could not be read"):
                         found, first = read_table(record, conn, window, cards)
                         entries += found
-                    except sqlite3.Error as exc:
-                        notes.append(f"{record.name}: unknown, the store could not be read "
-                                     f"({type(exc).__name__}: {exc}).")
             else:
-                paths = paths_of(record, where)
+                paths = paths_of(record, where, unread)
                 if record.kind == records.LINES:
-                    found, untimed, first = read_lines(record, paths, window)
-                    entries += found + file_entry(record, untimed, where[record.root], window)
+                    found, untimed, first = read_lines(record, paths, window, unread)
+                    entries += found + file_entry(record, untimed, where[record.root], window, unread)
                 elif record.kind == records.STAMPS:
-                    entries += read_stamps(record, paths, window)
+                    entries += read_stamps(record, paths, window, unread)
                 else:
-                    entries += file_entry(record, paths, where[record.root], window)
+                    entries += file_entry(record, paths, where[record.root], window, unread)
             if first is not None and first > window.start:
                 notes.append(f"{record.name} starts {local(first)[:16]}, later than asked.")
     finally:
         if conn is not None:
             conn.close()
-    return entries, notes
+    return entries, unread.lines() + notes, bool(unread)
 
 
 # ------------------------------------------------------------------------------------ the answer
@@ -417,13 +470,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     except ValueError as exc:
         parser.error(str(exc))
 
-    main_tree = main_checkout()
+    main_tree, lost = main_checkout()
     records.secrets(main_tree / ".env")  # the live checkout's settings, so its secrets are cut too
-    entries, notes = gather(main_tree, window)
+    entries, notes, unknown = gather(main_tree, window, lost)
     if screen:
         entries = [e for e in entries if e.screen in ("", screen)]
+    left_out = 0
     if moment is None:
+        held = len(entries)
         entries = [e for e in entries if e.kind in WORST]
+        left_out = held - len(entries)
         shown, which = worst(entries), "the worst of each kind"
     else:
         shown = sorted(entries, key=lambda e: abs(e.at - moment))[:CAP]
@@ -431,8 +487,15 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     for entry in sorted(shown, key=lambda e: e.at):
         print(records.clean(f"{local(entry.at)} {entry.record} {entry.text}"))
-    if not shown:
-        print("nothing in the records for that time")
+    others = f"{left_out} other record{'' if left_out == 1 else 's'}"
+    see = "give one date and a time (HH:MM) to see them"
+    if left_out and not shown:
+        print(f"no errors or slow lines in {'what was read' if unknown else 'that time'}, and {others}: {see}")
+    elif left_out:
+        print(f"left out {others}: {see}")
+    elif not shown:
+        print("no line found in what was read, so this is not the whole answer" if unknown
+              else "nothing in the records for that time")
     if len(entries) > len(shown):
         print(f"cut {len(entries) - len(shown)} lines: the {len(shown)} shown are {which}")
     for note in notes:

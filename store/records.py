@@ -7,6 +7,8 @@ A Python file that writes a log of its own anywhere else fails `make docs-audit`
 A line is `<UTC time in ms> <text>`, with every secret cut out of it, at most 2 KB long. The server,
 the reader's worker and `match prepare` get that form for all they print (`stamp_output`).
 
+A log line never stops what it reports on: every one is written through `write_line`.
+
 THE STANDARD LIBRARY ONLY AT MODULE SCOPE, AND NOTHING FROM `store`: the reader's watcher
 (`identify/sweep.py`) loads this file by its path, because it must not import the `store` package.
 """
@@ -243,11 +245,33 @@ def open_append(path: Path, *, text: bool = False):
     return open(path, "ab", buffering=0)  # noqa: SIM115 — the caller holds it
 
 
+_lost: list = [0, ""]  # how many log lines could not be written since one last was, and why
+
+
+def write_line(write: Callable[[str], object], line: str) -> None:
+    """Hand `line`, with its newline, to `write`. A write that fails (a full disk, a closed or unwritable
+    file) is counted and not raised, and the first one that works again says how many lines were lost.
+    For a log only: a command whose output is its answer must raise."""
+    try:
+        write(line + "\n")
+    except (OSError, ValueError) as exc:  # ValueError: a closed file
+        _lost[:] = _lost[0] + 1, str(exc)
+        return
+    if _lost[0]:
+        with contextlib.suppress(OSError, ValueError):  # still owed: the next line says it
+            write(entry(f"{_lost[0]} lines were not written: {_lost[1]}") + "\n")
+            _lost[:] = 0, ""
+
+
 def append(path: Path, text: str) -> None:
     """One line, in the caller's own time form, to a job's log: scrubbed, cut and written once."""
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a", encoding="utf-8") as handle:
-        handle.write(clean(text) + "\n")
+
+    def write(line: str) -> None:
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(line)
+
+    write_line(write, clean(text))
 
 
 # --------------------------------------------------------------------------- all a process prints
@@ -280,6 +304,7 @@ class _Turnover:
 
     def __init__(self, path: Path, size: int) -> None:
         self.path, self.size = path, size
+        self._owed = False  # the log was renamed, and no new one is open yet
         self.prune()
 
     @classmethod
@@ -297,21 +322,35 @@ class _Turnover:
             self.turn()
 
     def turn(self) -> None:
-        """`.1` to `.5`, and the two standard descriptors onto a new file, so a child's and a library's
-        output follows."""
-        try:
-            for number in range(TURNED_KEPT - 1, 0, -1):
-                with contextlib.suppress(FileNotFoundError):
-                    os.replace(turned(self.path, number), turned(self.path, number + 1))
-            os.replace(self.path, turned(self.path, 1))
-            handle = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
-            os.dup2(handle, 1)
-            os.dup2(handle, 2)
-            os.close(handle)
-        except OSError:
-            pass  # a full or read-only disk: the next try is another 10 MB away
+        """`.1` to `.5`, then a new log. Nothing moves while a new one is owed: the lines are going into
+        `.1`, which must not move on."""
+        if not self._owed:
+            try:
+                for number in range(TURNED_KEPT - 1, 0, -1):
+                    with contextlib.suppress(FileNotFoundError):
+                        os.replace(turned(self.path, number), turned(self.path, number + 1))
+                os.replace(self.path, turned(self.path, 1))
+                self._owed = True
+            except OSError:
+                pass  # a full or read-only disk: the next try is another 10 MB away
         self.size = 0
+        self.reopen()
         self.prune()
+
+    def reopen(self) -> None:
+        """The two standard descriptors onto a new log, so a child's and a library's output follows. Asked
+        before every line: an open that failed after the rename is tried again, and until it works the
+        lines go on into `.1`."""
+        if not self._owed:
+            return
+        with contextlib.suppress(OSError):
+            handle = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+            try:
+                os.dup2(handle, 1)
+                os.dup2(handle, 2)
+                self._owed = False
+            finally:
+                os.close(handle)
 
     def prune(self) -> None:
         oldest = time.time() - TURNED_DAYS * 86400
@@ -370,11 +409,15 @@ class _Gate:
             self._put(stream, f'dropped dropped={dropped} like="{shape[:200]}"')
 
     def _put(self, stream, text: str) -> None:
-        line = entry(text) + "\n"
-        stream.write(line)
-        stream.flush()
+        def write(line: str) -> None:
+            stream.write(line)
+            stream.flush()
+            if self._turnover is not None:
+                self._turnover.wrote(len(line.encode("utf-8", "replace")))
+
         if self._turnover is not None:
-            self._turnover.wrote(len(line.encode("utf-8", "replace")))
+            self._turnover.reopen()
+        write_line(write, entry(text))
 
     def close(self) -> None:
         """Write what is held back: a line with no newline, and the counts of dropped lines."""
@@ -400,7 +443,8 @@ class _Stamped:
             self.write(line)
 
     def flush(self) -> None:
-        self._stream.flush()
+        with contextlib.suppress(OSError, ValueError):  # a log never stops its caller (`write_line`)
+            self._stream.flush()
 
     def __getattr__(self, name: str):
         return getattr(self._stream, name)

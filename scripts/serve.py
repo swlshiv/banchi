@@ -450,7 +450,7 @@ def _rotate(path: Path) -> None:
 
 def log(message: str) -> None:
     stamp = time.strftime("%Y-%m-%d %H:%M:%S")
-    print(records.clean(f"[{stamp}] {message}"), flush=True)
+    records.write_line(lambda line: print(line, end="", flush=True), records.clean(f"[{stamp}] {message}"))
 
 
 # ---------------------------------------------------------------------------- spawning
