@@ -8,7 +8,7 @@ import type { Page } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { setViewport } from './phoneSwitch'
 import { afterPaint, settleMotion } from './motionSettled'
-import { connectCanvasCamera, linesSaying } from './canvasCamera'
+import { connectCanvasCamera, installCanvasCamera, linesSaying } from './canvasCamera'
 import { armMotion, CARD, GAP_LUMA, injectScene } from './dispenserRig'
 
 /* SUB-BOX CAPTURE, LANE B — the Capture screen's own section picker
@@ -258,25 +258,7 @@ async function open(
   let holdLimit = Infinity
   let six: 'undeclared' | 'empty-last' | null = options.six ?? null
 
-  await page.addInitScript(() => {
-    const canvas = document.createElement('canvas')
-    canvas.width = 640
-    canvas.height = 360
-    const context = canvas.getContext('2d')
-    if (context !== null) {
-      context.fillStyle = 'rgb(180,180,180)'
-      context.fillRect(0, 0, 640, 360)
-    }
-    const stream = canvas.captureStream(30)
-    const media = navigator.mediaDevices as unknown as {
-      enumerateDevices: () => Promise<unknown[]>
-      getUserMedia: () => Promise<MediaStream>
-    }
-    media.enumerateDevices = async () => [
-      { deviceId: 'canvas', kind: 'videoinput', label: 'Canvas Cam Link', groupId: 'g' },
-    ]
-    media.getUserMedia = async () => stream
-  })
+  await installCanvasCamera(page)
 
   // THE FIRST FRAME GRAB, HELD ON REQUEST. `doCapture` awaits `camera.grabFrameJpeg()` before it
   // counts a save out, and the grab's first await is `createImageBitmap(video)` (useCamera.ts).
@@ -1537,25 +1519,7 @@ test('an older server with no sections_detail[].div still lets U reach the divid
   page,
 }) => {
   const wire = { closes: [] as { div: string | null }[] }
-  await page.addInitScript(() => {
-    const canvas = document.createElement('canvas')
-    canvas.width = 640
-    canvas.height = 360
-    const context = canvas.getContext('2d')
-    if (context !== null) {
-      context.fillStyle = 'rgb(180,180,180)'
-      context.fillRect(0, 0, 640, 360)
-    }
-    const stream = canvas.captureStream(30)
-    const media = navigator.mediaDevices as unknown as {
-      enumerateDevices: () => Promise<unknown[]>
-      getUserMedia: () => Promise<MediaStream>
-    }
-    media.enumerateDevices = async () => [
-      { deviceId: 'canvas', kind: 'videoinput', label: 'Canvas Cam Link', groupId: 'g' },
-    ]
-    media.getUserMedia = async () => stream
-  })
+  await installCanvasCamera(page)
   await page.route(/\/games$/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(GAMES) }),
   )
@@ -2144,6 +2108,27 @@ test.describe('Capture asks about a new section after a pause', () => {
     await expect(ask(page), 'the ask does not return before the next 10-second pause').not.toBeVisible()
     await page.clock.runFor(1_000)
     await expect(askFor(page, 15), 'the ask returns at the next pause, with the count moved on').toBeVisible()
+  })
+
+  test('a replayed capture does not restart the 10-second pause: it saved no new card', async ({ page }) => {
+    await page.clock.install()
+    await open(page, { spans: sectionsHolding([5, 5, 13]) })
+    const saved = page.waitForResponse((r) => r.request().method() === 'POST' && /\/capture$/.test(r.url()))
+    await captureAs(page, 24)
+    const first = (await (await saved).json()) as Record<string, unknown>
+    await page.clock.runFor(6_000)
+
+    // The server holds this id already: it answers the first card again, with `created: false`.
+    await page.route(/\/capture$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...first, created: false }) }),
+    )
+    const replayed = page.waitForResponse((r) => r.request().method() === 'POST' && /\/capture$/.test(r.url()))
+    await page.keyboard.press('c')
+    await (await replayed).finished()
+    await afterPaint(page)
+
+    await page.clock.runFor(4_000)
+    await expect(askFor(page, 14), 'the ask 10 seconds after the card that was saved').toBeVisible()
   })
 
   test('Not Now hides the ask until 10 more cards are in the section', async ({ page }) => {
