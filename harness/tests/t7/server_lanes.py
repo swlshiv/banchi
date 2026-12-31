@@ -2432,8 +2432,40 @@ def _plant_events(copy: Path, events: list) -> None:
         conn.close()
 
 
-def _event(at: datetime, event: str, position: str, name: str, **extra) -> dict:
-    return {"at": at.isoformat(timespec="milliseconds"), "event": event, "position": position, "name": name, **extra}
+def _event(at: datetime, event: str, position: str, name: str = "", **extra) -> dict:
+    """A history line. A real line most often holds no `name`, so none is written unless one is given."""
+    line = {"at": at.isoformat(timespec="milliseconds"), "event": event, "position": position, **extra}
+    return {**line, "name": name} if name else line
+
+
+def _plant_unnamed_events(copy: Path) -> None:
+    """Event lines with no name of their own, and the cards and SKU that the store names them by. Card 5/1
+    was removed at 05:12 UTC, so each card behind it slid down one place."""
+    conn = db.connect(copy / "inventory")
+    try:
+        conn.execute("INSERT INTO skus (key, product_name, payload) VALUES ('T7-SKU-SOLD', 'Trinity Force', '{}')")
+        conn.executemany(
+            "INSERT INTO cards (key, name, cid, captured_at, payload) VALUES (?, ?, ?, ?, '{}')",
+            [(key, name, cid, at.isoformat()) for key, name, cid, at in (
+                ("7/680", "Occupant Now", None, _utc(30, 5, 0)),
+                ("8/9", "Cid Card", "t7-cid-8", _utc(30, 5, 0)),
+                ("5/1", "First Slid", None, _utc(30, 5, 0)),
+                ("5/2", "Slid Card", None, _utc(30, 5, 0)),
+                ("5/3", "Wrong Neighbor", None, _utc(30, 5, 0)),
+                ("6/1", "Newcomer", None, _utc(30, 5, 20)),
+            )])
+        db.append_events(conn, [
+            _event(_utc(30, 5, 11), "sold", "7/680", sku="T7-SKU-SOLD"),
+            _event(_utc(30, 5, 11), "captured", "8/1", cid="t7-cid-8"),
+            _event(_utc(30, 5, 11), "corrected", "5/3"),
+            _event(_utc(30, 5, 11), "parked", "6/1"),
+            _event(_utc(30, 5, 12), "removed", "5/1"),
+            _event(_utc(30, 5, 12), "renumbered", "5/1", box=5, count=2, **{"from": 1}),
+            # The line a shifted card gets at its new place, with the removal's own stamp.
+            _event(_utc(30, 5, 12), "identified", "5/2", renumbered_from="5/3"),
+        ])
+    finally:
+        conn.close()
 
 
 def _plant_postings(copy: Path, posted: list) -> None:
@@ -2497,6 +2529,7 @@ def check_what_happened_answers_for_a_time(checks: Checks) -> None:
     cookie = "TCGAuthTicket_Production=t7" + uuid.uuid4().hex
     with _checkout() as (copy, env):
         _plant_night(copy, cookie)
+        _plant_unnamed_events(copy)
         store = copy / "inventory" / "store.sqlite"
         before = hashlib.sha256(store.read_bytes()).hexdigest()
         code, said = _what_happened(copy, env, "2026-12-29", "23:10")
@@ -2533,6 +2566,18 @@ def check_what_happened_answers_for_a_time(checks: Checks) -> None:
         "with a screen it leaves out the other screens' presses", pricing[-900:])
     checks.ok("/too-early" in wide and "/too-late" in wide, "--span widens the time it reads", wide[-900:])
     checks.equal(after, before, "the store is read and not changed")
+    for event, position, card, what in (
+        ("sold", "7/680", "Trinity Force", "by its SKU, not by the card at its place now"),
+        ("captured", "8/1", "Cid Card", "by its card id, wherever the card stands now"),
+        ("corrected", "5/3", "Slid Card", "by the card that stood there, followed through a later removal"),
+        ("identified", "5/2", "Slid Card", "by its new place, where it was written for a shifted card"),
+    ):
+        line = next((ln for ln in said.splitlines() if f" events {event} {position}" in ln), "")
+        checks.ok(line.endswith(f"{position} {card}"), f"an event with no name of its own is named {what}",
+                  line or said[-900:])
+    reused = next((ln for ln in said.splitlines() if " events parked 6/1" in ln), "")
+    checks.ok(reused.endswith("parked 6/1"), "and names no card that took its place afterwards",
+              reused or said[-900:])
     checks.ok("/in-span" in from_worktree, "from a worktree it still reads the main checkout", from_worktree[-900:])
     checks.ok(
         any("price-postings" in ln and "T7-SKU-NIGHT" in ln and "12.34" in ln for ln in said.splitlines()),
@@ -2573,7 +2618,15 @@ def check_what_happened_over_days_and_in_bulk(checks: Checks) -> None:
         job.parent.mkdir(parents=True, exist_ok=True)
         job.write_text("2026-12-29T21:00:00 t7 ordinary verdict\n"
                        "2026-12-29T21:00:01 error, nothing published: RuntimeError()\n"
-                       "2026-12-29T21:00:02 stopped, nothing published: t7-halt\n", "utf-8")
+                       "2026-12-29T21:00:02 stopped, nothing published: t7-halt\n"
+                       # The words of a job that worked, then of two faults that are near to them.
+                       "2026-12-29T21:00:03 archive sweep: written 62166 bucket(s) folded in across 3 commit(s), "
+                       "never deleting one this pass did not mention\n"
+                       "2026-12-29T21:00:04 daily prices: 900 rows saved for 2026-12-29, 0 group(s) failed\n"
+                       "2026-12-29T21:00:05 every sku asked for came back with an answer or a known reason it could "
+                       "not\n"
+                       "2026-12-29T21:00:06 daily prices: 900 rows saved for 2026-12-29, 10 group(s) failed\n"
+                       "2026-12-29T21:00:07 t7-host did not answer within 30s\n", "utf-8")
         _plant_postings(copy, [(_utc(20, 18, 0), "T7-SKU-FIRST", "1.00")])
         (copy / ".serve" / "capture.log").write_text("".join((
             slow(_utc(20, 18, 0), "/first-ever"),
@@ -2603,8 +2656,16 @@ def check_what_happened_over_days_and_in_bulk(checks: Checks) -> None:
         ("capture server exited (1).", "the supervisor's line for a server that exited"),
         ("error, nothing published: RuntimeError()", "a job that failed with an error"),
         ("stopped, nothing published: t7-halt", "a job that stopped itself"),
+        ("10 group(s) failed", "a price job with ten groups that failed"),
+        ("t7-host did not answer", "a host that did not answer"),
     ):
         checks.ok(text in day, f"a bare date lists {what}", day[-900:])
+    for text, what in (
+        ("did not mention", "a sweep that was written"),
+        (", 0 group(s) failed", "a price job with no group that failed"),
+        ("a known reason it could not", "a sweep that has an answer for every SKU"),
+    ):
+        checks.ok(bool(day) and text not in day, f"a bare date does not list the success line of {what}", day[-900:])
     checks.ok(
         bool(day) and "t7 ordinary verdict" not in day and "/t7-search" not in day,
         "and neither an ordinary job line nor a request that was answered, whatever words its query holds",
@@ -2655,10 +2716,73 @@ def check_what_happened_names_every_record(checks: Checks) -> None:
     checks.ok(
         "verdict of price-refresh-daily" in said and "verdict of demo-mirror-daily" in said,
         "a daily job's verdict shows at its local time", said[-900:])
-    checks.ok("trace" in said.lower(), "it says that it cannot read a motion trace", said[-900:])
+    checks.ok(
+        "motion trace: this command cannot read one, because it is in the browser tab; "
+        "use Save Trace and hand the file over." in said.splitlines(),
+        "it says that it cannot read a motion trace, why, and what to do", said[-900:])
     checks.ok(
         bool(said) and "guard-command-text" not in said and "unprinted-body" not in said,
         "and it prints no line of the dev guards' log or of a file it gave one entry", said[-900:])
+
+
+def check_what_happened_with_a_store_it_cannot_read(checks: Checks) -> None:
+    checks.note("")
+    checks.note("WHAT HAPPENED — a damaged store is reported as unknown, and every log is still read")
+    stamp, between = _product_line_shape()
+
+    def unknown(said: str, record: str) -> bool:
+        return any(record in ln.split(": unknown", 1)[0] and ": unknown" in ln for ln in said.splitlines())
+
+    with _checkout() as (copy, env):
+        (copy / ".serve").mkdir(exist_ok=True)
+        (copy / ".serve" / "capture.log").write_text(
+            f"{stamp(_utc(30, 5, 10))}{between}slow request: GET /still-read total=8.50s\n", "utf-8")
+        _plant_events(copy, [_event(_utc(30, 5, 11), "captured", "3:117", "Charizard ex")])
+        _plant_postings(copy, [(_utc(30, 5, 11), "T7-SKU-NIGHT", "12.34")])
+        store = copy / "inventory" / "store.sqlite"
+        _, healthy = _what_happened(copy, env, "2026-12-29", "23:10")
+
+        conn = db.connect(copy / "inventory")
+        try:
+            conn.execute("INSERT INTO events (at, event, position, payload) VALUES (?, 'removed', '9/1', 'not json')",
+                         (_utc(28, 5, 0).isoformat(),))
+        finally:
+            conn.close()
+        cards_code, cards_said = _what_happened(copy, env, "2026-12-29", "23:10")
+
+        conn = db.connect(copy / "inventory")
+        try:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            size = conn.execute("PRAGMA page_size").fetchone()[0]
+            page = conn.execute("SELECT rootpage FROM sqlite_master WHERE name = 'price_postings'").fetchone()[0]
+        finally:
+            conn.close()
+        with open(store, "r+b") as handle:
+            handle.seek((page - 1) * size)
+            handle.write(b"\xff" * size)
+        table_code, table_said = _what_happened(copy, env, "2026-12-29", "23:10")
+
+        for side in (Path(f"{store}-wal"), Path(f"{store}-shm")):
+            side.unlink(missing_ok=True)
+        store.write_bytes(b"t7 this is not a database\n" * 400)
+        whole_code, whole_said = _what_happened(copy, env, "2026-12-29", "23:10")
+    checks.ok(
+        "Charizard ex" in healthy and "T7-SKU-NIGHT" in healthy and ": unknown" not in healthy,
+        "(control) a sound store is read, and nothing in it is called unknown", healthy[-900:])
+    checks.ok(
+        cards_code == 0 and unknown(cards_said, "cards") and "/still-read" in cards_said
+        and "T7-SKU-NIGHT" in cards_said,
+        "cards that cannot be read are called unknown, and the rest is shown", f"{cards_code}: {cards_said[-900:]}")
+    checks.ok(
+        table_code == 0 and unknown(table_said, "price-postings") and "Charizard ex" in table_said,
+        "a damaged table is called unknown, not shown as empty, and the others are read",
+        f"{table_code}: {table_said[-900:]}")
+    checks.ok(
+        whole_code == 0 and "/still-read" in whole_said and "Traceback" not in whole_said,
+        "with a store that is not a database it still answers from the logs", f"{whole_code}: {whole_said[-900:]}")
+    checks.ok(
+        unknown(whole_said, "events") and unknown(whole_said, "price-postings"),
+        "and it says that the store's records are unknown", whole_said[-900:])
 
 
 CHECKS = (
@@ -2683,4 +2807,5 @@ CHECKS = (
     check_what_happened_answers_for_a_time,
     check_what_happened_over_days_and_in_bulk,
     check_what_happened_names_every_record,
+    check_what_happened_with_a_store_it_cannot_read,
 )
