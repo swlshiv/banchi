@@ -222,6 +222,12 @@ function listingNamed(off: NonNullable<QueueEntryWire['listing_off']>): Segment[
   ]
 }
 
+/* Whether a row's name holds the read one as whole words, as the person reads the two on screen. */
+function carriesName(rowName: string, name: string): boolean {
+  const words = (s: string) => ` ${s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `
+  return words(rowName).includes(words(name))
+}
+
 /* One sentence per reason. A claim is drawn as a word; its pipeline spelling is kept on the
  * segment so the title still greps against the run report. */
 function sentence(entry: QueueEntryWire): Segment[] {
@@ -245,8 +251,8 @@ function sentence(entry: QueueEntryWire): Segment[] {
   const only = soleCondition(entry.candidates)
 
   switch (shownReason(entry)) {
-    /* A card offered rows says what they are, and never that there is no listing above them. The rows are found by
-     * the name, and on a card with a free reader's pick by the picture too (`pipeline/join.py` `_guessed_rows`). */
+    /* A card offered rows never says that there is no listing above them. The rows are guesses from the name or the
+     * free reader's picks (`pipeline/join.py` `_guessed_rows`), so only rows that visibly hold the name are said to. */
     case 'no_catalog_row': {
       if (entry.candidates.length === 0) {
         return number === null
@@ -258,9 +264,9 @@ function sentence(entry: QueueEntryWire): Segment[] {
           ? [say('No collector number was read. ')]
           : [say('TCGplayer has no listing for '), value(number), say('. ')]
       if (name === null) return [...head, say('Check each card against the photograph.')]
-      return entry.read.matcher_pick
-        ? [...head, say('Each of these cards carries the name '), cardName(name), say(' or looks like the photograph.')]
-        : [...head, say('These cards carry the name '), cardName(name), say(', or one spelled almost like it.')]
+      return entry.candidates.every((row) => carriesName(row.name, name))
+        ? [...head, say('These cards carry the name '), cardName(name), say('.')]
+        : [...head, say('The name read is '), cardName(name), say('. Check each card against the photograph.')]
     }
 
     case 'number_unread_name_matched': {
@@ -2392,9 +2398,14 @@ export function ReviewQueue() {
   /* The reason lens, in a FIXED order: by label, so a chip the operator reaches for by
    * position stays where it was after every answer. Only the count badge moves. */
   const shape = useMemo(() => {
-    const tallies = new Map<string, number>()
-    for (const row of everyone) tallies.set(row.entry.reason, (tallies.get(row.entry.reason) ?? 0) + 1)
-    return [...tallies].sort((a, b) => reasonLabel(a[0]).localeCompare(reasonLabel(b[0])) || a[0].localeCompare(b[0]))
+    const tallies = new Map<string, { n: number; offers: boolean }>()
+    for (const { entry } of everyone) {
+      const tally = tallies.get(entry.reason) ?? { n: 0, offers: false }
+      tallies.set(entry.reason, { n: tally.n + 1, offers: tally.offers || entry.candidates.length > 0 })
+    }
+    return [...tallies]
+      .map(([reason, { n, offers }]) => ({ reason, n, label: reasonLabel(reason, offers) }))
+      .sort((a, b) => a.label.localeCompare(b.label) || a.reason.localeCompare(b.reason))
   }, [everyone])
   /* THE LENS KEEPS ITS ROOM (D313): once two reasons drew it, an answer that leaves one reason moves no row up. */
   const [lensStood, setLensStood] = useState(false)
@@ -2402,7 +2413,7 @@ export function ReviewQueue() {
   const lens = shape.length > 1 || reasonFilter !== null || tie || (lensStood && everyone.length > 0)
   /* The reason lens is the kit's one filter control (filters-are-one-kit-control): one facet, one pick. */
   const reasonFacets = useMemo<FilterFacet[]>(
-    () => [{ key: 'reason', label: 'Reason', multiple: false, options: shape.map(([reason, n]) => ({ value: reason, label: reasonLabel(reason), text: reasonLabel(reason), count: n })) }],
+    () => [{ key: 'reason', label: 'Reason', multiple: false, options: shape.map(({ reason, n, label }) => ({ value: reason, label, text: label, count: n })) }],
     [shape],
   )
 
@@ -3566,7 +3577,7 @@ function Card({
     <section className="review-card">
       <div className="review-stage">
         <Photo row={row} absent={photoAbsent} onAbsent={onPhotoAbsent} wellRef={wellRef} width={photoWidth} />
-        <p className="review-next" title={next === null ? undefined : `${text(next.entry.read.name) ?? 'not identified'} ${priceText(next.entry.market)} ${reasonLabel(next.entry.reason)}`}>
+        <p className="review-next" title={next === null ? undefined : `${text(next.entry.read.name) ?? 'not identified'} ${priceText(next.entry.market)} ${reasonLabel(next.entry.reason, next.entry.candidates.length > 0)}`}>
           {next === null ? (
             <span className="review-next-empty">Last</span>
           ) : (
@@ -4513,7 +4524,7 @@ function Waiting({
                   <PositionLabel label={row.entry.label} flow="run" />
                 </span>
                 <span className="review-row-reason" title={row.entry.reason}>
-                  {reasonLabel(shownReason(row.entry))}
+                  {reasonLabel(shownReason(row.entry), row.entry.candidates.length > 0)}
                 </span>
                 {/* No `parked` pill: every row under the rule below is parked, and the rule
                     says so once rather than on each of them. */}

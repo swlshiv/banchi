@@ -132,7 +132,10 @@ export function isRetiredReason(reason: string): boolean {
   return RETIRED_REASON_LABELS[reason] !== undefined
 }
 
-export function reasonLabel(reason: string): string {
+/* `offersRows` is whether the entry offers candidate rows. A card with no listing may be one of the rows it is
+ * offered (`pipeline/join.py` `_guessed_rows`), so its label may not say that there is none. */
+export function reasonLabel(reason: string, offersRows = false): string {
+  if (offersRows && reason === 'no_catalog_row') return 'Listing not matched'
   return REASON_LABELS[reason] ?? RETIRED_REASON_LABELS[reason] ?? reason
 }
 
