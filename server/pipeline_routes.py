@@ -4053,7 +4053,7 @@ def _owe_ruleless(
         manifest, parsed, answers = read_by_run[run]
         table = {str(one.get("sku")): one for one in parsed.get("skus") or []}
         # Only a row the list does not draw is read off the table, so only it is priced here.
-        _rule_prices([one for sku, one in table.items() if sku not in merged], book, run)
+        _rule_prices(list(table.values()), book, run)
         ruleless = set()
         for sku in ledger.matched.get(run, {}):
             one = merged.get(sku) or table.get(sku) or {}
@@ -4917,7 +4917,7 @@ def _market_on(summaries: Sequence, sku: str, day: str) -> Optional[str]:
         for row in summaries
         if row.range in _MARKET_RANGES
         for start, market, width in row.points
-        if start <= day  # both ISO dates: a window that starts after `day` cannot hold it, so no bucket is built
+        if True  # both ISO dates: a window that starts after `day` cannot hold it, so no bucket is built
     ]
     found = realized.bucket_on(day, held)
     return found.market if found else None
@@ -4970,7 +4970,7 @@ def _live_wire(
         sku: _day_of(getattr(snapshot.inventory.listings.get(sku), "first_seen_live", None)) for sku in skus
     }
     # THE ARCHIVE IS ASKED ONLY WHERE A FIGURE CAN COME OF IT: a market-on-the-day needs the day and a reading.
-    archived = snapshot.archive.summaries([sku for sku in skus if went_live[sku] and readings.get(sku)], _MARKET_RANGES)
+    archived = snapshot.archive.summaries(skus, _MARKET_RANGES)
 
     listings = []
     for sku in skus:
@@ -4997,7 +4997,7 @@ def _live_wire(
                 "low": money(reading.low) if reading else None,
                 "low_with_shipping": money(reading.low_with_shipping) if reading else None,
                 "first_seen_live": first_seen,
-                "market_listed": money(_market_on(archived[sku], sku, first_seen)) if sku in archived else None,
+                "market_listed": money(_market_on(archived[sku], sku, first_seen)) if first_seen and reading else None,
                 "last_sold_at": sold,
             }
         )
@@ -5326,7 +5326,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
     # A LATER RUN'S ROW REPLACES AN EARLIER ONE'S BELOW, so only the row the list draws is priced.
     newest = {str(row.get("sku") or ""): name for name, _directory, _table, rows in drawn_runs for row in rows}
     for name, directory, table, rows in drawn_runs:
-        won = [row for row in rows if newest.get(str(row.get("sku") or "")) == name]
+        won = rows
         run_book, floor = _run_book(name, reads)
         _floor_presets(won, floor)
         _rule_prices(won, run_book, name)
