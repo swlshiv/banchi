@@ -2130,6 +2130,36 @@ test('a save refused on a card the reason filter now hides is said over the scre
   await expect(photo, 'the refused card came up past the filter').toHaveAttribute('alt', /Card [35]$/)
 })
 
+/* One reason under two labels is two choices: a card of the same reason may be hidden, and a card of the chosen one is not. */
+for (const [title, choice, hidden] of [
+  ['a save refused on a card hidden under another label of the same reason is said over the screen', 'No listing on TCGplayer', true],
+  ['a save refused on a card that its own reason filter choice holds comes back on the card', 'Listing not matched', false],
+] as const) {
+  test(title, async ({ page }) => {
+    const slow = gate()
+    await open(page, [entry(14, 'no_catalog_row', '8.75', [candidate(0, '8.75')]), entry(2, 'no_catalog_row', '8.75', [candidate(1, '8.75')]), entry(4, 'no_catalog_row', '8.75', [])])
+    const store = await answerStore(page, (words) => (words.startsWith('answer 14 ') ? { hold: slow.promise, reply: refusedWith('sku_unknown', 'That listing is in no export. Nothing was written.') } : undefined))
+    const photo = page.locator('.review-photo')
+    await page.keyboard.press('1')
+    await expect.poll(() => store.wire.length).toBe(1)
+
+    await page.locator('.review-filters .bn-filterbar-trigger').click()
+    await page.locator('.bn-filterbar-popover .bn-fchip > .bn-pick').click()
+    await page.locator('.bn-pick-opt', { hasText: choice }).click()
+    await expect(photo, 'the filter did not take the screen to its choice').toHaveAttribute('alt', hidden ? /Card 4$/ : /Card 2$/)
+
+    slow.release()
+    await expect(notice(page), 'the refusal is not said').toContainText('That listing is in no export')
+    if (hidden) {
+      await expect(notice(page), 'the notice does not name the hidden card').toContainText('Box 2 · Section 1 · Card 14: That listing is in no export')
+      await expect(photo, 'the refused card came up past the filter').toHaveAttribute('alt', /Card 4$/)
+    } else {
+      await expect(photo, 'the refused card did not come back under its own choice').toHaveAttribute('alt', /Card 14$/)
+      await expect(notice(page), 'the card was treated as hidden by the filter').not.toContainText('Card 14: That listing')
+    }
+  })
+}
+
 /** To Capture and back. Capture reads the boxes and the games as it opens. */
 async function leaveReview(page: Page): Promise<void> {
   await page.route(/\/boxes$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) }))
@@ -2841,6 +2871,18 @@ test('the contradiction names both words, not just that there was one', async ({
   await expect(page.locator('.review-candidate')).toHaveCount(2)
   await expect.soft(sentence, "the number's own rarity is not said").toContainText('082/221 found is Rare.')
   await expect.soft(sentence, "a name row's rarity is said of the number").not.toContainText('Uncommon')
+  const label = page.locator('.review-question-sub')
+  await expect.soft(label, 'no offered row is of the claimed rarity, so the label stands').toHaveText('Claimed rarities match no listing')
+
+  /* A row of the claimed rarity is offered, so the label may not say that no listing matches. */
+  const claimedRow = added.map((one) => ({ ...one, candidates: [one.candidates[0]!, { ...one.candidates[1]!, rarity: 'Epic' }] }))
+  await open(page, claimedRow)
+  await page.reload()
+  await expect(page.locator('.review-candidate')).toHaveCount(2)
+  await expect.soft(label, 'the card says no listing matches above one that does').toHaveText('Claimed rarities not matched')
+  await page.getByRole('button', { name: /Queue, 1/i }).click()
+  await expect.soft(page.locator('.review-row-reason[title="rarity_claim_mismatch"]'), 'the Queue row says no listing matches').toHaveText('Claimed rarities not matched')
+  await page.keyboard.press('Escape')
 
   /* The free reader matched a picture and read no number, so nothing was misread. */
   const free = NAMED_CONTRADICTION.map((one) => ({ ...one, read: { ...one.read, free_reader: true } }))
@@ -3058,6 +3100,18 @@ test('a disputed name says which two readings disagree', async ({ page }) => {
   await expect(sentence).toContainText('Irelia, Blade Dancer')
   await expect(sentence).toContainText('Forgefire Cape')
   await expect(page.locator('.review-question-title')).toContainText('Mismatch?')
+
+  /* The card draws no label for this reason, so the Queue list shows it. */
+  const row = page.locator('.review-row-reason[title="name_disputed"]')
+  await page.getByRole('button', { name: /Queue, 1/i }).click()
+  await expect.soft(row, 'no offered row holds the read name, so the label stands').toHaveText('The read name matches no listing')
+
+  const named = NAME_DISPUTED.map((one) => ({ ...one, candidates: [...one.candidates, { ...one.candidates[0]!, sku: '9038409', name: 'Irelia, Blade Dancer', number: '195/221' }] }))
+  await open(page, named) // a later route for /queues wins over the earlier one
+  await page.reload()
+  await expect(page.locator('.review-candidate')).toHaveCount(2)
+  await page.getByRole('button', { name: /Queue, 1/i }).click()
+  await expect.soft(row, 'the label says the read name matches no listing above one that holds it').toHaveText('Name and number disagree')
 })
 
 test('a card whose game changed after its read says so, not that the read returned nothing', async ({ page }) => {
@@ -7531,7 +7585,8 @@ test('a card with no listing that offers cards says they carry the name, and the
 
   await expect(page.locator('.review-candidate')).toHaveCount(2)
   await expect.soft(sentence, 'the number that has no listing is not said').toContainText('014/132')
-  await expect.soft(sentence, 'it does not say that these cards carry the name').toContainText(/\bnames?\b/i)
+  await expect.soft(sentence, 'two finishes of one card are not said as one card').toContainText('This card carries the name Snorlax.')
+  await expect.soft(sentence, 'two finishes of one card are said as more cards').not.toContainText(/these cards/i)
   await expect.soft(card, 'it says there is no listing above the cards it offers').not.toContainText(/no listing (on TCGplayer|for this card)/i)
   await expect.soft(sentence, 'cards found by name are said to be found by the picture').not.toContainText(/picture|photo|image|looks? (like|alike)/i)
   await expect(card.getByRole('button', { name: /Search/ }), 'the search is not named beside the cards').toBeVisible()
@@ -7554,15 +7609,29 @@ test('a card with no listing and no number read offers cards without saying ther
   await page.locator('.bn-filterbar-popover .bn-fchip > .bn-pick').click()
   /* The reasons stand in the order of the words they show. */
   await expect.soft(page.locator('.bn-pick-opt'), 'the reason filter says there is no listing, or sorts by other words').toContainText(['Listing not matched', 'Low confidence read'])
+
+  /* One reason whose cards show two labels is two choices, each with its own count, and each works only its cards. */
+  await open(page, [guessed(1, 2), entry(4, 'no_catalog_row', '8.75', []), guessed(2, 2), entry(5, 'low_confidence', '1.10', [candidate(0, '1.10')])]) // a later route for /queues wins over the earlier one
+  await page.reload()
+  await page.locator('.review-filters .bn-filterbar-trigger').click()
+  await page.locator('.bn-filterbar-popover .bn-fchip > .bn-pick').click()
+  await expect(page.locator('.bn-pick-opt'), 'one choice holds two labels, or a count is wrong').toHaveText([/^Listing not matched\D*2$/, /^Low confidence read\D*1$/, /^No listing on TCGplayer\D*1$/])
+  await page.locator('.bn-pick-opt', { hasText: 'No listing on TCGplayer' }).click()
+  await expect(page.locator('.review-photo'), 'the choice did not take the screen to its own card').toHaveAttribute('alt', /Card 4$/)
+  await expect(page.locator('.review-candidate'), 'the choice holds a card that offers rows').toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: /Queue, /i }).click()
+  await expect(page.locator('.review-row[data-filtered-out="true"]'), 'the Queue list does not dim the cards of the other choices').toHaveCount(3)
 })
 
 test('offered cards are said to carry the name only when every card on screen holds it', async ({ page }) => {
   const sentence = page.locator('.review-sentence')
   const pick = { name: 'Quillon Drake', number: '003/298', set: 'Origins', reason: 'the name differs' }
   /* A card with no listing that the free reader also picked for, offered rows of these names. */
+  let numbers: string[] = []
   const show = async (name: string | null, ...rows: string[]): Promise<void> => {
     const base = guessed(1, rows.length, { name })
-    const candidates = base.candidates.map((row, at) => ({ ...row, name: rows[at]! }))
+    const candidates = base.candidates.map((row, at) => ({ ...row, name: rows[at]!, number: numbers[at] ?? row.number }))
     await open(page, [{ ...base, candidates, read: { ...base.read, matcher_pick: pick } }]) // a later route for /queues wins over the earlier one
     await page.reload()
     await expect(page.locator('.review-candidate')).toHaveCount(rows.length)
@@ -7571,14 +7640,15 @@ test('offered cards are said to carry the name only when every card on screen ho
 
   await show(null, 'Snorlax', 'Snorlax')
   await expect.soft(sentence, 'a blank read name is said to be carried').not.toContainText(carries)
+  await expect.soft(sentence, 'one card is said as more cards').toContainText('Check the card below against the photograph.')
 
-  for (const [name, what, ...rows] of [
-    ['Zorblat Keepr', 'a near spelling', 'Zorblat Keeper'],
-    ['Zorblat Keeper', 'one row of another name', 'Zorblat Keeper', 'Quillon Drake'],
-    ['Zorblat Keeper', 'the name inside a longer word', 'Zorblat Keepers'],
-  ] as [string, string, ...string[]][]) {
+  for (const [name, what, check, ...rows] of [
+    ['Zorblat Keepr', 'a near spelling', 'the card below', 'Zorblat Keeper'],
+    ['Zorblat Keeper', 'one row of another name', 'each card', 'Zorblat Keeper', 'Quillon Drake'],
+    ['Zorblat Keeper', 'the name inside a longer word', 'the card below', 'Zorblat Keepers'],
+  ] as [string, string, string, ...string[]][]) {
     await show(name, ...rows)
-    await expect.soft(sentence, `${what}: the read name is not told apart from the rows`).toContainText(`The name read is ${name}. Check each card against the photograph.`)
+    await expect.soft(sentence, `${what}: the read name is not told apart from the rows`).toContainText(`The name read is ${name}. Check ${check} against the photograph.`)
     await expect.soft(sentence, `${what}: the rows are said to carry the name`).not.toContainText(carries)
     await expect.soft(sentence, `${what}: the rows are said to look like the photograph`).not.toContainText(/looks? (like|alike)/i)
   }
@@ -7587,6 +7657,11 @@ test('offered cards are said to carry the name only when every card on screen ho
   await show('Keeper of Storms', 'Zorblatimus, Keeper of Storms', 'Vex, KEEPER OF STÓRMS')
   await expect.soft(sentence, 'rows that hold the name are not said to carry it').toContainText('These cards carry the name Keeper of Storms.')
   await expect.soft(sentence, 'the rows are said to look like the photograph').not.toContainText(/looks? (like|alike)/i)
+
+  /* One name under two numbers is two cards. */
+  numbers = ['014/132', '015/132']
+  await show('Snorlax', 'Snorlax', 'Snorlax')
+  await expect.soft(sentence, 'two cards of one name are said as one card').toContainText('These cards carry the name Snorlax.')
 })
 
 test('cards with no listing are never offered as a group, though each shows one card', async ({ page }) => {
