@@ -717,7 +717,7 @@ test('10 captures in one sitting fetch no /photo, and each tile shows its own ca
       c.fillRect(0, 0, 640, 360)
       c.fillStyle = '#fff'
       c.fillText(String(n * 7919), 20 + (n % 500), 40 + (n % 300))
-    }, 15)
+    }, 500)
     const media = navigator.mediaDevices as unknown as { enumerateDevices: () => Promise<unknown[]>; getUserMedia: () => Promise<MediaStream> }
     const stream = canvas.captureStream(30)
     media.enumerateDevices = async () => [{ deviceId: 'canvas', kind: 'videoinput', label: 'Canvas Cam Link', groupId: 'g' }]
