@@ -18070,3 +18070,44 @@ test.describe('box panels: at 820 wide with a touch pointer', () => {
     expect(lands, 'the press target is under 40px tall: [above, below]').toEqual([true, true])
   })
 })
+
+for (const height of [900, 890, 880, 870, 860]) for (const older of [1, 2]) test(`PROBE dismissed ${height} ${older}`, async ({ page }) => {
+  await setViewport(page, { width: 820, height })
+  const told = await refusedDeleteMessage(page, older)
+  const { reasons } = await retireReasons(page)
+  const stack = () => page.evaluate(() => { const s = document.querySelector('.bn-toasts')!; const r = s.getBoundingClientRect(); return `over=${s.hasAttribute('data-over')} cell=${s.hasAttribute('data-cell')} top=${Math.round(r.top)} bottom=${Math.round(r.bottom)}` })
+  const heights = () => page.locator('.bn-toasts .bn-toast:not([data-leaving])').evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().height)))
+  const closed = `${await stack()} h=${await heights()} covered=${await covered(page, reasons)}`
+  await told.getByText('What the server said').click()
+  await settleAnimations(page)
+  await afterPaint(page)
+  const open = `${await stack()} h=${await heights()}`
+  expect(`CLOSED ${closed} OPEN ${open}`).toBe('')
+})
+
+for (const width of [820, 1440]) test(`PROBE words ${width}`, async ({ page }) => {
+  await setViewport(page, { width, height: 900 })
+  const named = Object.fromEntries(Object.entries(CARDS).map(([key, held]) => {
+    const label = held.place!.label!.replace(/^Box 2,/, 'ME01 commons,')
+    return [key, { ...held, label, place: { ...held.place!, label } }]
+  })) as Cards
+  const { store, sell } = sellableStore(named)
+  await open(page, BOXES, store, () => PRICING, movesOnSale((undo) => { if (!undo) sell('2/1') }))
+  await copyRow(page, 'ME01 commons, Section 1, Card 1').getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(receiptToast(page)).toContainText(/sold/i)
+  await settled(page)
+  await settleAnimations(page)
+  const r = await receiptToast(page).first().evaluate((el) => [el.getBoundingClientRect().width, ...[...el.querySelectorAll('.bn-toast-title, .bn-toast-body')].map((p) => { const g = document.createRange(); g.selectNodeContents(p); return `${p.textContent}|${new Set(Array.from(g.getClientRects(), (x) => Math.round(x.top))).size}|${Math.round(p.getBoundingClientRect().width)}` })].join(' ; '))
+  expect(r).toBe('')
+})
+
+for (const width of [1440, 820]) test(`PROBE tips ${width}`, async ({ page }) => {
+  await setViewport(page, { width, height: 900 })
+  await open(page)
+  await settled(page)
+  for (const chip of await page.locator('.browse-hero-chip').all()) {
+    await chip.focus()
+    const r = await chip.evaluate((el) => { const b = (x: Element) => { const q = x.getBoundingClientRect(); return [Math.round(q.left), Math.round(q.right), Math.round(q.top), Math.round(q.bottom)].join(',') }; const tip = el.querySelector('[role=tooltip]')!; return `${el.firstChild!.textContent} c=${b(el)} t=${b(tip)} p=${b(el.closest('.browse-card')!)} v=${getComputedStyle(tip).visibility}` })
+    expect.soft(r).toBe('')
+  }
+})
