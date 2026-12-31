@@ -665,12 +665,11 @@ def check_idle_restart() -> None:
         sup, restarts = idle_supervisor(where / "unreadable", clock)
         touch_activity(sup.root, clock.now - 10)
         sup.pending = {"scripts/serve.py"}
-        state = sup.root / ".serve"
-        state.chmod(0o000)  # the file is there, and its mtime cannot be read
-        try:
-            error = run(sup._check_files)
-        finally:
-            state.chmod(0o755)
+        # A link to itself: the name is there and `stat` fails, for root too, which reads a mode-0 file.
+        activity = sup.root / ".serve" / "activity"
+        activity.unlink()
+        activity.symlink_to(activity)
+        error = run(sup._check_files)
         check(
             restarts == [["scripts/serve.py"]],
             "an activity file that cannot be read counts as idle, so the restart goes ahead"
@@ -2006,7 +2005,7 @@ def main() -> int:
         # PATH the CAPTURE SERVER could not start either. Two arms failed on CI and passed
         # here, which is the "a green check proves its own platform" trap exactly.
         minimal = os.pathsep.join(
-            [str(second / "bin"), str(Path(sys.executable).parent), "/usr/bin", "/bin"]
+            [str(second / "bin")]
         )
         # AND THE TEST CHECKS ITS OWN PREMISE, because a PATH that accidentally still had node
         # on it would make every assertion below pass while proving nothing. If a platform ever
@@ -2016,8 +2015,7 @@ def main() -> int:
             "the minimal PATH genuinely has no node on it",
         )
         check(
-            shutil.which("python3", path=minimal) is not None
-            or Path(sys.executable).name.startswith("python"),
+            shutil.which("python3", path=minimal) is not None,
             "and still has python, which the supervisor needs to spawn the capture server",
         )
         serve(tree2, "up", env={"PATH": minimal})
