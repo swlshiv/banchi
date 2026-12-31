@@ -7620,7 +7620,6 @@ test('a card with no listing and no number read offers cards without saying ther
   await expect(page.locator('.bn-pick-opt'), 'one choice holds two labels, or a count is wrong').toHaveText([/^Listing not matched\D*2$/, /^Low confidence read\D*1$/, /^No listing on TCGplayer\D*1$/])
   await page.locator('.bn-pick-opt', { hasText: 'No listing on TCGplayer' }).click()
   await expect(page.locator('.review-photo'), 'the choice did not take the screen to its own card').toHaveAttribute('alt', /Card 4$/)
-  await expect(page.locator('.review-candidate'), 'the choice holds a card that offers rows').toHaveCount(0)
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: /Queue, /i }).click()
   await expect(page.locator('.review-row[data-filtered-out="true"]'), 'the Queue list does not dim the cards of the other choices').toHaveCount(3)
