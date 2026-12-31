@@ -14,6 +14,6 @@ Plan: CLAUDE.md#commands (python)
 - **One repeated line** writes at most 100 a minute, then one `dropped=` count. Request lines and slow-request lines are never dropped.
 - **The server turns `capture.log` over itself** at 10 MB, keeps five, and deletes a turned one after 14 days.
 - **A record stays apart from the one log** only where folding it in would lose something. `RECORDS` says why for each.
-- **A log written anywhere else fails** the `one log list` row of `make docs-audit`: an append-mode open, or a name ending `.log` or `.out`, outside `store/records.py`. The one exemption is a data ledger that the list names.
+- **A log written anywhere else fails** the `one log list` row of `make docs-audit`: an append-mode open, or a name ending `.log` or `.out`, outside `store/records.py`. It reads every Python file but the tests (`harness/` and the selftests). The exemptions are a data ledger that the list names (`LEDGERS`), and the writes the check names, each with its reason (`scripts/docs_audit/code_invariants.py` `LOG_WRITES_ALLOWED`).
 
 **What it cannot hold.** Job consoles, rescue logs, `.out` files and lines written before this have no line times: each is one entry. A motion trace is in the browser tab, so the command cannot read one. The check does not see a path built wholly from data and opened in `w` mode.

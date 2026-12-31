@@ -1645,7 +1645,7 @@ def _also_to_run_log(args, say):
     def both(line: str = "") -> None:
         say(line)
         with contextlib.suppress(OSError), log_records.open_append(log, text=True) as out:
-            out.write(f"{line}\n")
+            log_records.write_line(out.write, line)
 
     return both
 
