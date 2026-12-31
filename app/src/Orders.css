@@ -150,7 +150,7 @@
 /* The bar and its row of controls keep the walk button's height when no button is drawn, so an undo or a press that
    brings it back moves nothing (D313), the count line under the controls too. */
 .orders-filterbar { flex-direction: row; align-items: center; gap: var(--bn-3); min-height: var(--bn-control-h-lg); }
-.orders-filterbar .bn-filterbar-controls { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; min-height: var(--bn-control-h-lg); }
+.orders-filterbar .bn-filterbar-controls { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; }
 .orders-filterbar .bn-filterbar-lead { flex: 0 1 28rem; min-width: 10rem; max-width: 28rem; }
 .orders-filterbar .bn-filterbar-compact { flex: none; }
 /* ONE FACE FOR THE BAR'S ICONS: the search's own field edge, one square, one glyph size. Bare
