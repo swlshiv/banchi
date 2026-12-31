@@ -1,0 +1,10 @@
+{
+  "title": "The notes and debts lists are emptied",
+  "status": "doing",
+  "phase": "Audit: to do",
+  "why": "Owner, 23:06 CST, 2026-12-30: empty the notes and debt lists when the time is right, after checking that each entry is not just stale.",
+  "note": "All 189 entries are read against main first, and a second reader tries to break each verdict. A stale one is deleted with its proof, a real one is mended in a lane, and one that stays says why.",
+  "ask": null,
+  "order": 37,
+  "updatedAt": "2026-12-30T23:08:26-06:00"
+}
