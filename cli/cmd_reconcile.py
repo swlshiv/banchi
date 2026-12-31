@@ -372,10 +372,13 @@ def run_live(args, say) -> int:
             for sku in just_published
             if sku in writable.inventory.listings
         }
-    # WHEN THE STORE WAS LAST CHECKED, which the screen says after a reload.
+    # WHEN THE STORE WAS LAST CHECKED, which the screen says after a reload, and which SKUs that
+    # check read: a SKU with no row in the export, or held back, was not read.
+    read_skus = [row.sku for row in settling]
+    read_skus += [row.sku for row in report.unknown if row.sku not in just_published]
     conn = store_db.connect(files.inventory_dir())
     try:
-        store_db.set_live_checked_at(conn, as_of)
+        store_db.set_live_checked_at(conn, as_of, read_skus)
     finally:
         conn.close()
 

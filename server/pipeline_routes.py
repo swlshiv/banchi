@@ -6684,12 +6684,13 @@ def _split_counts(console: str) -> Tuple[str, Optional[dict]]:
     return console, None
 
 
-def _live_read_at() -> Optional[str]:
+def _live_read_at(sku: Optional[str] = None) -> Optional[str]:
     """When the last live check that wrote read what is live, or None where none is on record. No listing's own
-    stamp stands in for it: a sale, a delete and a retirement move those, and no check ran."""
+    stamp stands in for it: a sale, a delete and a retirement move those, and no check ran. With `sku`,
+    when the last one that read that SKU did."""
     conn = store_db.connect(files.inventory_dir())
     try:
-        return store_db.live_checked_at(conn)
+        return store_db.live_checked_at(conn, sku)
     finally:
         conn.close()
 

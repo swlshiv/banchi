@@ -94,6 +94,7 @@ ORDERS_SYNCED_AT = "orders_synced_at"
 ORDERS_SYNC_UNREAD = "orders_sync_unread"
 # The `meta` key holding when the live export of the last `reconcile --live --write` was taken. A check that
 # changes no figure moves no listing's `live_as_of`, so the listings alone cannot date it.
+# `live_checked_at:<sku>` holds the same for each SKU that export had a row for.
 LIVE_CHECKED_AT = "live_checked_at"
 # FIVE, FOR THE SAME REASON FOUR WAS. `docs/specs/stable-card-id.md` §5's warning about a
 # concurrent step landing under one number applies to every schema bump since, not only the
@@ -1749,14 +1750,25 @@ def set_orders_synced_at(conn: sqlite3.Connection, value: Optional[str]) -> None
     )
 
 
-def live_checked_at(conn: sqlite3.Connection) -> Optional[str]:
-    """When the export of the last live check that wrote was taken, or None."""
-    row = conn.execute("SELECT value FROM meta WHERE key = ?", (LIVE_CHECKED_AT,)).fetchone()
+def live_checked_at(conn: sqlite3.Connection, sku: Optional[str] = None) -> Optional[str]:
+    """When the export of the last live check that wrote was taken, or None. With `sku`, the newest
+    such export that had a row for it and did not hold it back."""
+    key = LIVE_CHECKED_AT if sku is None else f"{LIVE_CHECKED_AT}:{sku}"
+    row = conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
     return str(row[0]) if row and row[0] else None
 
 
-def set_live_checked_at(conn: sqlite3.Connection, value: str) -> None:
+def set_live_checked_at(conn: sqlite3.Connection, value: str, skus: Iterable[str] = ()) -> None:
+    """Record a live check that wrote: when its export was taken, and each SKU it read. A SKU's time
+    never moves back, so an older file uploaded later does not undo a newer read."""
+    conn.execute("BEGIN IMMEDIATE")
     conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (LIVE_CHECKED_AT, value))
+    conn.executemany(
+        "INSERT INTO meta (key, value) VALUES (?, ?) "
+        "ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE excluded.value > meta.value",
+        [(f"{LIVE_CHECKED_AT}:{sku}", value) for sku in skus],
+    )
+    conn.execute("COMMIT")
 
 
 def match_sweep_on(conn: sqlite3.Connection) -> bool:

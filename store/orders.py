@@ -1632,6 +1632,25 @@ class Ledger:
                     owed[sku] = owed.get(sku, 0) + self.outstanding(key, sku)
         return owed
 
+    def taken_after(self, sku: Any, read: datetime) -> int:
+        """The copies of `sku` that orders surely placed after `read` took off TCGplayer, of those this
+        store no longer counts as staying: each pulled card, which is sold, and each copy an order
+        whose cards have not gone out still owes (`open_quantities`). A copy a shipped order owes with
+        no card pulled is left out: its card still reads as on the shelf. A canceled order took none."""
+        wanted = str(sku).strip()
+        list(self.fulfilment)
+        taken = 0
+        for key in self.lines_by_sku().get(wanted, {}):
+            record = self.orders[key]
+            placed = clock.earliest_moment(record.placed_at)
+            if placed is None or placed <= read:
+                continue
+            row = self.recorded(key, wanted)
+            taken += len(row.copies)
+            if not has_gone_out(record.status) and not row.closed:
+                taken += self.outstanding(key, wanted)
+        return taken
+
     def lines_by_sku(self) -> Dict[str, Dict[str, int]]:
         """SKU -> {key: the quantity ordered} for the orders that carry it and are not canceled. ONE
         PASS OVER THE ORDERS FOR EVERY SKU, as `open_quantities`."""

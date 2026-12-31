@@ -9695,8 +9695,8 @@ def _sent_copy_listing(
     ONE PHYSICAL COPY IS NEVER LISTED UNDER TWO SKUS. So the act waits only where the copies left
     for sale under the old SKU are fewer than may be live: the copies on hand that can back it, less
     those `leaving`, less those open orders hold. What may be live (`server/send_routes.may_be_live`)
-    is the last reading, whatever its age, less the copies sold here since, and each copy sent and
-    not read since. Where enough stay, a copy counts as sent only where its
+    is the last reading, whatever its age, and each copy sent and not read since, less what orders
+    placed after that reading took. Where enough stay, a copy counts as sent only where its
     SKU has fewer copies unsent than are `leaving` (D147): nothing says which copy went, so while
     enough are unsent the act takes those. `leaving` is more than one only for an act that moves
     several copies off one SKU. An unreadable count raises.
@@ -9717,7 +9717,7 @@ def _sent_copy_listing(
     if unsent and moving <= 0:
         return None
     stay = len(pool.keys) - moving - snapshot.ledger.open_quantity(card.sku)
-    live, receipts = send_routes.may_be_live(str(card.sku), entry, snapshot.send_claims)
+    live, receipts = send_routes.may_be_live(str(card.sku), entry, snapshot.send_claims, snapshot.ledger)
     take_down = min(live, live - stay)
     if take_down > 0:
         raise _still_live(snapshot, key, card, take_down, leaving, receipts, then=then)
@@ -9727,16 +9727,17 @@ def _sent_copy_listing(
 def _still_live(
     snapshot, key: str, card: master.Card, take_down: int, leaving: int, unchecked: List[dict], *, then: str
 ) -> BadRequest:
-    """The `old_sku_still_live` refusal: how many live copies must come down, and the way to do it.
-    With a seller sign-in that way is the app's own take-off, and `data.take_offs` carries what the
+    """The `old_sku_still_live` refusal: how many copies may have to come down, and the way to find
+    out. The store cannot tell whether a sale since the last reading was made on TCGplayer, so a fresh
+    read decides. With a seller sign-in that way is the app's own take-off, and `data.take_offs` carries what the
     screen needs to offer the press (`server/send_routes.do_master_take_off`). A take-off already
     outstanding says where it is instead (`server/send_routes.waiting_take_off_says`). Where
     `unchecked` sends may hold live copies, no number is known yet, so it names the check instead."""
     box, index = (int(part) for part in key.split("/"))
     copies = "1 copy" if take_down == 1 else f"{take_down} copies"
     said = (
-        f"{join.said_place(snapshot.inventory, box, index)} still has a copy live on TCGplayer under its "
-        f"current listing, and too few copies would stay here to cover every live one."
+        f"{join.said_place(snapshot.inventory, box, index)} is on a TCGplayer listing that may show more "
+        f"copies than would stay here once this card leaves."
     )
     data = None
     waiting = send_routes.waiting_take_off_says(card.sku, then)
@@ -9752,8 +9753,9 @@ def _still_live(
         press = "1 Copy" if take_down == 1 else f"{take_down} Copies"
         minutes = int(send_routes._lag().total_seconds() // 60)
         said += (
-            f" Press Take {press} Off TCGplayer. Banchi checks TCGplayer {minutes} minutes after that, while "
-            f"the app is open or at your next visit to Pricing. Once it has, {then}."
+            f" Press Take {press} Off TCGplayer. Banchi reads TCGplayer first and takes off only what is "
+            f"still too many. Where it takes any off, it checks TCGplayer {minutes} minutes after that, while "
+            f"the app is open or at your next visit to Pricing, and once it has, {then}."
         )
         data = {
             "take_offs": [
@@ -9766,8 +9768,9 @@ def _still_live(
         }
     else:
         said += (
-            f" Take {copies} down on TCGplayer. Then on the Runs screen press Refresh, and in the sheet "
-            f"that opens press Fetch your live listings, then Match the store. Then {then}."
+            f" A new read of TCGplayer decides. On the Runs screen press Refresh, and in the sheet that "
+            f"opens press Fetch your live listings, then Match the store. Then {then}. If it still waits, "
+            f"take {copies} down on TCGplayer and do the same again."
         )
     return BadRequest(HTTPStatus.CONFLICT, "old_sku_still_live", said, data=data)
 
@@ -10951,13 +10954,15 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
     IT WAITS WHILE A COPY THAT MAY BE LIVE NEEDS THIS CARD (`old_sku_still_live`, 409): one
     physical copy is never listed under two SKUs. It goes through where the copies that stay under
     the old SKU, less those open orders hold, are at least what may be live
-    (`server/send_routes.may_be_live`). Where they are fewer, it waits, and the refusal says how
-    many copies to take down, or names the check that will say. The refusal lives in
-    `_sent_copy_listing`, so the review answers wait too.
+    (`server/send_routes.may_be_live`). Where they are fewer, it waits, and the refusal says how a
+    fresh read of TCGplayer decides, with the most copies that may have to come down, or names the
+    check that will say. The refusal lives in `_sent_copy_listing`, so the review answers wait too.
 
-    TWO LIMITS, where the store cannot know what is live. A downloaded file uploaded after its
-    second check puts copies live that nothing counts. A sale that no order shows yet, already off
-    `live` by a newer read, holds no card here.
+    THREE LIMITS. A downloaded file uploaded after its second check puts copies live that nothing
+    counts. A sale that no order shows yet, already off `live` by a newer read, holds no card here.
+    A shipped order whose card is not marked pulled still counts that card as staying.
+
+    A HAND MARK LOWERS NOTHING that may be live (D100, D115): the card may have sold somewhere else.
 
     THE NEW SKU GETS NO LISTING WRITE. Choosing a catalog row is not pushing one — that stays
     `emit`'s job (D54) — so nothing here touches the new SKU's `pushed`/`staged`/`live`.
