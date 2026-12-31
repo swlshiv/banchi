@@ -2893,6 +2893,16 @@ def check_what_happened_over_days_and_in_bulk(checks: Checks) -> None:
         (copy / ".serve" / "capture.log").write_text(
             "".join(slow(_utc(30, 5, 10, n % 60), f"/bulk-{n}-") for n in range(450)), "utf-8")
         _, bulk = _what_happened(copy, env, "2026-12-29", "23:10")
+        # More quick presses than the cap holds, and one that was sent while it still waited.
+        (copy / ".serve" / "capture.log").write_text("".join((
+            f'{stamp(_utc(30, 5, 9))} press screen=pricing control="t7-still-waiting" paint=40 waiting=90000\n',
+            *(f'{stamp(_utc(30, 5, 10, n % 60))} press screen=pricing control="t7-quick-{n}" paint=4 done=100\n'
+              for n in range(250)),
+        )), "utf-8")
+        _, waiting_day = _what_happened(copy, env, "2026-12-29")
+    checks.ok(
+        "t7-quick-" in waiting_day and "t7-still-waiting" in waiting_day,
+        "a press that still waited ranks by how long it had waited, above the quick ones", waiting_day[-900:])
     checks.ok(code == 0 and not made_a_store, "with no records it answers, and makes no store", f"{code}: {empty[-600:]}")
     worst = ("Send Prices", "ms=733", "planted crash at send", "/that-night")
     checks.ok(all(text in day for text in worst), "a bare date lists the day's slow press, freeze, error and slow line",
@@ -3235,6 +3245,8 @@ def check_the_browser_lines_reach_the_log(checks: Checks) -> None:
                 b"POST /boxes HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: " + _APP_ORIGIN.encode()
                 + b"\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"))
             control = marks.read_text("utf-8").split()[written:]
+            waits = _app_log(port, {"lines": [_line("press", 0, control="t7-still-waiting", waiting=70000)]})[0]
+            waited = _lines_with(_logs(copy), "t7-still-waiting")
         press = next(iter(_lines_with(said, "Send Prices")), "")
         at = _stamp_of(press) if press else None
         answered = ""
@@ -3253,6 +3265,9 @@ def check_the_browser_lines_reach_the_log(checks: Checks) -> None:
     checks.ok(
         at is not None and before - ago - slack <= at <= after - ago + slack,
         "the Mac sets the time, less the line's age", f"sent {before} to {after}, age 5 s, stamped {at}")
+    checks.ok(
+        waits is not None and waits < 300 and len(waited) == 1 and "waiting=70000" in waited[0],
+        "a press that still waits is taken, and says how long it has waited", f"{waits}: {waited}")
     checks.ok(
         len(_lines_with(said, "two")) == 1 and "rows and a" in (_lines_with(said, "two") or [""])[0],
         "a message with a line break stays one line", str(_lines_with(said, "two")))
