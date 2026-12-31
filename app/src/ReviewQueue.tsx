@@ -970,6 +970,11 @@ const TAKE_OFF_TITLE = 'The answer was not saved'
 const saveToasts = new WeakMap<Press, number>()
 const leftUp: { readonly notice: Refusal; readonly toast: number }[] = []
 
+/** Whether a notice, or any notice joined into it, carries a take-off press. */
+function carriesTakeOffs(notice: Refusal): boolean {
+  return (notice.parts ?? [notice]).some((part) => takeOffsOf(part.failure).length > 0)
+}
+
 /** Hands each take-off notice to a toast, until the queues are read and it is drawn again. */
 function standIn(notices: readonly Refusal[]): void {
   for (const notice of notices) {
@@ -1068,7 +1073,7 @@ type Refusal = {
   /** What of this Undo's notice stays when that Undo is pressed again. */
   final?: Refusal
   /** Set where this answers a press and the card up is still that press's (`presses`). Only then, and until the next
-   *  press, does the notice scroll itself into view. */
+   *  press, does the notice scroll itself into view. One that carries take-offs scrolls with or without it. */
   answers?: number
   /** The notices a held one was joined from. */
   parts?: readonly Refusal[]
@@ -2458,20 +2463,21 @@ export function ReviewQueue() {
   const checkUp = grouping && shownOffer !== null && (current !== null || checking !== null)
 
   /* A REFUSAL IS SEEN WHERE THE PRESS WAS MADE. Below 900 the tray sits under every candidate row, so a refusal that
-     answers the press just made, on the card still up (`answers`), is scrolled into view. Any other moves nothing: he is
-     on a later card, and a scroll would take it from under his finger. It lies over what is under the tray, never over the
-     controls above, so the notice is what is scrolled to and not the tray's own slot. The phone's tray is already stuck
-     in view and stays as it is.
+     answers the press just made, on the card still up (`answers`), is scrolled into view. So is one that carries
+     take-offs, on any card and again when Review draws it anew: its answer was not saved, and its presses stand nowhere
+     else (D252). Any other moves nothing: he is on a later card, and a scroll would take it from under his finger. It
+     lies over what is under the tray, never over the controls above, so the notice is what is scrolled to and not the
+     tray's own slot. The phone's tray is already stuck in view and stays as it is.
      A refused card comes back and its catalog is read again, so the rows land after the refusal and push the tray down:
      the scroll is made again when they have landed, and then no more for that refusal. */
   const catalogComing = showCatalog && lookupDone !== lookupKey
-  const seenRefusal = useRef<Refusal | null>(null)
+  const seenRefusals = useRef(new WeakSet<Refusal>())
   const trayRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const slot = trayRef.current
-    if (shownRefusal === null || slot === null || seenRefusal.current === shownRefusal) return
-    if (!catalogComing) seenRefusal.current = shownRefusal
-    if (shownRefusal.answers !== presses.current) return
+    if (shownRefusal === null || slot === null || seenRefusals.current.has(shownRefusal)) return
+    if (!catalogComing) seenRefusals.current.add(shownRefusal)
+    if (shownRefusal.answers !== presses.current && !carriesTakeOffs(shownRefusal)) return
     if (getComputedStyle(slot).position !== 'sticky') (slot.querySelector('.review-tray-over') ?? slot).scrollIntoView({ block: 'nearest' })
   }, [shownRefusal, catalogComing])
 
@@ -2865,13 +2871,15 @@ function RefusalNotice({ refusal, onReload, onDismiss, disabled }: { refusal: Re
   /* One line for each listing, with the newest offer of it. */
   const offers = [...new Map(parts.flatMap((part) => takeOffsOf(part.failure)).map((offer) => [offer.sku, offer])).values()]
   const offersOf = (part: Refusal) => offers.filter((offer) => takeOffsOf(part.failure).some((own) => own.sku === offer.sku))
+  const takenParts = parts.filter((part) => answered(offersOf(part)))
   const said = (message: string) => {
     const part = parts.find((held) => held.failure.message === message)
     const own = part === undefined ? [] : offersOf(part)
-    return own.length === 0 ? message : <TakeOffSaid offers={own}>{message}</TakeOffSaid>
+    /* One notice says the sentence that follows a press once, on the first line that a press took down. */
+    return own.length === 0 ? message : <TakeOffSaid offers={own} silent={part !== takenParts[0]}>{message}</TakeOffSaid>
   }
   /* A sentence that a press took down stays with the server's words. */
-  const taken = parts.filter((part) => answered(offersOf(part))).map((part) => part.failure.message)
+  const taken = takenParts.map((part) => part.failure.message)
   const detail =
     taken.length === 0
       ? refusal.failure.detail

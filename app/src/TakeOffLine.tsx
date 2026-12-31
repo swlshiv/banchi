@@ -51,13 +51,14 @@ export function useTakeOffAnswered(): (offers: readonly TakeOffOffer[]) => boole
 const NOT_SAVED = 'Your change was not saved, because TCGplayer might have shown more copies of a listing than you would hold.'
 
 /** A refusal's own words, until a press under them is answered. They name a button that is then gone or renamed, and
- *  copies that may have come down, so a sentence that stays true takes their room (`bn-room`). */
-export function TakeOffSaid({ offers, children, kept }: { readonly offers: readonly TakeOffOffer[]; readonly children: ReactNode; readonly kept?: ReactNode }) {
+ *  copies that may have come down, so a sentence that stays true takes their room (`bn-room`). `silent` is for words
+ *  whose notice says that sentence on another line: the room then stays empty. */
+export function TakeOffSaid({ offers, children, kept, silent = false }: { readonly offers: readonly TakeOffOffer[]; readonly children: ReactNode; readonly kept?: ReactNode; readonly silent?: boolean }) {
   const answered = useTakeOffAnswered()(offers)
   return (
     <div className="bn-room">
       <div className={answered ? 'bn-unseen' : undefined}>{children}</div>
-      <div className={answered ? undefined : 'bn-unseen'}>
+      <div className={answered && !silent ? undefined : 'bn-unseen'}>
         {NOT_SAVED}
         {kept}
       </div>
