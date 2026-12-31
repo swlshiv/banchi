@@ -4285,6 +4285,11 @@ test.describe('the Review summary band', () => {
         one([{ ...runs[0]!, left: 1 }]),
         /* two runs of one game, each for its own sets */
         { ok: false, exit_code: 1, wrote: false, console: 'ONE GAME', no_export: { total: 37, runs: runs.map((row) => ({ ...row, game_display: 'Pokémon' })), stopped: true } },
+        /* some of the cards sit in other runs than the linked ones */
+        { ok: false, exit_code: 1, wrote: false, console: 'OTHER RUNS', no_export: { total: 37, runs, stopped: true, again: true, games: ['Pokémon', 'Riftbound'] } },
+        /* one run that holds cards of two games, then no run at all */
+        { ok: false, exit_code: 1, wrote: false, console: 'MIXED RUN', no_export: { total: 37, runs: [{ ...runs[0]!, game_display: 'Pokémon and Riftbound', left: 37 }], stopped: true, again: false, games: ['Pokémon', 'Riftbound'] } },
+        { ok: false, exit_code: 1, wrote: false, console: 'NO RUN', no_export: { total: 37, runs: [], stopped: true, again: false, games: ['Pokémon', 'Riftbound'] } },
       ]
       let asked = 0
       await page.route(/\/queues\/refresh$/, (route) => route.fulfill(json(answers[Math.min(asked++, answers.length - 1)])))
@@ -4304,6 +4309,7 @@ test.describe('the Review summary band', () => {
       await expect.soft(links.nth(0), 'a link names the game it fetches for').toContainText('Pokémon, 20 cards')
       await expect.soft(links.nth(1), 'a link names the game it fetches for').toContainText('Riftbound, 15 cards')
       await expect.soft(notice, 'two games are said as two').toContainText('no TCGplayer card list for their games, so it could not check them. To get them,')
+      await expect.soft(notice, 'no second re-check is asked for unless a card sits in another run').not.toContainText('re-check again')
       await revealServerSaid(recheck)
       await expect.soft(recheck.getByText('THE PRINTED PREVIEW'), 'a pass that ran still prints its preview').toBeVisible()
 
@@ -4336,6 +4342,26 @@ test.describe('the Review summary band', () => {
       await open.click()
       await expect.soft(notice, 'two runs of one game are said as one game').toContainText(
         `card list for their game, so it could not check them. To get them, open each of the ${runs.length} runs below`,
+      )
+
+      await recheck.getByRole('button', { name: 'Close' }).click()
+      await open.click()
+      await expect.soft(notice, 'cards in other runs need a second re-check').toContainText(
+        'press Fetch from TCGplayer. Then re-check again, because some of these cards are in other runs.',
+      )
+
+      await recheck.getByRole('button', { name: 'Close' }).click()
+      await open.click()
+      await expect.soft(notice, 'one run of two games is said as two games').toContainText(
+        'card list for their games, so it could not check them. To get one, open the run below',
+      )
+      await expect.soft(links).toHaveCount(1)
+      await expect.soft(notice, 'its cards are its own, so one re-check prices them').not.toContainText('re-check again')
+
+      await recheck.getByRole('button', { name: 'Close' }).click()
+      await open.click()
+      await expect.soft(notice, 'with no run to link, both games are still said').toContainText(
+        'To get one, open Runs, open a run of their games, open its Match step',
       )
     })
 

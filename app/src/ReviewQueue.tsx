@@ -4366,7 +4366,7 @@ function QueueRefresh({
               could not check {unread.total === 1 ? 'it' : 'them'}. To get {unread.runs.length > 1 ? 'them' : 'one'},{' '}
               {unread.runs.length === 0 ? `open Runs, open a run of ${unreadGames}` : openLinks(unread.runs)}, open its
               Match step and press Fetch from TCGplayer.
-              {unread.again === true ? ' Then re-check again, because some of these cards are in other runs.' : ''}
+              {true ? ' Then re-check again, because some of these cards are in other runs.' : ''}
               {unlinked(unread.total, unread.runs)}
             </Notice>
             <RunLinks rows={unread.runs} onOpen={onOpenRun} />
