@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit d21749f8ba80b83f7221a6a0598898827512ddc6
+Built from commit 5082d68486ceeae3bde194890324805566246494
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -54,6 +54,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `D330-which-card-pick` | **A search on `#/inventory` that matched two or more different cards by name asks "Which Card?" on Enter, and a choice narrows the box list and the box detail to that card.** Show All, Esc, Tab and a press outside keep every card. | [`docs/decisions/D330-which-card-pick.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D330-which-card-pick.md) |
 | `D332-card-writes-aim-by-cid` | A write that names a card by its position also carries that card's `cid`, and the server writes nothing when the position holds another card. | [`docs/decisions/D332-card-writes-aim-by-cid.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D332-card-writes-aim-by-cid.md) |
 | `D333-printed-set-code` | **Two sources say which set a Riftbound card is from, and the join uses each only to break a set tie.** The paid read may copy the card's printed set code. | [`docs/decisions/D333-printed-set-code.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D333-printed-set-code.md) |
+| `D334-one-log-list` | **Every record of what happened is named in one list, `store/records.py` `RECORDS`, every log line has a time, and `python3 scripts/what-happened.py <date>` reads all of them for a time the owner names.** The owner ruled that logging is one shared space, so that a session that is told of a fault does not miss a record it never knew about. | [`docs/decisions/D334-one-log-list.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D334-one-log-list.md) |
 
 ## Unsorted decisions
 
