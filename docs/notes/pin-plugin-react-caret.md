@@ -1,0 +1,1 @@
+- pin-plugin-react-caret: `app/package.json` holds `@vitejs/plugin-react` at `^5.0.0`, the 5.x line. Reason: no reason recorded. Commit d1cde5907 added the line and names no version. The lock file holds 5.2.0.

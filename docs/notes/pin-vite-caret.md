@@ -1,0 +1,1 @@
+- pin-vite-caret: `app/package.json` holds `vite` at `^7.3.8`, the 7.x line. Reason: no reason recorded. Commit d1cde5907 added it at `^7.1.0`. Commits c036e8fd6 and 4f6ac26e7 are Dependabot patch bumps and name no reason to stay on 7.x. The lock file holds 7.3.8.
