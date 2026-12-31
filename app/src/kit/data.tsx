@@ -402,27 +402,41 @@ export function ProductLink({
 }
 
 /** An order's number that opens the order. `orderKey` is the STORE KEY (`source:number`), the
- *  one `#/orders` can resolve; a bare number resolves to nothing there. */
+ *  one `#/orders` can resolve; a bare number resolves to nothing there. `number`, in place of
+ *  `children`, is drawn so it never breaks: whole where its column holds it, else cut at its
+ *  start so that its end shows. The link's text and title hold the whole number either way. */
 export function OrderLink({
   orderKey,
+  number,
   children,
   className,
 }: {
   readonly orderKey: string
-  readonly children: ReactNode
+  readonly number?: string
+  readonly children?: ReactNode
   readonly className?: string
 }) {
+  /* Where the last part starts. A hyphen that ends the number starts no part. */
+  const last = number === undefined ? 0 : number.lastIndexOf('-', number.length - 2) + 1
   return (
     <a
-      className={['bn-datalink', className].filter(Boolean).join(' ')}
+      className={['bn-datalink', number === undefined ? '' : 'bn-datalink-tail bn-mono', className].filter(Boolean).join(' ')}
       href={sheetHref('order', { orderKey })}
+      title={number}
+      style={number === undefined ? undefined : ({ '--bn-tail': number.length - last } as CSSProperties)}
       onClick={(event) => {
         if (modified(event) || !hasSheet('order')) return
         event.preventDefault()
         openSheet('order', { orderKey })
       }}
     >
-      {children}
+      {number === undefined ? (
+        children
+      ) : (
+        <span>
+          <bdi dir="ltr">{number}</bdi>
+        </span>
+      )}
     </a>
   )
 }
@@ -720,29 +734,39 @@ function optionText<T extends string>(option: PickOption<T>): string {
   return typeof option.label === 'string' ? option.label : option.value
 }
 
-type PanelPlace = { readonly top: number; readonly left: number; readonly width: number; readonly maxHeight: number }
+type PanelPlace = {
+  readonly top?: number
+  readonly bottom?: number
+  readonly left: number
+  readonly width: number
+  readonly widest: number
+  readonly maxHeight: number
+}
 
 const GUTTER = 16
 const PANEL_MIN_W = 224
 const PANEL_MAX_H = 360
 
 /** Where the panel goes: under its trigger, or above when there is more room there, never past
- *  the viewport's 16px gutter. */
-function placePanel(anchor: HTMLElement): PanelPlace {
+ *  the viewport's 16px gutter. An upward panel hangs from its BOTTOM edge, so a short list sits
+ *  against its trigger. `wanted` is the width of the longest row, 0 until it is measured. */
+function placePanel(anchor: HTMLElement, wanted: number): PanelPlace {
   const rect = anchor.getBoundingClientRect()
   const vw = document.documentElement.clientWidth
   const vh = window.innerHeight
-  const width = Math.min(Math.max(rect.width, PANEL_MIN_W), vw - GUTTER * 2)
+  const widest = vw - GUTTER * 2
+  const width = Math.min(Math.max(rect.width, PANEL_MIN_W, wanted), widest)
   const left = Math.min(Math.max(rect.left, GUTTER), vw - GUTTER - width)
   const below = vh - rect.bottom - GUTTER
   const above = rect.top - GUTTER
   const down = below >= Math.min(PANEL_MAX_H, 200) || below >= above
   const room = Math.max(120, (down ? below : above) - 4)
   const maxHeight = Math.min(PANEL_MAX_H, room)
-  return { top: down ? rect.bottom + 4 : rect.top - 4 - maxHeight, left, width, maxHeight }
+  const edge = down ? { top: rect.bottom + 4 } : { bottom: document.documentElement.clientHeight - rect.top + 4 }
+  return { ...edge, left, width, widest, maxHeight }
 }
 
-function useAnchoredPlace(open: boolean, anchor: RefObject<HTMLElement | null>): PanelPlace | null {
+function useAnchoredPlace(open: boolean, anchor: RefObject<HTMLElement | null>, wanted: number): PanelPlace | null {
   const [place, setPlace] = useState<PanelPlace | null>(null)
   useLayoutEffect(() => {
     if (!open) {
@@ -750,7 +774,7 @@ function useAnchoredPlace(open: boolean, anchor: RefObject<HTMLElement | null>):
       return
     }
     const update = () => {
-      if (anchor.current !== null) setPlace(placePanel(anchor.current))
+      if (anchor.current !== null) setPlace(placePanel(anchor.current, wanted))
     }
     update()
     window.addEventListener('resize', update)
@@ -759,7 +783,7 @@ function useAnchoredPlace(open: boolean, anchor: RefObject<HTMLElement | null>):
       window.removeEventListener('resize', update)
       window.removeEventListener('scroll', update, true)
     }
-  }, [open, anchor])
+  }, [open, anchor, wanted])
   return place
 }
 
@@ -795,7 +819,11 @@ export function PickPanel<T extends string>({
   /** `true` hands focus back to the trigger. */
   readonly onClose: (returnFocus: boolean) => void
 }) {
-  const place = useAnchoredPlace(true, anchor)
+  /* THE PANEL IS AS WIDE AS ITS LONGEST ROW. It is drawn once at its own width, measured before
+     the first paint, and pinned there, so narrowing the list never resizes it (D313). */
+  const [longest, setLongest] = useState<{ readonly of: number; readonly width: number } | null>(null)
+  const wanted = longest?.of === options.length ? longest.width : 0
+  const place = useAnchoredPlace(true, anchor, wanted)
   const panel = useRef<HTMLDivElement | null>(null)
   const list = useRef<HTMLDivElement | null>(null)
   const entry = useRef<HTMLInputElement | null>(null)
@@ -815,6 +843,12 @@ export function PickPanel<T extends string>({
    * itself otherwise. Not before: the first render places nothing, so there is nothing to hold
    * focus yet, and a key pressed then would land on the trigger and close the list. */
   const drawn = place !== null
+
+  useLayoutEffect(() => {
+    if (!drawn || wanted !== 0 || panel.current === null) return
+    /* The computed width, not a box: the panel's arrival animation scales its box. */
+    setLongest({ of: options.length, width: Math.ceil(parseFloat(getComputedStyle(panel.current).width)) })
+  }, [drawn, wanted, options.length])
 
   /* THE LIST IS A LAYER IN THE ONE OVERLAY STACK (`kit/overlay.tsx:useOverlayLayer`), joined
    * the moment it is drawn. It is portalled to <body>, so inside a Sheet (FilterBar's phone
@@ -905,7 +939,15 @@ export function PickPanel<T extends string>({
 
   if (place === null) return null
 
-  const style: CSSProperties = { top: place.top, left: place.left, width: place.width, maxHeight: place.maxHeight }
+  const style: CSSProperties = {
+    top: place.top,
+    bottom: place.bottom,
+    left: place.left,
+    width: wanted === 0 ? 'max-content' : place.width,
+    minWidth: place.width,
+    maxWidth: place.widest,
+    maxHeight: place.maxHeight,
+  }
   const activeId = activeAt >= 0 ? `${id}-opt-${activeAt}` : undefined
 
   return createPortal(
@@ -1082,6 +1124,7 @@ export function Select<T extends string>({
   placeholder = 'Any',
   icon,
   disabled,
+  narrowable,
   className,
 }: {
   readonly label: string
@@ -1094,6 +1137,8 @@ export function Select<T extends string>({
   /** The trigger cannot be clicked or opened by keyboard while true (base.css's disabled
    *  cursor and press floors, D50). */
   readonly disabled?: boolean
+  /** `false` for a fixed list of words, which needs no type-to-narrow entry (`PickPanel`). */
+  readonly narrowable?: boolean
   readonly className?: string
 }) {
   const id = useId().replace(/:/g, '')
@@ -1124,6 +1169,7 @@ export function Select<T extends string>({
           options={options}
           selected={selected}
           multiple={false}
+          narrowable={narrowable}
           anchor={pick.trigger}
           onPick={(next) => {
             onChange(next)
@@ -1154,6 +1200,8 @@ export type FilterFacet<T extends string = string> = {
    *  COUNT of picks (`3`), never `Name +2`. With none picked it reads `Any`. A long name
    *  ellipsizes at the trigger's cap. */
   readonly countOnly?: boolean
+  /** `false` for a fixed list of words, which needs no type-to-narrow entry (`PickPanel`). */
+  readonly narrowable?: boolean
 }
 
 /** What every facet has picked, by facet key. A facet with nothing picked may be absent. */
@@ -1246,6 +1294,7 @@ function FacetChip({
           options={facet.options}
           selected={selected}
           multiple={multiple}
+          narrowable={facet.narrowable}
           anchor={pick.trigger}
           onPick={(value) => {
             if (!multiple) {
@@ -1350,12 +1399,15 @@ export function SortControl<K extends string>({
   value,
   onChange,
   label = 'Sort',
+  narrowable,
   className,
 }: {
   readonly options: readonly SortOption<K>[]
   readonly value: SortValue<K>
   readonly onChange: (next: SortValue<K>) => void
   readonly label?: string
+  /** `false` for a fixed list of words (`PickPanel`). */
+  readonly narrowable?: boolean
   readonly className?: string
 }) {
   const current = options.find((option) => option.key === value.key)
@@ -1365,6 +1417,7 @@ export function SortControl<K extends string>({
     <span className={['bn-sort', className].filter(Boolean).join(' ')}>
       <Select
         label={label}
+        narrowable={narrowable}
         value={value.key}
         options={options.map((option) => ({ value: option.key, label: option.label }))}
         onChange={(key) => {

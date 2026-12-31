@@ -451,6 +451,17 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
   background-attachment: fixed;
   box-shadow: 0 1px 0 var(--bn-line);
 }
+/* A card's foot that stays at the bottom of the window, above the phone's tab bar, while the card's list scrolls.
+   It takes the card's surface and bottom corners, and the card draws its own line above it. */
+.bn-pinbar.bn-pinbar-foot {
+  top: auto;
+  bottom: var(--bn-tabbar-h);
+  background-color: var(--bn-surface);
+  background-image: none;
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
+  box-shadow: none;
+}
 /* The sentence that says what a pinned bar is doing. */
 .bn-pinbar-line {
   font-size: var(--bn-fs-lg);

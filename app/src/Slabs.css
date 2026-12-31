@@ -38,12 +38,16 @@
 
 /* ---- the add sheet -------------------------------------------------------------- */
 .slabs-add { display: flex; flex-direction: column; gap: var(--bn-4); }
+/* Cert and Grader are one width. */
+.slabs-add .slabs-add-grader { width: 100%; max-width: none; }
 /* The answer to a press has a place of its own, so it moves nothing (D313). */
 .slabs-add-status { min-height: var(--bn-9); }
 .slabs-reading { margin: 0; color: var(--bn-ink-2); }
 
 /* ---- the detail sheet ------------------------------------------------------------ */
 .slabs-body { display: flex; flex-direction: column; gap: var(--bn-6); }
+/* One gap between the sheet's blocks: a section's own top margin does not stack on it. */
+.slabs-body > section[class] { margin-top: 0; }
 .slabs-facts { margin: 0; color: var(--bn-ink-2); }
 .slabs-worth { display: grid; gap: var(--bn-4); margin: 0; }
 .slabs-worth dt { color: var(--bn-ink-2); font-size: var(--bn-fs-sm); }
