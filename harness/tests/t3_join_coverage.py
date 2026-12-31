@@ -3516,6 +3516,16 @@ def _check_offer_puts_a_promo_after_a_base_card(c: Checks) -> None:
         [promo, _offer_row("starter", STARTER_SET), base], routing.SET_AMBIGUOUS,
         ["starter", "base", "promo"],
     )
+    # A set that no line names may be a new base set. Only the four named promo sets move down.
+    _check_offer(
+        c, "a set no line names keeps its place, and each named promo or bundle set goes last",
+        [
+            _offer_row("judge", "Riftbound Judge Promotional Cards"), promo,
+            _offer_row("new", "Zorblat Frontier"),
+            _offer_row("plain-promo", "Riftbound Promotional Cards"), bundle, base,
+        ],
+        routing.SET_AMBIGUOUS, ["new", "base", "judge", "promo", "plain-promo", "bundle"],
+    )
     _check_offer(
         c, "no claim, base sets only: the export's order, not the names'",
         [_offer_row("unleashed", "Unleashed"), base, _offer_row("spiritforged", "Spiritforged")],
