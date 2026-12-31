@@ -4976,13 +4976,29 @@ test.describe('the Review summary band', () => {
   ] as const) {
     test(`when the ${what} read fails, the band’s own line says that the counts did not load`, async ({ page }) => {
       await seed(page)
-      await page.route(read, (route) => route.fulfill(storeDown))
+      let retried: ReturnType<typeof gate> | null = null
+      await page.route(read, async (route) => {
+        await retried?.promise
+        await route.fulfill(storeDown)
+      })
       const failed = page.waitForResponse(read)
       await openReview(page)
       await failed
       await expect(health(page), 'the figures are blank and the band says nothing about why').toContainText(
         /did not load|not (be )?(counted|read|loaded)|could not (load|read|count)/i,
       )
+
+      /* A retry that fails again changes no words, so the button itself shows the press: busy while the read is out. */
+      const retry = health(page).getByRole('button', { name: 'Try Again' })
+      await expect(retry, 'Try Again is not ready before the press (control)').toBeEnabled()
+      retried = gate()
+      const asked = page.waitForRequest(read)
+      await retry.click()
+      await asked
+      await expect(retry, 'Try Again shows no busy mark while its read is out').toHaveAttribute('aria-busy', 'true')
+      await expect(retry, 'Try Again takes a second press while its read is out').toBeDisabled()
+      retried.release()
+      await expect(retry, 'Try Again stays busy after its read failed again').toBeEnabled()
     })
   }
 
