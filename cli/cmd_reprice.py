@@ -258,7 +258,8 @@ def last_sales(inventory):
     live rows (`server/pipeline_routes.py:_live_wire`) both read it, for the reason `_card_facts`
     gives for preferring cards to the event log.
     """
-    sales = [(getattr(card, "sku", None), getattr(card, "state_at", None)) for card in inventory.in_state(master.SOLD)]
+    # TWO COLUMNS AND NO CARD BUILT: the worklist asks this on every load, and the sold cards only grow.
+    sales = [values for _key, values in inventory.cards.select(("sku", "state_at"), state=master.SOLD)]
     sales += [(sku, at) for sku, buried in inventory.buried_sales().items() for _capture_id, at in buried]
     sold = {}
     for sku, at in sales:

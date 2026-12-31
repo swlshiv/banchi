@@ -2356,6 +2356,16 @@ def postings_for_sku(conn: sqlite3.Connection, sku: str) -> List[dict]:
     ]
 
 
+def last_posted(conn: sqlite3.Connection, skus: Iterable[str]) -> Dict[str, int]:
+    """SKU -> when it was last posted, for those of `skus` that ever were. One statement however many are
+    asked: they go in as one JSON list, so no bound-variable limit applies."""
+    rows = conn.execute(
+        "SELECT sku, MAX(at) FROM price_postings WHERE sku IN (SELECT value FROM json_each(?)) GROUP BY sku",
+        (json.dumps([str(sku) for sku in skus]),),
+    ).fetchall()
+    return {row[0]: int(row[1]) for row in rows}
+
+
 def postings_count(conn: sqlite3.Connection) -> int:
     """How many postings this ledger holds in total — what
     `scripts/price-postings-recovery.py`'s measurement reads to say how few there are next to
