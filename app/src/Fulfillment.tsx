@@ -2127,7 +2127,7 @@ export function Fulfillment() {
         setQueued((held) => (held === null ? held : { ...held, refused: card.key }))
         /* A `U` can name a sale whose Undo is drawn nowhere (every receipt closed on a card view or a search): its
            receipt takes the sheet, so the words have a place. */
-        if (fromKey && !rowSeen(card.key)) {
+        if (fromKey && !rowSeen(card.key) && card.key === '') {
           setSales((held) => (held.find((standing) => standing.closed !== true)?.card.key === card.key ? held : raiseReceipt(held, card.key)))
         }
         return

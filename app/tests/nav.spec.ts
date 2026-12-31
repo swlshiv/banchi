@@ -1138,6 +1138,31 @@ test('the phone tab bar lights More when the screen is behind it (UX-046)', asyn
   await expect(page.locator('.bn-tabbar a[href="#/capture"]')).toHaveAttribute('aria-current', 'page')
 })
 
+/* `--bn-rail-break-px` is the one home of the width under which the sidebar folds. With no token there is no break, so the
+   sidebar stays open. 1100 is under the token and over the widths that the stylesheet folds by itself. */
+for (const token of ['set', 'missing'] as const) {
+  test(`at 1100 the sidebar ${token === 'set' ? 'folds under the rail break token' : 'stays open with no rail break token'}`, async ({ page }) => {
+    if (token === 'missing') {
+      await page.addInitScript(() => {
+        const style = document.createElement('style')
+        style.textContent = ':root { --bn-rail-break-px: initial !important; }'
+        document.documentElement.appendChild(style)
+      })
+    }
+    await setViewport(page, { width: 1100, height: 900 })
+    await open(page, RING[0])
+    const read = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bn-rail-break-px').trim())
+    const label = page.locator('.bn-side .bn-nav-text').first()
+    if (token === 'set') {
+      expect(Number(read), 'scope: the token is read, and 1100 is under it').toBeGreaterThan(1100)
+      await expect(label, 'control: the sidebar is folded').toBeHidden()
+    } else {
+      expect(read, 'scope: the token is gone').toBe('')
+      await expect(label, 'the sidebar folded by a width that no token holds').toBeVisible()
+    }
+  })
+}
+
 /* ux-wave1 (UX audit A1, A5). Red on main until the rail and the palette carry what they draw. */
 
 /* ux-wave1 A1 / R7. At 820 the sidebar is the icon rail (`--bn-rail-break-px` is 1280), so every

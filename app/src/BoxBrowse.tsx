@@ -3975,7 +3975,7 @@ function CardOps({
       }
       if (failure.code === SALE_BUILT_ON) setBuiltOn(true)
       /* With no answer the undo may be saved, so the words never say to try again. */
-      setTrouble(noAnswerFailure(err, () => unconfirmedMenuUndo(who, where)))
+      setTrouble(failure)
     } finally {
       setBusy(false)
     }
@@ -4011,7 +4011,7 @@ function CardOps({
       setMenu(false)
       setBuiltOn(false)
     } catch (err) {
-      setTrouble(noAnswerFailure(err, () => unconfirmedMenuUndo(who, where, 'This card is still here')))
+      setTrouble(describeFailure(err))
     } finally {
       setBusy(false)
     }

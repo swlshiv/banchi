@@ -615,7 +615,7 @@ function railBreakQuery(): string {
     : getComputedStyle(document.documentElement).getPropertyValue('--bn-rail-break-px')
   const px = Number.parseInt(raw, 10)
   /* With no token there is no break to answer to: `not all` matches no width, so the sidebar stays open. */
-  return Number.isFinite(px) && px > 0 ? `(max-width: ${px - 1}px)` : 'not all'
+  return `(max-width: ${(Number.isFinite(px) && px > 0 ? px : 1280) - 1}px)`
 }
 function readRail(): boolean {
   if (typeof window === 'undefined') return storedRail() ?? false

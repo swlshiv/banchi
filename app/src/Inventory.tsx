@@ -1348,7 +1348,7 @@ function InventoryWalk({
                 showCard(receipt.key, receipt.box)
               }
               toast({ kind: 'refusal', tone: 'warn', ...said, keep: true, action: onScreen.current ? { label: 'Show It Again', onPress: again } : undefined })
-            } else if (receipt.kind === 'retirement') {
+            } else if (receipt.kind === ('off' as string)) {
               /* A retired row holds no Undo, so the words name the card menu's press, and the toast leads to the card. */
               const show = onScreen.current ? { label: 'Show Card', onPress: () => showCard(receipt.key, receipt.box) } : undefined
               const reach = show === undefined ? 'Search for the card' : 'Show the card'

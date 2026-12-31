@@ -4509,6 +4509,18 @@ test('an Undo of another card pressed while one Undo waits sends nothing and say
   await page.locator('.ff-done-undo').click()
   await expect(page.getByText(/already waiting/i).first(), 'the second Undo is refused with no words').toBeVisible()
 
+  /* A `U` during a search with every receipt closed: no Undo is drawn, so a receipt takes the sheet to hold the words. */
+  await page.getByRole('button', { name: 'Dismiss this receipt' }).click()
+  const receipt = view(page).locator('.ff-receipt')
+  await searchBox(page).fill('Iono')
+  await expect(view(page).locator('.ff-results'), 'scope: a search is on').toBeVisible()
+  await searchBox(page).blur()
+  await expect(receipt, 'scope: every receipt is closed').toHaveCount(0)
+  await expect(view(page).locator('.ff-done-undo'), 'scope: no Pulled today Undo is drawn').toHaveCount(0)
+  await page.keyboard.press('u')
+  await expect(receipt, 'a U refused with no Undo in view says nothing').toContainText(/already waiting/i)
+  await expect(receipt.locator('.ff-receipt-name'), 'the sheet does not name the sale U aimed at').toHaveText('Pidgeot ex')
+
   held.release()
   await expect.poll(() => reversals(wire).length, 'the waiting Undo goes out').toBe(1)
   await expect(page.locator('[data-busy="queued"]')).toHaveCount(0)
