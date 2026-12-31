@@ -4210,7 +4210,8 @@ class UnsentLedger(NamedTuple):
         """These runs' own copies of one SKU that are still on hand, as keys in box order."""
         keys: Set[str] = set()
         for name in runs:
-            keys |= self.matched.get(name, {}).get(sku, set())
+            for every in self.matched.values():
+                keys |= every.get(sku, set())
         return sorted(keys, key=lambda key: tuple(int(part) for part in key.split("/")))
 
     def unsent(self, sku: str, runs: Iterable[str]) -> int:
