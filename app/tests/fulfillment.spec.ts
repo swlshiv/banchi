@@ -188,7 +188,7 @@ const CARDS: Record<string, FixtureCard> = {
  *  staleness bug on this screen is that fact arriving while a list is on screen. */
 type Store = Record<string, string>
 
-function inventoryBody(states: Store) {
+function inventoryBody(states: Store, presses: Record<string, string> = {}) {
   const rows: Record<string, unknown> = {}
   for (const [key, card] of Object.entries(CARDS)) {
     rows[key] = {
@@ -208,6 +208,8 @@ function inventoryBody(states: Store) {
       state: states[key] ?? card.state,
       state_at: '2026-08-13T11:00:00+00:00',
       run: null,
+      // The press that sold it, as `do_mark_sold` stores it.
+      ...(presses[key] === undefined ? {} : { press_id: presses[key] }),
       // A pooled row carries the block and no flat keys; a located row the flat keys; the
       // coerce-failure row neither — the three shapes `do_inventory` actually serves.
       ...(card.pooled === true
@@ -246,7 +248,7 @@ const CARD_SVG =
  *  `{"undo": true}` reverses one, on the same route in both directions. Recorded off the
  *  request body rather than off the method, because the method is `POST` either way and a
  *  test that read only the method would pass while the screen sold a card twice. */
-type Wire = { method: string; url: string; undo: boolean; number?: string; stateAt?: string }
+type Wire = { method: string; url: string; undo: boolean; number?: string; stateAt?: string; press?: string }
 
 /** One answer from the mark-sold route. */
 type Sold = { status: number; body: unknown }
@@ -447,6 +449,8 @@ type Mood = {
   /** Every photo 404s, which is the other screen the card panel can be. */
   noPhoto?: boolean
   sold?: SoldAnswer
+  /** By key, the press id the store holds on a sold card. */
+  presses?: Record<string, string>
   /** The time of the sale an order pull answers with, on the card (`state_at`). */
   soldAt?: string
   /** A sold write held in flight. The stub records the call at once, then waits on the promise before it answers, so a case
@@ -883,7 +887,8 @@ async function stubServer(page: Page, wire: Wire[], mood: Mood = {}): Promise<St
     const found = /\/inventory\/(\d+)\/(\d+)\/sold$/.exec(new URL(request.url()).pathname)
     const key = found === null ? '' : `${found[1] ?? ''}/${found[2] ?? ''}`
     const stateAt = (sent as { state_at?: string } | null)?.state_at
-    wire.push({ method: request.method(), url: request.url(), undo, stateAt })
+    const press = (sent as { press_id?: string } | null)?.press_id
+    wire.push({ method: request.method(), url: request.url(), undo, stateAt, press })
 
     const held = mood.holdSold?.(undo, key) ?? null
     if (held !== null) await held
@@ -1024,7 +1029,7 @@ async function stubServer(page: Page, wire: Wire[], mood: Mood = {}): Promise<St
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(inventoryBody(states)),
+      body: JSON.stringify(inventoryBody(states, mood.presses)),
     })
   })
 
@@ -3987,6 +3992,44 @@ for (const stored of ['on hand', 'sold'] as const) {
       'Nothing was saved',
     )
     expect(sales(wire).filter((call) => call.url.includes('/inventory/3/7/')).length, 'the waiting sale was sent').toBe(1)
+  })
+}
+
+/* THE PRESS ID SAYS WHOSE SALE IT IS. Each sale sends one and the sold card sends it back, so a lost reply
+ * costs no Undo, and another person's sale still offers none. */
+for (const whose of ['this press', "another person's press"] as const) {
+  test(`a sale whose reply was lost, read back with ${whose}`, async ({ page }) => {
+    const wire: Wire[] = []
+    const mood: Mood = { presses: {} }
+    mood.sold = (undo, key, states) => {
+      if (undo || key !== '3/7') return soldModel(undo, key, states)
+      const sent = wire[wire.length - 1]?.press
+      const stored = whose === 'this press' ? sent : 'a-press-from-another-device'
+      if (stored !== undefined) mood.presses![key] = stored
+      states[key] = 'sold'
+      return NO_ANSWER
+    }
+    await openList(page, wire, mood)
+    await openCard(page, 'Charizard ex')
+    await sellOpenCard(page)
+    if (whose !== 'this press') {
+      await expectUnproven(page, 'Charizard ex')
+      return
+    }
+    const receipt = receiptFor(page, 'Box 3, Section 1, Card 7')
+    await expect(receipt.getByRole('button', { name: 'Undo' }), 'his own sale lost its Undo with the reply').toBeVisible()
+    await expect(view(page), 'his own sale is said to be perhaps another person\'s').not.toContainText(/somebody else/i)
+
+    /* A SECOND SALE IS A SECOND PRESS: one id for every sale would claim another person's. */
+    await page.getByRole('button', { name: 'Back to the cards' }).click()
+    await openCard(page, 'Iono')
+    await sellOpenCard(page)
+    await expect.poll(() => sales(wire).length, 'the second sale is sent').toBe(2)
+    expect(sales(wire)[1]?.press, 'two sales share one press id').not.toBe(sales(wire)[0]?.press)
+
+    await receipt.getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(() => reversals(wire).length, 'the Undo sends nothing').toBe(1)
+    expect(reversals(wire)[0]?.url, 'the Undo reverses another card').toContain('/inventory/3/7/sold')
   })
 }
 

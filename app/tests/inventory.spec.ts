@@ -12083,6 +12083,51 @@ test('a card with a SKU and no run draws the store\'s held market price in the b
 
 const marketFigure = (page: Page) => page.locator('.browse-hero-fig', { hasText: 'Market' })
 
+/* THE BAND'S MARKET FIGURE SAYS HOW OLD IT IS, whichever of its sources drew it: the age stands on
+ * the label line, as Live's does. A fresh label reads `Market` alone and holds no digit. */
+const weeksAgo = () => Math.floor((Date.now() - 40 * 86_400_000) / 1000)
+const marketLabel = (page: Page) => marketFigure(page).locator('.browse-hero-fig-label')
+const storePrice = (entry: () => Record<string, unknown>) => async (page: Page) => {
+  const noRun: Cards = { ...JOINED, '2/1': { ...JOINED['2/1']!, run: null } }
+  await page.route(/\/pipeline\/price-now\?/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ prices: { '8937370': entry() } }) }),
+  )
+  await open(page, BOXES, { cards: noRun, search: (query) => searchAnswer(query, noRun) })
+}
+
+for (const [name, figure, arrange] of [
+  [
+    "a run's held reading",
+    '$3.47',
+    async (page: Page) => {
+      const read_at = weeksAgo()
+      await open(page, BOXES, PRICED_STORE, () => ({ ...PRICING, held_market_readings: LATEST, held_market_read_at: { '8937370': read_at } }))
+    },
+  ],
+  [
+    "the run's snapshot",
+    '$5.47',
+    async (page: Page) => {
+      const written_at = weeksAgo()
+      await open(page, BOXES, PRICED_STORE, () => ({ ...PRICING, held_market_readings: {}, written_at }))
+    },
+  ],
+  ["the store's live reading for a card with no run", '$7.31', storePrice(() => ({ market: '7.31', at: weeksAgo(), source: 'live' }))],
+  [
+    "the store's saved reading under a newer archive price",
+    '$7.31',
+    storePrice(() => ({ market: '9.99', at: Math.floor(Date.now() / 1000), source: 'archive', reading: '7.31', reading_at: weeksAgo() })),
+  ],
+] as const) {
+  test(`the band's Market figure says how old it is: ${name}`, async ({ page }) => {
+    await arrange(page)
+    /* SCOPE FIRST: the figure on screen is the one this source gives. */
+    await expect(bandMarket(page)).toHaveText(figure)
+    await expect(marketLabel(page), 'a price weeks old is drawn with no age').toContainText(/\d/)
+    await expect(marketLabel(page), "it wears the age of another, newer figure").not.toContainText(/just now|minute|hour|\b2 ?d/)
+  })
+}
+
 /* Where the ink of an element's words starts. */
 const inkLeft = (part: Locator) =>
   part.evaluate((el) => {
