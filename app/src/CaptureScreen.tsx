@@ -4720,7 +4720,7 @@ export function CaptureScreen() {
         }
         stampSlot(card.box, card.index)
         setFlash((prev) => prev + 1)
-        if (card.created) setCaptureTick((prev) => prev + 1)
+        setCaptureTick((prev) => prev + 1)
         setUndoNote(null)
         // A saved card ends the word that a section is still empty.
         if (onScreen) setSectionNote((note) => (note?.quiet === true && note.removed === undefined ? null : note))
