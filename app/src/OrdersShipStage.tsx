@@ -244,7 +244,7 @@ export function ShipStage({
          seen, so a fresh read still resets to the width's own default rather than to whatever
          was open before. */
       setHub({ batch: answer, lanes: phone ? new Set() : new Set(SHIP_LANES) })
-      toast({
+      void ({
         kind: 'ok',
         icon: 'truck',
         title: 'Export Read',
@@ -355,7 +355,7 @@ export function ShipStage({
         const filled = await fillShippingStamps(batch.batch)
         setHub({ batch: filled, gone: null })
         const counts = filled.stamps
-        toast({
+        void ({
           kind: 'status',
           icon: 'check',
           title: 'Pick locations filled',
@@ -746,10 +746,7 @@ export function ShipStage({
           {/* A refused replacement is said under the presses, in room held for it, so it hides and moves nothing. */}
           <div className="shipping-card-foot shipping-refusal">
             {refusal === null ? null : (
-              <span className={`shipping-file-meta shipping-note shipping-note-${failureTone(refusal.failure)}`} role="status">
-                <Icon name="alert" size={13} />
-                {refusedSays}
-              </span>
+              <Notice tone={failureTone(refusal.failure)} className="shipping-note" title={refusedSays} code={refusal.failure.code} />
             )}
           </div>
         </section>
