@@ -150,6 +150,7 @@ test('typing logs a field’s value once, on commit, with its keys, and never a 
   expect(texts.filter((t) => t.includes('"Char')).length, 'and no line for a part of it').toBe(2)
   expect(texts.some((t) => t.includes('Enter')), 'Enter is a press').toBe(true)
   expect(texts.some((t) => t.includes('ArrowDown')), 'an arrow is a press').toBe(true)
+  expect(texts.filter((t) => /"control":"[A-Za-z0-9]"/.test(t)), 'no line for a character typed into a field').toEqual([])
   const everything = (await log.sent()).map((one) => one.text).join('\n')
   expect(everything, 'nothing of a password field').not.toContain(secret)
   expect(everything).not.toContain('hunter')
