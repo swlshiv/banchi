@@ -67,7 +67,7 @@
 .bn-filtercount-text.bn-filtercount-held { display: grid; grid-template-columns: minmax(0, 1fr); }
 .bn-filtercount-held > * { grid-area: 1 / 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .bn-filtercount-room { visibility: hidden; }
-.bn-filtercount-room::before { content: attr(data-figure); font-weight: 600; font-variant-numeric: tabular-nums; }
+.bn-filtercount-room::before { content: attr(data-figure); font-weight: var(--bn-w-strong); font-variant-numeric: tabular-nums; }
 .bn-filtercount-room::after { content: attr(data-more); }
 .bn-filtercount-clear {
   padding: 0 var(--bn-1);
