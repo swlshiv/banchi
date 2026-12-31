@@ -183,7 +183,7 @@
      right edge with none of the caption's gap visible past it.
      THE PRICE COLUMN IS 112px (list.html draws the field 104px): the width the narrow desk already gives it.
      THE NOW TRACK IS `auto`: it takes the width of the longest "Now $x" a row can draw (`.pricing-now-ghost`), so the item column keeps the rest. */
-  grid-template-columns: var(--pricing-send,) var(--pricing-thumb-w) [item] minmax(0, 1fr) 72px 72px 128px [reason-end] 60px var(--pricing-price-w) 84px 80px;
+  grid-template-columns: var(--pricing-send,) var(--pricing-thumb-w) [item] minmax(0, 1fr) [item-end] 72px 72px 128px [reason-end] 60px var(--pricing-price-w) 84px 80px;
   align-items: center;
   column-gap: var(--bn-2);
   padding: 0 var(--bn-3);
@@ -196,17 +196,17 @@
    its template is its own and the narrow rules below never meet it. */
 .pricing-list[data-range='some'] .pricing-caption,
 .pricing-list[data-range='some'] .pricing-row {
-  grid-template-columns: var(--pricing-send,) var(--pricing-thumb-w) [item] minmax(0, 1fr) 72px 72px 116px 128px [reason-end] 60px var(--pricing-price-w) 84px 80px;
+  grid-template-columns: var(--pricing-send,) var(--pricing-thumb-w) [item] minmax(0, 1fr) [item-end] 72px 72px 116px 128px [reason-end] 60px var(--pricing-price-w) 84px 80px;
 }
 /* A LIST WITH LIVE LISTINGS has a track for what TCGplayer holds now, before the price. The narrow desk
    has its own below; a phone column has none. */
 .pricing-list[data-now='some'] .pricing-caption,
 .pricing-list[data-now='some'] .pricing-row {
-  grid-template-columns: var(--pricing-send,) var(--pricing-thumb-w) [item] minmax(0, 1fr) 72px 72px 128px [reason-end] 60px auto var(--pricing-price-w) 84px 80px;
+  grid-template-columns: var(--pricing-send,) var(--pricing-thumb-w) [item] minmax(0, 1fr) [item-end] 72px 72px 128px [reason-end] 60px [now] auto [now-end] var(--pricing-price-w) 84px 80px;
 }
 .pricing-list[data-range='some'][data-now='some'] .pricing-caption,
 .pricing-list[data-range='some'][data-now='some'] .pricing-row {
-  grid-template-columns: var(--pricing-send,) var(--pricing-thumb-w) [item] minmax(0, 1fr) 72px 72px 116px 128px [reason-end] 60px auto var(--pricing-price-w) 84px 80px;
+  grid-template-columns: var(--pricing-send,) var(--pricing-thumb-w) [item] minmax(0, 1fr) [item-end] 72px 72px 116px 128px [reason-end] 60px [now] auto [now-end] var(--pricing-price-w) 84px 80px;
 }
 .pricing-list[data-range='some'][data-copies='none'] .pricing-caption,
 .pricing-list[data-range='some'][data-copies='none'] .pricing-row {
@@ -343,6 +343,38 @@ span.pricing-thumb { cursor: default; }
 .pricing-live { color: var(--bn-ink-2); }
 .pricing-live[data-none='true'] { color: var(--bn-ink-3); }
 .pricing-why { font-style: italic; color: var(--bn-ink-2); max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
+
+/* THE COPIES ORDERS HAVE BOUGHT, WITH THE WAY TO THOSE ORDERS (`BoughtPart`). A fact of the card that takes
+   room the row already has empty, so a row is as tall with it as without: the Now cell, and on a wide page
+   the foot of the row beside the facts. A phone has neither, and wraps it with the facts. */
+.pricing-meta > .pricing-bought { white-space: normal; max-width: 100%; }
+/* The row gap holds the focus ring of a way off the words above it. */
+.pricing-bought { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; align-content: flex-end; column-gap: var(--bn-2); row-gap: var(--bn-1-5); min-width: 0; }
+/* After a stand-down the load's words stay, unseen, and the current words lie over them in the same layout. */
+.pricing-bought-was { visibility: hidden; }
+.pricing-bought-was::before { content: attr(data-words); }
+.pricing-bought-said { position: absolute; inset: 0; display: flex; flex-direction: inherit; flex-wrap: inherit; align-items: inherit; align-content: inherit; justify-content: inherit; gap: inherit; }
+@container bn-page (min-width: 560px) {
+  /* Out of the grid's flow, inside one grid area: it takes no track and adds no height. A new copy
+     draws nothing in the Now cell, and that cell's width is held by its own hidden figure. A card with a
+     live listing draws "Now $x" there, so its part stays with the facts and wraps, decided at the load. */
+  .pricing-list[data-copies='some'] .pricing-row:not([data-has-live]) .pricing-bought { position: absolute; inset: 0; grid-column: now / now-end; grid-row: 1 / -1; flex-direction: column; align-items: flex-start; align-content: flex-start; justify-content: center; line-height: var(--bn-lh-tight); }
+}
+@container bn-page (min-width: 1100px) {
+  /* From here it continues the facts line. The Range 7d column draws its age at the foot of the row,
+     so a list with that column keeps the Now cell. */
+  .pricing-list[data-copies='some']:not([data-range='some']) .pricing-row .pricing-bought { position: absolute; inset: 0; top: auto; grid-column: item-end / reason-end; grid-row: 1 / 2; flex-direction: row; align-items: baseline; align-content: flex-end; justify-content: flex-start; line-height: inherit; }
+  .pricing-list[data-copies='some']:not([data-range='some']) .pricing-row:not(:has(> .pricing-reason)) .pricing-bought { grid-row: 1 / -1; }
+  /* The bought part stands at the foot of the row, so the count is the foot of the facts and "removed by you"
+     takes a line of its own above it. Under the count, that line would lift the count to the height of the
+     Market figure, where the bought part cannot follow without printing over it. This also costs a line where a
+     wide column held the two side by side. */
+  .pricing-list[data-copies='some']:not([data-range='some']) .pricing-row:has(.pricing-bought) .pricing-removed { order: -1; flex-basis: 100%; }
+  /* The part runs on under the Trend column, so the chart stands higher there, clear of the focus ring of the way. */
+  .pricing-list[data-copies='some']:not([data-range='some']) .pricing-row:has(.pricing-bought) .pricing-col-trend { padding-bottom: var(--bn-4); }
+}
+.pricing-orderspop { width: min(22rem, calc(100vw - 16px)); padding: var(--bn-2) var(--bn-3); }
+.pricing-orderspop .send-names { width: 100%; margin: 0; }
 
 /* THE TICK IS IN A COLUMN OF ITS OWN, headed Send, before the photograph (list.html). The track is a variable so every template above takes it
    or leaves it; the label is the target (40px) and the box inside it stays the kit's. A row with no tick still draws the cell, so the tracks never shift. */
@@ -496,7 +528,8 @@ span.pricing-thumb { cursor: default; }
 .pricing-state { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pricing-state-ok { color: var(--bn-word-ok); }
 .pricing-state-warn { color: var(--bn-word-warn); }
-/* A SEND'S REASON TAKES TWO LINES under the field: the second runs into the row's own foot, so no row grows (D313). */
+/* A SEND'S REASON, OR A PRICE NOT SAVED, TAKES TWO LINES under the field: the second runs into the row's own foot, so no
+   row grows (D313). */
 .pricing-stayed { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; flex: none; margin-top: calc(-1 * var(--bn-0-5)); line-height: var(--bn-lh-tight); white-space: normal; }
 /* ONE LOCK TREATMENT IN EITHER STATE (the owner's review, 2026-09-26: "the lock is a tinted
    square in one state and bare in the other"). `IconButton`'s shared `aria-pressed` style
@@ -623,12 +656,15 @@ span.pricing-thumb { cursor: default; }
   .pricing-refs .pricing-ref-label { display: inline; color: var(--bn-ink-3); }
   .pricing-refs .pricing-ref-age { position: static; display: inline; margin-left: var(--bn-1); }
   .pricing-list[data-now='some'] .pricing-caption,
-  .pricing-list[data-now='some'] .pricing-row { grid-template-columns: var(--pricing-send,) var(--pricing-thumb-w) [item] minmax(0, 1fr) 60px auto [reason-end] 112px 80px; }
+  .pricing-list[data-now='some'] .pricing-row { grid-template-columns: var(--pricing-send,) var(--pricing-thumb-w) [item] minmax(0, 1fr) 60px [now] auto [now-end reason-end] 112px 80px; }
   .pricing-list[data-copies='some'] .pricing-row > .pricing-col-price,
   .pricing-list[data-copies='some'] .pricing-row > .pricing-now { grid-row: 1; align-self: end; }
   /* The reason runs under Qty and Now too, so they keep to the name line. */
   .pricing-list[data-copies='some'] .pricing-row > .pricing-col-qty { grid-row: 1; align-self: end; height: calc(var(--bn-8) + var(--bn-4)); padding-bottom: var(--bn-4); align-items: center; }
   .pricing-list[data-copies='some'] .pricing-row > .pricing-col-src { grid-row: 2; grid-column: -3 / -2; justify-self: end; align-self: start; }
+  /* A two-line note under the field ends where the source starts, so the source steps one gap down into the row's foot.
+     Relative, so no row grows (D313). */
+  .pricing-row:has(.pricing-stayed) > .pricing-col-src { position: relative; top: var(--bn-2); }
   /* THREE LINES A ROW: the item, the references, the reason. The tick and the photograph span them; the id and the buttons keep the first. */
   .pricing-list[data-copies='some'] .pricing-row > :is(.pricing-send, .pricing-thumb) { grid-row: 1 / 4; }
   .pricing-list[data-copies='some'] .pricing-row:not(:has(> .pricing-reason)) > :is(.pricing-id, .pricing-col-trend) { grid-row: 1; }
@@ -679,6 +715,11 @@ span.pricing-thumb { cursor: default; }
   .pricing-ref-age { position: static; min-height: 1.25em; }
   .pricing-qty .pricing-qty-input { width: 40px; padding: 0 var(--bn-1); }
   .pricing-rarity { display: none; }
+  /* THE ITEM COLUMN IS NARROWER THAN A FACT HERE, so a fact wraps inside it and never prints over the Market
+     figure or the price field. The set keeps its ellipsis, and so does the operator's note. */
+  .pricing-meta > .pricing-cond,
+  .pricing-where > :not(.pricing-why) { white-space: normal; max-width: 100%; }
+  .pricing-removed { flex-wrap: wrap; }
 }
 
 /* ---- a phone: the bar is one line pinned above the tab bar (Q4) ---------------------------- */

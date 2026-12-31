@@ -14,15 +14,19 @@
 /* The large height is for Mix's own controls. The Sales and Mix switch keeps the height it has on Sales. */
 .mix-controls > :not(.bn-seg) { --bn-control-h: var(--bn-control-h-lg); }
 
-/* ONE GRID OF EQUAL CELLS FOR BOTH BLOCKS, so every row's edges line up and a control never
-   resizes with its value: a label and a value truncate inside the cell (D195, D313). The filters
-   and the layout controls use the same column width, so the two blocks align edge to edge. */
+/* A GRID OF EQUAL CELLS FOR EACH BLOCK, so every row's edges line up and a control never
+   resizes with its value: a label and a value truncate inside the cell (D195, D313). Both blocks
+   are as wide as the page. */
 .mix-controls .mix-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
   gap: var(--bn-2);
   width: 100%;
   min-width: 0;
+}
+.mix-controls .mix-layout {
+  /* A column here holds the longest measure whole. */
+  grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
 }
 .mix-controls .mix-grid > .bn-fchip,
 .mix-controls .mix-grid > .bn-pick,

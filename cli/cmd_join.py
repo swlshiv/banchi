@@ -135,25 +135,30 @@ def _pricing_table(run_dir, resolved, choice, snapshot):
             # no longer its only writer: `server/pipeline_routes.py` composes the same row
             # for a SKU a review answer stamped onto a card that no table names. Twenty
             # fields with four arithmetic ones among them is not a shape to describe twice.
-            skus.append(
-                worklist.sku_row(
+            row = worklist.sku_row(
+                match,
+                game_join.game,
+                worklist.bucket_for(
                     match,
-                    game_join.game,
-                    worklist.bucket_for(
-                        match,
-                        below=match.sku in below,
-                        unpriced=match.sku in unpriced,
-                    ),
-                    None
-                    if record is None
-                    else {
-                        "pushed": record.pushed,
-                        "staged": record.staged,
-                        "live": record.live,
-                        "sold_here": record.sold_here,
-                    },
-                )
+                    below=match.sku in below,
+                    unpriced=match.sku in unpriced,
+                ),
+                None
+                if record is None
+                else {
+                    "pushed": record.pushed,
+                    "staged": record.staged,
+                    "live": record.live,
+                    "sold_here": record.sold_here,
+                },
             )
+            # EACH PLACE NAMES THE CARD IT WAS MADE FROM. A later Remove Card or move puts another card at
+            # that place, and the pricing screens follow this one (`server/pipeline_routes.py` `_follow_table_cards`).
+            for at in row["positions"]:
+                read = resolved.join_reads.get(master.position_key(at["box"], at["index"]))
+                if read is not None and read.cid:
+                    at["cid"] = read.cid
+            skus.append(row)
 
     # Market descending, and `None` last. The sort is the hierarchy on the screen — there are
     # no price type-size bands, because `ReviewQueue.css`'s own comment calls its breakpoints
@@ -441,7 +446,7 @@ def apply_join(writable, resolved, fold_rows: Dict[Path, list], path_source: Dic
             # ADOPTED reading: a kept one moved nothing, so nothing went live.
             newly_live = quantity - before
             if newly_live > 0 and listing.staged > 0:
-                listing.bump(master.STAGED, -min(listing.staged, newly_live))
+                listing.land(min(listing.staged, newly_live))
     return added_main, added_parked, released, moved_live, kept_live, len(disputed)
 
 

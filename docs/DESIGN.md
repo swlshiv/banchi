@@ -432,7 +432,7 @@ button and never has to redraw one.**
 
 | Primitive | Use it for | Not for |
 |---|---|---|
-| `Button` | anything that acts. `primary` is the one solid accent fill on a screen; `ghost` for a control beside content; `quiet` for a sunken control; `danger` for a destructive verb, `danger-solid` for a destructive or irreversible press (a dialog's confirm, a commit, or Forget This Export); `ok` for a confirming verb. `busy="labeled"` keeps the words of a press that runs long, with the ring where the icon was | a link that navigates and writes nothing |
+| `Button` | anything that acts. `primary` is the one solid accent fill on a screen; `ghost` for a control beside content; `quiet` for a sunken control; `danger` for a destructive verb, `danger-solid` for a destructive or irreversible press (a dialog's confirm, a commit, or Forget This Export); `ok` for a confirming verb. `busy="labeled"` keeps the words of a press that runs long, with the ring where the icon was; `busy="waiting"` looks the same and takes a second press, which takes the first one back | a link that navigates and writes nothing |
 | `Chip` | choose one of a set, or filter a list. Pressed is ink-on-page, not accent | a button with a rounded corner |
 | `Pill` | a state, a count, a lane — something the row IS | anything pressable |
 | `Kbd` | the key that does this thing, owner-side only | the Fulfiller's screens, which are touch |
@@ -664,6 +664,9 @@ CONTAINER       widths measured against a COLUMN rather than the window, so they
                 and the count sentence takes what is left
   bn-page 879   Gallery — the section index becomes a strip over the specimens
   bn-page 999   Orders — walk mode folds the header, the filters and the card into one line each
+  bn-page 1100  Pricing — the copies orders have bought continue a row's facts line, except on a
+                list with the Range column, which keeps them in the cell before the price;
+                narrower, they stand in that cell, and under 560 they wrap with the facts
 
 COLUMN-BLIND    a sheet allowed to ask the VIEWPORT a question at or above 1024, with why.
   Fulfillment.css   `persona: 'fulfiller'` draws no shell (D5), so the viewport IS its column

@@ -733,7 +733,7 @@ def identifications_for(cards) -> dict:
     }
 
 
-def seam_run(checks: Checks, cards, *, live=None, market=None, low=None, join=True, sections=None):
+def seam_run(checks: Checks, cards, *, live=None, market=None, low=None, join=True, sections=None, named=False):
     """A joined run over `cards`, in whatever isolated home is current. Returns the run.
 
     Captures a photo per card through the real route first, so the store holds the same
@@ -745,6 +745,9 @@ def seam_run(checks: Checks, cards, *, live=None, market=None, low=None, join=Tr
 
     `sections` maps a box to its dividers, declared after the captures and before the join:
     a divider typed ahead of the fill would take the captures (D10).
+
+    `named` writes each photograph's name into its record, as a read does: the run then knows which
+    card it read at each place, after another card has slid or moved into it.
     """
     for box, index, *_ in cards:
         while Store().read().inventory.next_index(box) <= index:
@@ -752,7 +755,11 @@ def seam_run(checks: Checks, cards, *, live=None, market=None, low=None, join=Tr
     for box, layout in (sections or {}).items():
         capture_server.do_put_box(box, {"sections": layout})
     run_dir = runs.create("t7-seam")
-    run_dir.write_identifications(identifications_for(cards))
+    payload = identifications_for(cards)
+    if named:
+        for record in payload["cards"].values():
+            record["photo_sha256"] = cid_at(record["box"], record["index"])
+    run_dir.write_identifications(payload)
     export = write_export(run_dir.path("export.csv"), live=live, market=market, low=low)
     if not join:
         return runs.open_run(run_dir.directory), ""

@@ -103,6 +103,9 @@
    one width when a take-off becomes owed or is sent, and the doors beside it hold still. */
 .send-press .send-toggle { justify-items: center; }
 
+/* A count and its noun on the press stay on one line. */
+.send-whole { white-space: nowrap; }
+
 /* A receipt with ONE file link keeps the link beside its sentence where the kit would move a
    compact notice's action to a second row (the `.send-suggestions` rule), so the receipt does not
    grow for the link. Two links take their own line, so the receipt's presses stay side by side. */
@@ -352,14 +355,30 @@
 .send-toggle > [data-hidden] { visibility: hidden; }
 
 /* THE PRESS'S WIDTH COMES FROM THE PAGE, never from its words or the row's free space, so neither a count that grows from
-   1 to 312 nor a line beside the doors moves a door. On a narrow page it leaves the two doors their 17rem. */
+   1 to 312 nor a line beside the doors moves a door. On a narrow page it leaves the two doors their 17rem. ITS HEIGHT IS
+   A FLOOR, so no word is ever cut: two close-set lines stand inside one control height, and more make it taller. */
 @media (min-width: 768px) {
   .send-act .send-press.send-press-wide {
     flex: 0 0 min(clamp(25rem, 40cqi, 28rem), 100cqi - 17rem);
+    height: auto;
+    min-height: var(--btn-h);
+    padding-block: var(--bn-0-5);
     white-space: normal;
-    line-height: var(--bn-lh-snug);
+    line-height: var(--bn-lh-tight);
     text-align: left;
     text-wrap: balance;
+  }
+}
+
+/* WHERE THE DOORS SIT BEHIND MORE (`Pricing.css`) the press is narrow, so its lines are set close. */
+@container bn-page (max-width: 899px) {
+  .send-act .send-press.send-press-wide { line-height: var(--bn-lh-tight); }
+  /* Above a phone it leaves the copies that come off to the line beside it, and two lines stand inside one control
+     height, under 768 too, where the phone's taller padding reaches. A phone hides the tiles that say the count
+     (`Pricing.css`), so there the press says it. */
+  @media (min-width: 640px) {
+    .send-act .send-press .send-press-takes { display: none; }
+    .send-act .send-press.send-press-wide { padding-block: var(--bn-0-5); }
   }
 }
 
@@ -398,6 +417,12 @@
   min-height: var(--bn-control-h-sm);
   padding-block: calc((var(--bn-control-h-sm) - 1lh) / 2) calc(var(--bn-2) - (var(--bn-control-h-sm) - 1lh) / 2);
 }
+/* THE LINE OF SHIPPED ORDERS IS ONE PRESS TALL WHERE ITS PRESSES FIT BESIDE 24rem OF IT: its sentence
+   wraps there into two tight lines and pushes no press to a second row, so the worklist's first row stays
+   on a screen 900 high. Where the presses do go under it, the gap between rows parts them. */
+.send-shipped .send-orders > span:first-child { flex: 1 1 24rem; max-width: max-content; min-width: 0; line-height: var(--bn-lh-tight); }
+.send-shipped .send-orders.send-moves { row-gap: var(--bn-2); }
+.send-shipped .send-orders.send-moves > span:first-child { display: flex; align-items: center; padding-block: 0; }
 /* A failed fetch's disclosure takes its own width, so it goes to the next row only under a long sentence. */
 .send-orders .bn-notice-said { flex: none; }
 /* The open orders list floats over the worklist (`.send-moves`), one row per order. */
@@ -489,3 +514,19 @@
 }
 /* The Take Back answer may run to many lines of names, and its Close stands on the row of its first words. */
 .send-took-back.bn-notice-compact .bn-notice-action { align-self: start; }
+
+/* A left-out line wraps, so its price takes a line of its own beside a long card. */
+.send-prices-left .send-names li { flex-wrap: wrap; }
+
+/* THE COPIES THAT COME OFF, a press inside a sentence of the bar (`HeldOffList`). Its list hangs under the whole bar, so it
+   covers no press. A phone's bar is pinned to the bottom, so there it opens above. */
+.send-moves.send-held-off { position: static; }
+.send-held-off.send-moves .send-names { right: auto; width: min(36rem, 100%); text-align: left; }
+.send-held-off .send-names [role='listitem'] { display: flex; justify-content: space-between; align-items: baseline; gap: var(--bn-3); }
+/* The count takes the rest of its line, so its words end at the line's end and one column of them scans down one edge. */
+.send-held-off .send-figure { text-align: end; }
+/* The long list of left-out prices (`PricesLeft`) opens above its line there too: below it is off the screen. */
+@media (max-width: 639px) {
+  .send-held-off.send-moves .send-names,
+  .send-prices-left.send-moves .send-names { inset: auto 0 100% 0; margin: 0 0 var(--bn-1); }
+}
