@@ -1682,6 +1682,77 @@ test('a fill that finds no pick location says so once, with a warning, and the p
   await expect.soft(ship.getByRole('button', { name: 'Refill', exact: true }), 'the press is renamed').toHaveCount(0)
 })
 
+/** Press Locations over `threeKinds`, and answer the fill with that batch after `over`. */
+async function fill(page: Page, over: Partial<ShippingBatch>): Promise<void> {
+  const filled: ShippingBatch = { ...threeKinds(), ...over }
+  await page.route(/\/shipping\/batches\/[^/]+\/stamps$/, async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(filled) })
+  })
+  const answered = page.waitForResponse(/\/stamps$/)
+  await page.locator('.shipping-ship').getByRole('button', { name: 'Locations', exact: true }).click()
+  await answered
+}
+
+/** No order in the parcel file carries a location. */
+const NO_PARCEL_STAMP = { ledger_orders: 3, matched: 1, stamped: 0, unstamped: 2 }
+
+test('a location on a row outside the parcel file is not called none found', async ({ page }) => {
+  await open(page, { batch: threeKinds() })
+  await readExport(page)
+  const rows = threeKinds().rows.map((one) => (one.order === UNJUDGED_ORDER ? { ...one, stamp: 'Box 3' } : one))
+  await fill(page, { rows, stamps: NO_PARCEL_STAMP })
+  const ship = page.locator('.shipping-ship')
+
+  await expect
+    .soft(page.locator('.bn-toasts .bn-toast'), 'the fill posts no toast, or its count does not name the parcel orders')
+    .toContainText('0 of 2 parcel orders carry one; 2 do not.')
+  await expect.soft(ship, 'the card does not count the parcel file').toContainText('0 of 2 carry a pick location, 2 do not.')
+  await expect.soft(ship, 'the card says none were found').not.toContainText('No pick locations found')
+  await expect.soft(ship.getByRole('button', { name: 'Refill', exact: true }), 'the press did not turn to Refill').toBeVisible()
+})
+
+test('every stamped parcel order canceled after the fill does not turn the card to none found', async ({ page }) => {
+  const held = threeKinds()
+  const cancel = await openParcels(page, held)
+  const asked = await serveFile(page, savedFile(VALUE_ORDER, WEIGHT_ORDER))
+  await readExport(page)
+  const rows = held.rows.map((one) => (one.order === VALUE_ORDER ? { ...one, stamp: 'Box 3' } : one))
+  await fill(page, { rows, stamps: { ledger_orders: 2, matched: 1, stamped: 1, unstamped: 1 } })
+  const ship = page.locator('.shipping-ship')
+  await expect(ship, 'control: the fill is counted').toContainText('1 of 2 carry a pick location')
+
+  cancel(VALUE_ORDER)
+  await download(page, asked)
+  await expect(ship.locator('.shipping-left-out'), 'control: the card saw the cancel').toContainText('1 canceled order left out')
+
+  await expect.soft(ship, 'the card does not count the order still going').toContainText('0 of 1 carry a pick location, 1 do not.')
+  await expect.soft(ship, 'the card says none were found').not.toContainText('No pick locations found')
+  await expect.soft(ship.getByRole('button', { name: 'Refill', exact: true }), 'the press lost the name Refill').toBeVisible()
+  await expect.soft(ship.getByRole('button', { name: 'Locations', exact: true }), 'the press is renamed with no press').toHaveCount(0)
+})
+
+for (const { over, says } of [
+  { over: [VALUE_ORDER], says: '1 needs more than a label’s 3.' },
+  { over: [VALUE_ORDER, WEIGHT_ORDER], says: '2 need more than a label’s 3.' },
+]) {
+  test(`parcel orders over a label’s 3 are named as the reason, ${over.length} of them, and never none found`, async ({
+    page,
+  }) => {
+    await open(page, { batch: threeKinds() })
+    await readExport(page)
+    await fill(page, { over_limit: over, stamps: NO_PARCEL_STAMP })
+    const ship = page.locator('.shipping-ship')
+    const note = ship.locator('.shipping-stamp-note')
+
+    await expect.soft(note, 'the card does not give the reason').toContainText(`0 of 2 carry a pick location, 2 do not. ${says}`)
+    /* Read at once: a toast leaves by itself after five seconds, and a retry would wait it out. */
+    expect.soft(await page.locator('.bn-toasts .bn-toast:not([data-leaving])').count(), 'a fill with nothing filled posts a toast').toBe(0)
+    await expect.soft(note, 'the card says none were found').not.toContainText('No pick locations found')
+    await expect.soft(note.locator(WARNING_GLYPH), 'no warning mark beside the sentence').toBeVisible()
+    await expect.soft(ship.getByRole('button', { name: 'Locations', exact: true }), 'the press lost its name').toBeVisible()
+  })
+}
+
 for (const width of [1440, 820]) {
   test(`a good read posts no toast over the lanes, at ${width}`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
