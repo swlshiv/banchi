@@ -43,7 +43,7 @@ The panel has two parts.
 
 ### A copy row
 
-The copies list has no heading (owner's ruling). The re-sort chip shows only while the order is stale. It is an icon button in the band's title row, beside Actions, at the same size. The row keeps its height, so no copy row moves when it appears (D313). The staleness sentence is its tooltip and accessible name.
+The copies list has no heading (owner's ruling). The Re-Sort press shows only while the order is stale. It stands under On Hand in the band's figures, out of the flow, so the card's name keeps the title row and nothing moves when it appears (D313). Where no cap meter stands, it takes its own room under the count instead. The staleness sentence is its tooltip and accessible name.
 
 The card panel draws its known copy as a real row while the card's search loads, and the answer then replaces it. If the search returns no row for the card, that row stays and the warning sits in the figures slot.
 

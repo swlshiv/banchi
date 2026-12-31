@@ -133,20 +133,6 @@
   color: var(--bn-ink);
   margin: 0;
 }
-/* THE WRAPPER NOW CARRIES THE LAYOUT ITS SIBLING'S `margin-left` ASSUMED (defect fix, UX
- * review 2026-09-20). An unstyled `<div>` shrink-wraps to its widest LINE inside a flex row —
- * here, the block-level `<h3>`'s own line — leaving no room on that line for the mono span,
- * which wrapped to a cramped second line 5px below instead of sitting beside it. */
-.producthistory-range-title {
-  display: flex;
-  align-items: baseline;
-  gap: var(--bn-2);
-}
-.producthistory-machine {
-  font-family: var(--bn-font-mono);
-  font-size: var(--bn-fs-xs);
-  color: var(--bn-ink-3);
-}
 .producthistory-span {
   font-size: var(--bn-fs-xs);
   color: var(--bn-ink-3);

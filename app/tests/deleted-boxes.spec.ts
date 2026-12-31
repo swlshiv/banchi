@@ -4,7 +4,7 @@ import { test, expect, type Locator, type Page, type Route } from '@playwright/t
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
 import { setViewport } from './phoneSwitch'
-import { sealEveryTest } from './shell'
+import { openDetails, sealEveryTest } from './shell'
 
 /* THE DELETED BOXES SHELF, AND `#/inventory`'S "MOVED FROM" (D134 point 5, amended by the owner's
  * ruling "A: delete the tab"; the UX review's ruling "Move Moved out of Graveyard").
@@ -247,6 +247,7 @@ test.describe('the Deleted boxes shelf reads and steps like a box', () => {
     await expect(cells, 'the rail left while the pressed box was being read').toHaveCount(many.boxes.length + 1)
     release()
     // "Moved from" is a fact of the box's own card, which no record of a deleted box draws.
+    await openDetails(page)
     await expect(page.getByText('Moved from', { exact: true })).toBeVisible()
   })
 
@@ -555,6 +556,7 @@ test.describe('#/inventory names where a moved card came from', () => {
     await page.getByPlaceholder('Search').fill('Thievul')
 
     await expect(page.getByRole('heading', { name: 'Thievul' })).toBeVisible()
+    await openDetails(page)
     const fact = page.locator('.browse-fact', { hasText: 'Moved from' })
     await expect(fact).toBeVisible()
     await expect(fact).toContainText('Rares')
@@ -565,6 +567,7 @@ test.describe('#/inventory names where a moved card came from', () => {
     await page.getByPlaceholder('Search').fill('Sableye')
 
     await expect(page.getByRole('heading', { name: 'Sableye' })).toBeVisible()
+    await openDetails(page)
     const fact = page.locator('.browse-fact', { hasText: 'Moved from' })
     await expect(fact).toBeVisible()
     await expect(fact).toContainText('another box')

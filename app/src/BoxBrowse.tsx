@@ -1938,7 +1938,7 @@ export function BoxBrowse({
     }
   }, [reloads, reloadToken])
 
-  /* A reread that bumps `reloads` (the card menu's Reread, and every write but a sale: a re-shoot, a box op, a retire)
+  /* A reread that bumps `reloads` (the card menu's Reload Card, and every write but a sale: a re-shoot, a box op, a retire)
      drops the price tables: it is pressed after something changed downstream. A sale, from the parent's token, changes
      no reading and keeps them. */
   const pricingSeen = useRef(reloads)
@@ -3660,7 +3660,6 @@ export function BoxBrowse({
                     card={panelRow.card}
                     market={panelRow.card.run === null ? undefined : priced[panelRow.card.run]}
                     listings={listings}
-                    phone={phone}
                     boxes={boxRecords}
                     // "Inventory only" (owner's ruling, D252): `correctable`
                     // defaults false — an allow-list of one screen — so this is the one call
@@ -3805,7 +3804,7 @@ function ReshootControl({ row, busy, failure, onPick }: ReshootControlProps) {
  * second time. Correct-claims and delete are drawn only for a card still on hand; the
  * resurrect item is drawn only for the terminal states, and moved is excluded — a move is a
  * transplant reached through `Inventory.move_card` alone, and reversing one wears the same
- * word for a different write. A moved card's old place offers Reread alone: it keeps only the
+ * word for a different write. A moved card's old place offers Reload Card alone: it keeps only the
  * record of the move, and the server refuses every write on it. */
 function CardOps({
   row,
@@ -4051,7 +4050,7 @@ function CardOps({
               rereadNow()
             }}
           >
-            <Icon name="refresh" size={16} /> Reread
+            <Icon name="refresh" size={16} /> Reload Card
           </button>
           {moved ? (
             <p className="browse-menu-note">This card moved. This place keeps only the record of the move.</p>
@@ -4094,8 +4093,8 @@ function CardOps({
               )}
               <p className="browse-menu-note">
                 {terminal
-                  ? 'This card has left inventory, so it cannot be removed from its box.'
-                  : 'This card has no usable place in its box, so it cannot be removed from here.'}
+                  ? 'This card has left inventory, so it cannot be deleted from its box.'
+                  : 'This card has no usable place in its box, so it cannot be deleted from here.'}
               </p>
               {/* The note above says why an unknown origin is refused, so the server's sentence sits behind its fold. */}
               {soldSince !== null ? (
@@ -4140,7 +4139,7 @@ function CardOps({
                   setOpen('delete')
                 }}
               >
-                <Icon name="trash" size={16} /> Remove
+                <Icon name="trash" size={16} /> Delete
               </button>
             </>
           )}
@@ -4177,7 +4176,7 @@ function CardOps({
       )}
 
       {open !== 'delete' ? null : (
-        <Overlay kind="dialog" label="Remove this card" onClose={() => setOpen(null)}>
+        <Overlay kind="dialog" label="Delete this card" onClose={() => setOpen(null)}>
           <div className="inv-dialog-head">
             <span className="bn-eyebrow bn-facts">
               <span>{placeHead(row)}</span>

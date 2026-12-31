@@ -2,7 +2,7 @@
 // Governs: D313, D252
 import { test, expect, type Page } from '@playwright/test'
 import { settleFonts } from './fontsReady'
-import { sealEveryTest } from './shell'
+import { openDetails, sealEveryTest } from './shell'
 import { whatMoved, settled } from './motionSettled'
 
 /* THE CONFIRM CONTROL — identity-follows-sku.md §8.1, the sibling `correct-answer.spec.ts`
@@ -248,6 +248,7 @@ async function open(page: Page, card: Record<string, unknown> = CARD): Promise<v
   await page.goto(VIEW_ROUTE)
   await settleFonts(page)
   await expect(page.locator('.browse-hero-name')).toHaveText(card.name as string)
+  await openDetails(page)
 }
 
 sealEveryTest()

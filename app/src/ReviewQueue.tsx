@@ -3999,17 +3999,19 @@ export type CatalogPanelProps = {
   busy: boolean
   /** The card came with no rows by design, so the panel does not say that none matched. */
   unoffered?: boolean
+  /** The search field takes the keys when the panel is drawn: a press opened it for typing. */
+  takesFocus?: boolean
 }
 
 /* D77 — rows out of the export, drawn through the same row and answered on the same digits.
- * The search heads the list; the mode line says whose rows these are.
+ * The search heads the list. Over the rows that came with the card, a mode line says what they
+ * are; a search that the person opened says nothing over itself.
  *
  * EXPORTED FOR `CardHero.tsx`'s LISTING-CORRECTION CONTROL, this file's own header rule:
  * "added to inventory and both screens get it, not a fork." `overruling` reads oddly for
  * that caller — there is no candidate list to have looked away from — so it always passes
- * `true`, which draws the plain "Rows from the export, matched by name" copy. That caller
- * binds `Escape` on its own panel, so "Esc goes back" is true there too. */
-export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoose, overruling, busy, unoffered }: CatalogPanelProps): ReactNode {
+ * `true`, a search that the person opened. That caller binds `Escape` on its own panel. */
+export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoose, overruling, busy, unoffered, takesFocus }: CatalogPanelProps): ReactNode {
   const rows = lookup?.rows ?? []
   // NO CUTOFF, THEN A KEYBOARD LIMIT (owner's ruling, 2026-09-24: "the search shouldn't
   // cut off i should see all rows that matched unless it's an egregious amount ... or a
@@ -4027,20 +4029,16 @@ export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoos
     <div className="review-catalog">
       <div className="review-catalog-head">
         {/* The line speaks of rows, so a card with none by design draws it only over rows, and keeps its room. */}
-        <span className="review-catalog-mode" data-bare={unoffered && !overruling && !listed ? '' : undefined}>
-          <Icon name="search" size={14} />
-          {overruling ? (
-            <>
-              Rows from the export, matched by name. <Kbd>Esc</Kbd> goes back.
-            </>
-          ) : unoffered ? (
-            'Export rows matched on what was read.'
-          ) : lookup === null || listed ? (
-            'No matching row. These are export rows matched on what was read.'
-          ) : (
-            'No matching row.'
-          )}
-        </span>
+        {overruling ? null : (
+          <span className="review-catalog-mode" data-bare={unoffered && !listed ? '' : undefined}>
+            <Icon name="search" size={14} />
+            {unoffered
+              ? 'Export rows matched on what was read.'
+              : lookup === null || listed
+                ? 'No matching row. These are export rows matched on what was read.'
+                : 'No matching row.'}
+          </span>
+        )}
         {/* R2-search: the kit's own SearchField, not a hand-built input/icon/label. `onSubmit`
             covers both Enter and its own "Search" button (the form's two old ways in), and
             `busy` shows the spinner in place rather than locking the field -- the pattern
@@ -4054,7 +4052,8 @@ export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoos
           }}
           submitLabel="Search"
           label="Search This Export"
-          placeholder="Name, collector number, or SKU…"
+          placeholder="Name or number"
+          autoFocus={takesFocus}
           busy={busy}
         />
       </div>
@@ -4076,8 +4075,7 @@ export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoos
         </div>
       ) : rows.length === 0 ? (
         <p className="review-catalog-empty">
-          {/* "That export" only under the head line that speaks of its rows, which a press of Search draws. */}
-          Nothing in {overruling ? 'that' : 'the'} export matches {lookup.query ? `“${lookup.query}”` : 'this card'}. Search by name, collector number or SKU, or close the card.
+          Nothing in the export matches {lookup.query ? `“${lookup.query}”` : 'this card'}. Search by name, collector number or SKU, or close the card.
         </p>
       ) : (
         <ul className="review-candidates">

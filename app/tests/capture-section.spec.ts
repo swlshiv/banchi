@@ -1098,8 +1098,8 @@ test('a card saved into an earlier section and removed again leaves the next car
   await page.keyboard.press('Escape')
   await expect(next, 'the read of 14 cards moved the number of a section of 3').toHaveText(/(^|\D)4$/)
 
-  await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
-  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
+  await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
   await expect(page.locator('.capture-undo-row')).toHaveCount(0)
   await expect(next, 'a card removed in front moved the number at the back').toHaveText(/(^|\D)4$/)
 })
@@ -1169,8 +1169,8 @@ test('S in the middle inserts after the pick, renumbers later sections, and coun
   await expect(success.locator('svg'), 'control: the note of a landed S draws its check in the success style').toHaveCount(1)
 
   // A card removed from the closed section, which is what its count is there to prompt.
-  await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
-  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
+  await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
   await expect(page.locator('.capture-undo-row')).toHaveCount(0)
   await expect.soft(sectionNoteLine(page), 'the note still reads the count from the time of the S').toContainText('Section 2 has 6 cards.')
 
@@ -2415,11 +2415,11 @@ for (const dialog of ['Remove', 'Clear'] as const) {
   async function dialogUp(page: Page) {
     if (dialog === 'Remove') {
       await page.getByRole('button', { name: 'Capture', exact: true }).click()
-      await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
+      await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
     } else {
       await page.getByRole('button', { name: /^Clear( Setup)?$/ }).click()
     }
-    const up = page.getByRole('heading', { name: dialog === 'Remove' ? 'Remove just this card?' : 'Clear the setup?' })
+    const up = page.getByRole('heading', { name: dialog === 'Remove' ? /^Delete .*card\?/ : 'Clear the setup?' })
     await expect(up).toBeVisible()
     return up
   }
@@ -3212,9 +3212,9 @@ for (const step of ['landed', 'kept'] as const) {
       wire.otherWindow(sectionsHolding([5, 5, 0]))
       return [{ from: '12', to: '11' }]
     })
-    await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
-    await page.getByRole('button', { name: 'Remove this card' }).click()
-    await expect(page.getByText('Removed. It was the last card in its box')).toBeVisible()
+    await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
+    await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
+    await expect(page.getByText('Deleted. It was the last card in its box')).toBeVisible()
     await page.keyboard.press('u')
     await expect.poll(() => wire.closes.map((close) => close.div), { message: 'U aims at the key the divider had before the delete' }).toEqual(['11'])
     await expect(sectionRow(page)).toContainText('of 2')
@@ -3254,9 +3254,9 @@ for (const { name, picked, sent, also } of [
       wire.otherWindow(also ? keyMoved(moved, '11', '12') : moved)
       return [{ from: '6', to: '5' }]
     })
-    await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
-    await page.getByRole('button', { name: 'Remove this card' }).click()
-    await expect(page.getByText('Removed. It was the last card in its box')).toBeVisible()
+    await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
+    await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
+    await expect(page.getByText('Deleted. It was the last card in its box')).toBeVisible()
     await expect(capture).toBeEnabled()
     await capture.click()
     if (sent === null) {
@@ -3290,8 +3290,8 @@ for (const how of ['U', 'Remove'] as const) {
     const held = wire.holdReads()
     if (how === 'U') await page.keyboard.press('u')
     else {
-      await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
-      await page.getByRole('button', { name: 'Remove this card' }).click()
+      await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
+      await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
     }
     await expect.poll(() => held.length, { message: 'scope: the box is read after the delete' }).toBeGreaterThan(0)
     await afterPaint(page)
@@ -3367,8 +3367,8 @@ test('the cards set aside before a stopped S are asked for first, and one taken 
   await expect(line, 'U changed a count that no saved card had changed').toContainText(unfed)
   await captured(CARD - 40, sent + 3)
   await expect(note).toContainText(asksEither)
-  await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
-  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
+  await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
   await expect(note, 'Remove took the card back and the note does not ask for it').toContainText(asksEither)
 })
 

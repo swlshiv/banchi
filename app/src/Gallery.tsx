@@ -1781,6 +1781,11 @@ export function Gallery() {
               <Spec name="section-pick-empty" label="section pick, empty" says="A list with no sections draws no rows.">
                 <SectionPicker value={null} onChange={noop} sections={[]} label="Section, empty" />
               </Spec>
+              <Spec label="choice edge" says="A choice tile with a thin edge, for a theme whose shadow draws none.">
+                <button type="button" className="bn-section-pick-item bn-choice-edge">
+                  Damaged
+                </button>
+              </Spec>
             </div>
           </Section>
 

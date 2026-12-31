@@ -911,7 +911,7 @@ function InventoryWalk({
     const toastId = { current: 0 }
     const id = toast({
       kind: receipt.canUndo ? 'receipt' : 'status',
-      icon: receipt.kind === 'sale' ? 'check' : receipt.kind === 'move' ? 'package' : 'archive',
+      icon: receipt.kind === 'sale' ? 'check' : receipt.kind === 'move' ? 'moveTo' : 'archive',
       title: receipt.said,
       body: receiptBody(namedPlace(receipt.name, receipt.place), receipt.note),
       ttlMs: UNDO_WINDOW_MS,
@@ -1611,6 +1611,7 @@ function InventoryWalk({
       {moving === null ? null : (
         <MovePanel
           copy={moving}
+          sections={layouts.get(moving.place.box)}
           boxes={boxRecords}
           busy={busyKey !== null}
           refused={moveRefused}
@@ -1984,17 +1985,15 @@ function Action({
     /* THIS UNDO IS THE PRESS WAITING BEHIND A WRITE: taken, so it is not disabled, and it says what it waits for. */
     const waits = queued !== null && queued.key === copy.key
     const noteId = `queued-note-${copy.key}`
-    /* After the undo window the state is a pill, ONLY FOR AN OPTIMISTIC SALE STILL IN FLIGHT
-       (S2): the struck number this row already draws is the confirmed-sold mark, and the hero
-       chips above say `Sold` once for the copy the walk stands on. That covers the phone's
-       sticky bar too — it used to draw its own `Sold` unconditionally once `primary` was true,
-       which was a THIRD `Sold` on the one row a phone actually shows all three at once. */
+    /* With no Undo to offer, the row says `Sold` where its presses stood: a struck number over an
+       empty foot reads as nothing. The phone's sticky bar draws no word for a stored sale, which the
+       row and the hero above it already say. */
     return standing === undefined ? (
-      copy.state !== 'sold' ? (
+      primary && copy.state === 'sold' ? null : (
         <Pill tone="ok" icon="check">
           Sold
         </Pill>
-      ) : null
+      )
     ) : (
       /* THE ROW HAS NO CLOCK EITHER, SINCE UN-5 (D28 and D57 amended 2026-09-25) — which is
          D313 deciding the shape rather than taste. The location card drew the whole receipt
@@ -2011,7 +2010,9 @@ function Action({
          reads `Sold`, and the toast this sale posted carries `Marked sold.` with the same
          Undo. The phone's action bar is unchanged — it has no state pill beside it, and it is
          what `primary` now means. */
-      <span className={primary ? 'bn-receipt inventory-receipt' : 'inventory-copy-actions inventory-receipt'}>
+      /* `data-toasts-left`: at a tablet's width this row runs to the window's right edge, so while it offers Undo a
+         message stands at the left (`kit.css`). With no sale to take back, the message keeps its corner, off the list. */
+      <span className={primary ? 'bn-receipt inventory-receipt' : 'inventory-copy-actions inventory-receipt'} data-toasts-left="">
         {primary ? <span className="inventory-receipt-said">Marked sold.</span> : null}
         {/* ICON, U IN THE TOOLTIP (ICONOGRAPHY): Undo is reversed by pressing it again, so it
             keeps no words in either sector — the row and the phone bar both read it from the
@@ -2078,6 +2079,42 @@ function Action({
   )
 }
 
+/* THE COPY A DIALOG WRITES ON: its photograph beside its place (box, section and card) and its ruler, so the person
+ * sees which copy the press is for. Retire and Move both draw it. */
+function CopyCard({ copy, sections }: { readonly copy: SearchCopy; readonly sections?: readonly SectionDetail[] }) {
+  const [broken, setBroken] = useState(false)
+  const src = previewUrl(copy.place.box, copy.place.index, copy, null, 480)
+  const gone = !copy.has_photo || src === null || broken
+  return (
+    <div className="inventory-retire-card">
+      {gone ? (
+        <div className="inventory-retire-nophoto">
+          <Icon name="image" size={20} />
+        </div>
+      ) : (
+        <img
+          className="inventory-confirm-photo"
+          /* BY NAME (D172): `_copy_row` puts the card's own `cid` on a `SearchCopy`,
+             already filtered to the two shapes that name a photograph — so the copy this
+             dialog is about to write on is the copy on screen, whatever has slid through
+             its slot since the search answered. */
+          src={src ?? undefined}
+          alt={placeUnread(copy.place) ? 'The card' : `The card stored at ${copyPlaceName(copy)}`}
+          onError={() => setBroken(true)}
+        />
+      )}
+      <div className="inventory-retire-where">
+        <div className="inventory-confirm-place">
+          {placeUnread(copy.place) ? 'Place unknown' : copy.place.label === null ? <span className="bn-mono">{copy.key}</span> : <PositionLabel label={copy.place.label} boxName={copy.place.box_name} />}
+        </div>
+        {hasNoBar(copy.place) || isDeparted(copy.place) ? null : (
+          <PositionBar place={copy.place} persona="owner" sections={sections} sectionDepth />
+        )}
+      </div>
+    </div>
+  )
+}
+
 /* THE MOVE PANEL (UX-244, D83, amended by D300): one copy, one
  * destination box, one destination SECTION, one press. NO AUTO DEFAULT — the owner's own
  * ruling, "i need to specify where it goes there no auto default" — so Move stays disabled
@@ -2086,6 +2123,7 @@ function Action({
  * by. */
 function MovePanel({
   copy,
+  sections,
   boxes,
   busy,
   refused,
@@ -2094,6 +2132,8 @@ function MovePanel({
   onCancel,
 }: {
   copy: SearchCopy
+  /** The layout of the box the copy stands in, for its ruler. */
+  sections?: readonly SectionDetail[]
   boxes: readonly BoxRecord[]
   busy: boolean
   /** Why the last Move did not happen, or null. */
@@ -2146,10 +2186,10 @@ function MovePanel({
   return (
     <Overlay kind="dialog" label={`Move: ${copyPlaceName(copy)}`} onClose={onCancel} className="inventory-confirm">
       <div className="inv-dialog-head">
-        <span className="bn-eyebrow">Move</span>
-        <h2 className="inv-dialog-title">Which box, and which section, does this copy go to?</h2>
+        <h2 className="inv-dialog-title">Move This Copy</h2>
       </div>
       <div className="inv-dialog-body">
+        <CopyCard copy={copy} sections={sections} />
         <div className="inventory-refused" data-refused={refused === null ? undefined : 'true'}>
           <div className="inventory-refused-held" inert={refused !== null}>
             <p className="bn-muted">It goes to the end of the section you pick. No other card changes box.</p>
@@ -2197,7 +2237,7 @@ function MovePanel({
         {others.length === 0 ? null : (
           <Button
             variant="primary"
-            icon="package"
+            icon="moveTo"
             busy={busy}
             disabled={to === null || !sectionStillThere || final}
             onClick={() => {
@@ -2229,11 +2269,6 @@ function RetirePanel({
   onRetire: (reason: RetireReason) => void
   onCancel: () => void
 }) {
-  const [broken, setBroken] = useState(false)
-  const src = previewUrl(copy.place.box, copy.place.index, copy, null, 480)
-  const gone = !copy.has_photo || src === null || broken
-
-
   return (
     <Overlay kind="dialog" label={`Retire: ${copyPlaceName(copy)}`} onClose={onCancel} className="inventory-confirm">
       <div className="inv-dialog-head">
@@ -2241,53 +2276,22 @@ function RetirePanel({
         <h2 className="inv-dialog-title">Why is this copy leaving?</h2>
       </div>
       <div className="inv-dialog-body">
-        <div className="inventory-retire-card">
-          {gone ? (
-            <div className="inventory-retire-nophoto">
-              <Icon name="image" size={20} />
-            </div>
-          ) : (
-            <img
-              className="inventory-confirm-photo"
-              /* BY NAME (D172): `_copy_row` puts the card's own `cid` on a `SearchCopy`,
-                 already filtered to the two shapes that name a photograph — so the copy this
-                 dialog is about to retire is the copy on screen, whatever has slid through
-                 its slot since the search answered. */
-              src={src ?? undefined}
-              alt={placeUnread(copy.place) ? 'The card' : `The card stored at ${copyPlaceName(copy)}`}
-              onError={() => setBroken(true)}
-            />
-          )}
-          <div className="inventory-retire-where">
-            <div className="inventory-confirm-place">
-              {placeUnread(copy.place) ? 'Place unknown' : copy.place.label === null ? <span className="bn-mono">{copy.key}</span> : <PositionLabel label={copy.place.label} />}
-            </div>
-            {copy.place.box_name === null ? null : (
-              <span className="inventory-confirm-boxname" data-typed>{copy.place.box_name}</span>
-            )}
-            {hasNoBar(copy.place) || isDeparted(copy.place) ? null : (
-              <PositionBar place={copy.place} persona="owner" sections={sections} sectionDepth />
-            )}
-          </div>
-        </div>
+        <CopyCard copy={copy} sections={sections} />
 
         <p className="bn-muted">Leaves the box without a sale. The record stays.</p>
 
         <div className="inventory-retire-reasons" role="group" aria-label="Reason">
-          {RETIRE_REASONS.map(({ reason, label, said }, at) => (
+          {RETIRE_REASONS.map(({ reason, label }, at) => (
             <button
               key={reason}
-              className="inventory-retire-reason"
+              className="inventory-retire-reason bn-choice-edge"
               /* AN ODD LAST REASON SPANS ITS ROW, so the reasons before it keep their places. */
               data-wide={at === RETIRE_REASONS.length - 1 && RETIRE_REASONS.length % 2 === 1 ? '' : undefined}
               type="button"
               disabled={busy}
               onClick={() => onRetire(reason)}
             >
-              <span className="inventory-retire-text">
-                <span className="inventory-retire-label">{label}</span>
-                <span className="inventory-retire-said">{said}</span>
-              </span>
+              <span className="inventory-retire-label">{label}</span>
             </button>
           ))}
         </div>

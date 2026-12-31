@@ -2,6 +2,7 @@
 // Governs: D278, D227
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { sealEveryTest } from './shell'
+import { setViewport } from './phoneSwitch'
 import { marketVertices, priceScale, seedPopulatedPricing } from './routeFixtures'
 
 import type { OrderRow, OrdersPayload, ProductHistoryPayload, ProductHistoryRange, SearchGroup, SearchResult } from '../src/types'
@@ -171,8 +172,9 @@ test.describe('#/product — the per-product view', () => {
 
     // THE LEGEND NAMES BOTH MARKS — the one place this screen states the distinction in
     // words, beside the shapes.
-    await expect(view.getByText('Market bucket (aggregate', { exact: false })).toBeVisible()
-    await expect(view.getByText("Your sale (exact", { exact: false })).toBeVisible()
+    await expect(view.locator('.producthistory-legend'), 'the legend does not name the market line').toContainText(/market/i)
+    await expect(view.locator('.producthistory-legend'), 'the legend does not name your sale').toContainText(/your sale/i)
+    await expect(view.locator('.producthistory-legend'), 'the legend speaks of buckets').not.toContainText(/bucket|aggregate/i)
 
     // THE MARKET LINE IS BROKEN AT THE NULL BUCKET, never interpolated across it: two
     // buckets on either side of the gap, sharing no run, draw as two separate polylines
@@ -513,6 +515,48 @@ test.describe('#/product — the per-product view', () => {
     })
   }
 
+  for (const width of [1440, 820]) {
+    test(`the history of one card says its name once, in plain words, with one caveat and no green date, at ${width}`, async ({ page }) => {
+      await setViewport(page, { width, height: 900 })
+      /* The long ranges, so a sentence under each chart would stand more than once, and two of them are weekly. */
+      await page.route(/\/pipeline\/products\/[^/]+\/history$/, (route) => {
+        const payload = historyPayload()
+        const month = payload.ranges[0]!
+        return json(route, { ...payload, ranges: [{ ...month, range: 'quarter', width_days: 3 }, { ...month, range: 'semiannual', width_days: 7 }, { ...month, range: 'annual', width_days: 7 }] })
+      })
+      await page.route(/\/pipeline\/price-facts/, (route) =>
+        json(route, {
+          sku: SKU, name: 'Vilemaw', at: null, through: '2026-12-22', prices: null, shelf: null, sales_read: true,
+          days: [['2026-11-29', 29, 29, '0.27', '0.10', '0.49']],
+          facts: { sold_30d: 29, sales_30d: 20, best_day: ['2026-11-29', 29] },
+        }),
+      )
+      await page.goto(`/${hash('gallery')}`)
+      await expect(page.locator('.bn-page').first()).toBeVisible()
+      await openSheetFor(page, SKU)
+      const sheet = page.locator('[role="dialog"]')
+      await expect(sheet.locator('.producthistory-range'), 'scope: the long ranges are drawn').toHaveCount(3)
+      await expect(sheet.locator('.producthistory-realized'), 'scope: the sales comparison has answered').toContainText('What You Got')
+
+      await expect.soft(sheet.getByText('Vilemaw', { exact: true }), 'the card’s name stands more than once').toHaveCount(1)
+      await expect.soft(sheet, 'a range is named by its machine word').not.toContainText(/quarter|semiannual|annual/)
+      await expect.soft(sheet.locator('.producthistory-range h3'), 'two weekly charts are headed alike').toHaveText(['3-Day', 'Weekly, 6 Months', 'Weekly, 1 Year'])
+      /* A screen reader hears each chart's own name, so it carries the span its heading shows. */
+      const charts = sheet.locator('.producthistory-range svg.producthistory-chart')
+      await expect(charts, 'scope: each range draws a chart').toHaveCount(3)
+      expect
+        .soft(await charts.evaluateAll((all) => all.map((el) => el.getAttribute('aria-label'))), 'two weekly charts are named alike')
+        .toEqual(['3-Day', 'Weekly, 6 Months', 'Weekly, 1 Year'].map((span) => `${span} market prices, with your sales marked`))
+      await expect.soft(sheet, 'the screen speaks of buckets as aggregates').not.toContainText(/market bucket|aggregate/i)
+      expect.soft(await sheet.locator('.producthistory-range p').count(), 'sentences repeated under the charts').toBeLessThanOrEqual(1)
+      await expect.soft(sheet, 'the best day is not "29 sold Nov 29"').toContainText('29 sold Nov 29')
+      await expect.soft(sheet, 'it tells him how to start the app').not.toContainText(/start banchi|orderwand/i)
+      const paint = (text: RegExp) =>
+        sheet.locator('.producthistory-product-meta .bn-pill').filter({ hasText: text }).evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor])
+      expect.soft(await paint(/saved history/i), 'the saved history’s date is painted as a good state').toEqual(await paint(/Twilight Masquerade/))
+    })
+  }
+
   test('a card with no price catalogue offers no retry', async ({ page }) => {
     const said = 'Vilemaw is not in a product line Banchi has a catalogue for, so there is no price history to look up.'
     await page.route(HISTORY_URL, (route) => refuse(route, 409, 'not_catalogued', said))
@@ -783,6 +827,21 @@ test.describe('#/product — the per-product view', () => {
       await expect(rightDate(weekly.locator('svg.producthistory-chart')), 'the weekly chart ends on a day the history does not reach').toHaveText(c.ends)
     })
   }
+
+  test('a weekly chart that has grown past its window is headed by the months drawn', async ({ page }) => {
+    const points = [priced('2025-06-01', '14.00'), priced('2026-08-01', '15.00')]
+    await page.route(HISTORY_URL, (route) =>
+      json(route, {
+        ...historyPayload(),
+        history_begins: '2025-06-01',
+        ranges: [{ range: 'annual', width_days: 7, buckets: 2, from: '2025-06-01', to: '2026-08-01', latest_market: '15.00', points }],
+      }),
+    )
+    await page.goto(VIEW_ROUTE)
+    const range = page.locator('main.producthistory .producthistory-range')
+    await expect(range.locator('.producthistory-span'), 'scope: the chart starts where the saved history does').toContainText('Jun 1, 2025')
+    await expect(range.locator('h3'), 'the heading names the window, not the months drawn').toHaveText('Weekly, 14 Months')
+  })
 
   /* A range with no price in it names the newest one only where that is older than the range itself. */
   for (const c of [

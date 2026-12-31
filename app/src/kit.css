@@ -1019,6 +1019,9 @@ button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through
 .bn-seg-sm { padding: var(--bn-0-5); gap: var(--bn-0-5); }
 .bn-seg-item-sm { height: 24px; padding: 0 var(--bn-2); font-size: var(--bn-fs-xs); }
 
+/* A choice tile's 1px edge, for a theme whose soft shadow draws none. It is a control's edge, so it reads 3 to 1. */
+.bn-choice-edge { border: 1px solid var(--bn-field-edge); }
+
 /* ---- switch track: drawn on an empty span inside the control that has `role="switch"` ----- */
 .bn-switch {
   display: inline-block;
@@ -1933,6 +1936,21 @@ img.bn-crop[data-cropped='true'] {
    answers to — a toast lifted for a bar that is not on screen would float over dead space. */
 @media (max-width: 639px) {
   .bn-toasts { right: var(--bn-3); left: var(--bn-3); width: auto; bottom: calc(64px + env(safe-area-inset-bottom)); }
+}
+/* While a row holds the press a message speaks of (`data-toasts-left` on it), between the phone's stack and the wide
+   window, the stack stands beside the nav rail, so it covers no press of the rail. It ends short of that row: the box
+   list beside the rail leaves this much room, and a folded list draws the row beside the card picture, which the stack
+   then stands over. Narrower here than in the corner, a message draws its parts closer, so its words keep their lines.
+   An open dialog or sheet places the stack itself (`kit/toast.tsx` `standClear`). */
+@media (min-width: 640px) and (max-width: 1023px) {
+  body:has([data-toasts-left]):not(:has([role='dialog'])) .bn-toasts { right: auto; left: calc(var(--bn-rail-w) + var(--bn-1)); width: 340px; }
+  body:has([data-toasts-left]):not(:has([role='dialog'])) .bn-toast { gap: var(--bn-2); padding-inline: var(--bn-2); }
+}
+/* Under 768 the page's side space is narrower, and so is the room. A folded box list gives the row the whole pane
+   there, so the stack stands at the window's top, above the row, and a newer message goes under the older one. */
+@media (min-width: 640px) and (max-width: 767px) {
+  body:has([data-toasts-left]):not(:has([role='dialog'])) .bn-toasts { width: 328px; }
+  body:has([data-toasts-left]):has(.browse-body[data-rail='collapsed']):not(:has([role='dialog'])) .bn-toasts { top: var(--bn-3); bottom: auto; flex-direction: column; }
 }
 /* Where one cell hides less of a dialog than a column does (kit/toast.tsx `standClear`) the stack is one cell, the
    newest in front. The second toast stands a step higher than the first, and every later one two steps, so at most two

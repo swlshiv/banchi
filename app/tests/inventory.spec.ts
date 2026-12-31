@@ -4,7 +4,7 @@ import { wear } from './themeAttrs'
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { settleFonts } from './fontsReady'
-import { sealEveryTest, canBeScrolledClear, covered, dismissToasts, everyStackHidesNothingItNeedNot, expectSizedPhoto, expectWholePhoto, stubSignIn, undoSignIn, SIGN_IN_PRESS, placesOf, raiseReceipt, raiseRefusal, settleAnimations, toastsComeAndKeepClear, contrastOf, unloadPrevented, type Control } from './shell'
+import { sealEveryTest, openDetails, canBeScrolledClear, covered, dismissToasts, everyStackHidesNothingItNeedNot, expectSizedPhoto, expectWholePhoto, stubSignIn, undoSignIn, SIGN_IN_PRESS, placesOf, raiseReceipt, raiseRefusal, settleAnimations, toastsComeAndKeepClear, contrastOf, unloadPrevented, type Control } from './shell'
 import { runRow } from './routeFixtures'
 import { ordersBody, owedByTwo, TWO_BUYERS_SAID, unreadableWords, type OwedOrder } from './inventoryWire'
 import { afterPaint, sameBox, settleMotion, settled, whatMoved } from './motionSettled'
@@ -2067,7 +2067,7 @@ test('B2 — a sold card reached by a deep link stays drawn for the rest of this
  *    landmark, a slot number, and the row after an UNDO are all recomputed by the server, so a
  *    stale answer to the press's own re-read is the last word. The three cases that assert
  *    those take `movesOnSale`, and the same probe turns each of them red without it. */
-function sellableStore(): {
+function sellableStore(from: Cards = CARDS): {
   store: Store
   sell: (key: string) => void
   depart: (key: string) => void
@@ -2075,9 +2075,9 @@ function sellableStore(): {
   unsell: (key: string) => void
 } {
   const cards: Cards = Object.fromEntries(
-    Object.entries(CARDS).map(([key, held]) => [key, { ...held }]),
+    Object.entries(from).map(([key, held]) => [key, { ...held }]),
   )
-  const was = new Map(Object.entries(CARDS).map(([key, held]) => [key, held.state]))
+  const was = new Map(Object.entries(from).map(([key, held]) => [key, held.state]))
   return {
     store: { cards, search: (query) => searchAnswer(query, cards) },
     sell: (key) => {
@@ -3439,7 +3439,16 @@ for (const theme of ['light', 'dark'] as const) {
       const reasons = page.locator('.inventory-retire-reason')
       await expect(reasons).toHaveCount(5)
       await expect(reasons.nth(4)).toContainText('Master set')
-      await expect(reasons.nth(4)).toContainText('Kept for your own collection.')
+      await expect.soft(reasons, 'a reason tile explains itself under its word').toHaveText(['Removed', 'Damaged', 'Lost', 'Given away', 'Master set'], { useInnerText: true })
+      /* The theme's soft shadow is no edge: its ring is near clear, and the tile's foot is lost in it. */
+      const edged = await reasons.evaluateAll((tiles) =>
+        tiles.map((tile) => {
+          const style = getComputedStyle(tile)
+          const line = (width: string, kind: string, color: string) => parseFloat(width) >= 1 && kind !== 'none' && !/, 0\)$|transparent/.test(color)
+          return line(style.borderBottomWidth, style.borderBottomStyle, style.borderBottomColor) || line(style.outlineWidth, style.outlineStyle, style.outlineColor)
+        }),
+      )
+      expect.soft(edged, 'these reason tiles have no edge').toEqual([true, true, true, true, true])
       // ONLY THE ODD LAST REASON IS WIDE: the four before it keep their places, two to a row.
       await expect(reasons.nth(4)).toHaveAttribute('data-wide', '')
       expect(await reasons.nth(3).getAttribute('data-wide')).toBeNull()
@@ -5339,9 +5348,10 @@ for (const sections of [2, 1] as const) test(sections === 2
   await expandAll(page)
   await page.locator('.browse-row', { hasText: 'Thievul' }).nth(1).click()
   await openCardOps(page)
-  await page.getByRole('menuitem', { name: 'Remove' }).click()
+  await page.getByRole('menuitem', { name: 'Delete' }).click()
   /* What `do_remove_card` refuses over: a sold, retired or moved card after it. A listed one does not. */
-  const dialog = page.getByRole('dialog', { name: 'Remove this card' })
+  const dialog = page.getByRole('dialog', { name: /^Delete/ })
+  await expect(page.getByRole('dialog', { name: /remove/i }), 'the delete window is named Remove').toHaveCount(0)
   await expect(dialog, 'a moved card is not named as one that refuses the delete').toContainText(/sold, retired,? or moved/i)
   await expect(dialog, 'a listed card is named as one that refuses the delete').not.toContainText(/or listed/i)
   await expect(dialog, 'it says every later card moves, across sections').not.toContainText(/every card after it takes/i)
@@ -5428,7 +5438,7 @@ test('and the photograph follows the shift, because the URL names the capture', 
   await expect(photo).toHaveAttribute('src', /\/photo\/2\/3\?v=cap-3(&|$)/)
 
   await openCardOps(page)
-  await page.getByRole('menuitem', { name: 'Remove' }).click()
+  await page.getByRole('menuitem', { name: 'Delete' }).click()
   await page.getByRole('button', { name: 'Delete this card' }).click()
 
   /* After: the SAME slot, a different card, and therefore a different URL — so the picture
@@ -5562,7 +5572,7 @@ test('a sold or retired card is not offered the mid-box delete at all', async ({
      `do_remove_card` refuses a sold card by name, because deleting it would erase the record of
      a departure D10 makes permanent. */
   await openCardOps(page)
-  await expect(page.getByRole('menuitem', { name: 'Remove' })).toHaveCount(0)
+  await expect(page.getByRole('menuitem', { name: /^(Delete|Remove)/ })).toHaveCount(0)
   await expect(page.getByRole('menuitem', { name: 'Correct' })).toBeVisible()
 })
 
@@ -6608,7 +6618,7 @@ async function undoAMoveFromARefusedDelete(page: Page, aim: { box: number; index
   await expandAll(page)
   await page.locator('.browse-row', { hasText: 'Thievul' }).nth(1).click()
   await openCardOps(page)
-  await page.getByRole('menuitem', { name: 'Remove' }).click()
+  await page.getByRole('menuitem', { name: 'Delete' }).click()
   await page.getByRole('button', { name: 'Delete this card' }).click()
 
   const undoMove = page.getByRole('button', { name: 'Undo Move' })
@@ -7183,7 +7193,8 @@ test('S2 — a sold card says so once, not on the hero, the row and the phone ba
   const row = page.locator('.card-locations-row.is-current')
   await expect(row).toBeVisible()
   await expect(row.locator('.card-locations-state .bn-pill', { hasText: 'Sold' })).toHaveCount(0)
-  await expect(row.locator('.card-locations-action .bn-pill', { hasText: 'Sold' })).toHaveCount(0)
+  await expect(row.locator('.card-locations-action').getByText('Sold', { exact: true }), 'a sold row says nothing where its presses stood').toBeVisible()
+  await expect(row.getByText('Sold', { exact: true }), 'the sold row says Sold twice').toHaveCount(1)
   await expect(page.locator('.browse-hero-sub .bn-pill', { hasText: 'Sold' })).toHaveCount(1)
 })
 
@@ -8590,7 +8601,8 @@ for (const size of [
 /* A MESSAGE THAT LEAVES GIVES ITS HEIGHT BACK. Dismissed with its words open, it keeps its box until the others have gone,
    and they share one cell with it. A box still as tall as the words would keep each standing message that tall. */
 for (const older of [1, 2]) test(`a message dismissed with its words open under the Retire dialog leaves ${older} standing at their own height and every reason clear`, async ({ page }) => {
-  await setViewport(page, { width: 820, height: 900 })
+  /* At this height two older messages share one cell with the open one, which the control below holds. */
+  await setViewport(page, { width: 820, height: 880 })
   const told = await refusedDeleteMessage(page, older)
   const { reasons } = await retireReasons(page)
   expect(await covered(page, reasons), 'control: the closed messages leave every reason clear').toEqual([])
@@ -9113,6 +9125,7 @@ async function openCorrectionOnThievul(page: Page): Promise<unknown[]> {
     })
   })
   await page.locator('.browse-row', { hasText: 'Thievul' }).first().click()
+  await openDetails(page)
   await page.getByRole('button', { name: 'Wrong card?' }).click()
   await expect(page.locator('.card-correction').getByRole('button', { name: /Adaptatron/ })).toBeVisible()
   return sent
@@ -11157,6 +11170,7 @@ test('the gap clause is gone from every site that drew it', async ({ page }) => 
 
 test('the photograph is sized by its column, not by the rows beside it', async ({ page }) => {
   await open(page)
+  await openDetails(page)
 
   const photo = page.locator('.browse-photo')
   await expect(photo).toBeVisible()
@@ -11925,6 +11939,7 @@ test('the card carries what its run said the market was, and how old that readin
      keyed on the card's own SKU would draw nothing for it and would be silently wrong for every
      sub-threshold and withheld card in the store. */
   await open(page, BOXES, PRICED_STORE)
+  await openDetails(page)
 
   /* THE PRICE IS THE LAST MATCH'S, often months after the capture, so the row says so. Found by its figure, never by its label. */
   const priced = page.locator('.browse-fact').filter({ has: page.locator('.browse-fact-live', { hasText: '$5.47' }) }).locator('dt')
@@ -12190,7 +12205,7 @@ for (const c of [
       } else if (by === 'Reread') {
         failing = false
         await openCardOps(page)
-        await page.getByRole('menuitem', { name: 'Reread' }).click()
+        await page.getByRole('menuitem', { name: 'Reload Card' }).click()
       } else {
         failing = false
         const retired = page.waitForResponse(/\/retire$/)
@@ -12340,6 +12355,7 @@ test('the market row draws on one line at the width the owner works at', async (
      fixed. */
   await setViewport(page, { width: 1440, height: 900 })
   await open(page, BOXES, PRICED_STORE)
+  await openDetails(page)
   await expect(page.locator('.browse-fact', { hasText: 'At last match' }).locator('dd')).toBeVisible()
   expect(await marketLines(page)).toBe(1)
 
@@ -12381,7 +12397,7 @@ test('Reload re-reads the price, because a join is what a reload is pressed afte
      gesture clears the cache AND re-fetches, so the row cannot be left on a stale reading. */
   at = Math.floor((Date.now() - 9 * 86400000) / 1000)
   await openCardOps(page)
-  await page.getByRole('menuitem', { name: 'Reread' }).click()
+  await page.getByRole('menuitem', { name: 'Reload Card' }).click()
   /* The page draws the date in the BROWSER's zone (pinned in playwright.config), so the
      expectation is formatted there too, never in Node's zone. */
   const readOn = await page.evaluate(
@@ -14065,7 +14081,20 @@ test('a stacked search reads the walk only once box 7 has landed, however long t
   expect(await walkOrder(page), 'the walk had landed on box 7 before its rows were read').toEqual(['#38', '#39', '#40'])
 })
 
-test('and the re-rank is what moves it — the same sale, with the order taken again', async ({ page }) => {
+/* The pixels between a long name and the Actions press: what the title row holds that is not the name. */
+const roomBesideName = (page: Page) =>
+  page.locator('.browse-hero-titlerow').evaluate((row) => {
+    const name = row.querySelector('.browse-hero-name')!
+    const text = name.firstChild!
+    const was = text.nodeValue
+    text.nodeValue = 'Demolitionist '.repeat(30)
+    const room = row.querySelector('[aria-label="Actions"]')!.getBoundingClientRect().left - name.getBoundingClientRect().right
+    text.nodeValue = was
+    return room
+  })
+
+for (const width of [1440, 1024, 820]) test(`and the re-rank is what moves it — the same sale, with the order taken again, at ${width}`, async ({ page }) => {
+  await setViewport(page, { width, height: 900 })
   const { store, depart } = stackedStore()
   await open(page, STACKED_BOXES, store, () => PRICING, movesOnSale((undo) => { if (!undo) depart('7/38') }), {
     route: '/#/inventory?box=2',
@@ -14074,6 +14103,11 @@ test('and the re-rank is what moves it — the same sale, with the order taken a
   /* The rail first, and the walk's landing, in `searchStacked`: the rail moves the walk when it lands. */
   const before = await searchStacked(page)
   const labels = page.locator('.card-locations-row .card-locations-identity')
+
+  /* A long name takes the whole title row but the Actions press and the gap before it: no press holds room there,
+     seen or unseen. */
+  await expect(page.locator('.browse-hero-rerank'), 'scope: the order is current').toHaveCount(0)
+  expect.soft(await roomBesideName(page), 'pixels held beside the name while the order is current').toBeLessThanOrEqual(16)
 
   await copyRow(page, 'Box 7, Section 1, Card 38').getByRole('button', { name: /^Mark Sold/ }).click()
   await expect(page.locator('.browse-hero-rerank')).toBeVisible()
@@ -14084,6 +14118,30 @@ test('and the re-rank is what moves it — the same sale, with the order taken a
   /* AND THE ORDER HAS NOT MOVED, which is what makes the press below the subject of this case
      rather than a second reading of the one above. */
   expect(await copyOrder(page)).toEqual(['Was at Box 7, Section 1, Card 38', ...before.slice(1)])
+
+  /* THE PRESS SAYS WHAT IT DOES: a bare arrow ring after a sale reads as a reload. */
+  await expect.soft(page.locator('.browse-hero-rerank'), 'the re-sort press shows no word').toHaveText(/sort|rank/i, { useInnerText: true })
+
+  expect.soft(await roomBesideName(page), 'pixels held beside the name while the order is stale').toBeLessThanOrEqual(16)
+  /* And it stands under the On Hand count, clear of the title row and of every figure. */
+  const placed = await page.locator('.browse-hero-rerank').evaluate((press) => {
+    const at = press.getBoundingClientRect()
+    const crosses = (el: Element) => {
+      const box = el.getBoundingClientRect()
+      return at.left < box.right - 1 && at.right > box.left + 1 && at.top < box.bottom - 1 && at.bottom > box.top + 1
+    }
+    const count = document.querySelector('.browse-hero-fig .browse-hero-fig-value')!.getBoundingClientRect()
+    return {
+      belowTitle: at.top - document.querySelector('.browse-hero-titlerow')!.getBoundingClientRect().bottom,
+      belowCount: at.top - count.bottom,
+      offCount: Math.abs(at.left - count.left),
+      over: [...document.querySelectorAll('.browse-hero-titlerow, .browse-hero-fig-label, .browse-hero-fig-value')].filter(crosses).map((el) => el.className),
+    }
+  })
+  expect.soft(placed.belowTitle, 'Re-Sort stands in the title row').toBeGreaterThanOrEqual(0)
+  expect.soft(placed.belowCount, 'Re-Sort does not stand under the On Hand count').toBeGreaterThanOrEqual(-1)
+  expect.soft(placed.offCount, 'Re-Sort stands apart from the On Hand column').toBeLessThanOrEqual(16)
+  expect.soft(placed.over, 'Re-Sort lies over these').toEqual([])
 
   /* THE PRESS THE OWNER CHOOSES, and the only thing in this screen that reshuffles the list. */
   await page.locator('.browse-hero-rerank').click()
@@ -14376,6 +14434,7 @@ test('a listing correction the server fails with a 5xx is followed by a box re-r
     correct: () => didNotAnswer(),
     catalog: ADAPTATRON_LOOKUP,
   })
+  await openDetails(page)
   const wrongCard = page.getByRole('button', { name: /^wrong card\?$/i })
   await expect(wrongCard, 'the listing button is not offered as Wrong card?').toBeVisible()
   await wrongCard.click()
@@ -14388,6 +14447,7 @@ test('a listing confirmation the server fails with a 5xx is followed by a box re
   /* THE LISTING'S OWN CONFIRMATION, the press a held card offers (identity-follows-sku §8.1). `CardHero.tsx`'s `runConfirm`
      answers a 5xx with a refusal toast and never reads the box again. */
   const wire = await open(page, BOXES, heldStore(), () => PRICING, SALE, { confirm: () => didNotAnswer() })
+  await openDetails(page)
   await page.getByRole('button', { name: 'The listing is right' }).click()
 
   await expectReadAfter(wire, (entry) => entry.path === '/inventory/2/1/confirm', 'the 5xx confirmation')
@@ -14402,6 +14462,7 @@ test('a listing confirmation the server refuses as already confirmed is followed
       body: { error: { code: 'already_confirmed', message: 'Box 2, card 1 is already confirmed.' } },
     }),
   })
+  await openDetails(page)
   await page.getByRole('button', { name: 'The listing is right' }).click()
   await expect(page.locator('.bn-toast-refusal', { hasText: 'The listing was not confirmed' }), 'the refusal reaches the person').toBeVisible()
 
@@ -15835,7 +15896,7 @@ test('a card with no usable address is not told it has left inventory', async ({
   await page.route(/\/photo\/2\/undefined/, (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO_SVG }))
   await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) })
   await page.getByRole('button', { name: 'Actions' }).click()
-  await expect(page.getByRole('menuitem', { name: 'Reread' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Reload Card' })).toBeVisible()
   await expect(page.getByText('has left inventory'), 'a card that never left is told it left').toHaveCount(0)
 })
 
@@ -15887,7 +15948,7 @@ test('a menu item that a refusal has disabled is muted and takes no hover fill',
   }
   /* The press left the pointer on the item, so the resting fill is read with the pointer elsewhere. */
   await page.mouse.move(0, 0)
-  const reread = page.getByRole('menuitem', { name: 'Reread' })
+  const reread = page.getByRole('menuitem', { name: 'Reload Card' })
   const rereadAtRest = await fillOf(reread)
   await reread.hover()
   expect(await fillOf(reread), 'control: an enabled item takes a fill under the pointer').not.toBe(rereadAtRest)
@@ -16261,23 +16322,35 @@ for (const size of [
 
     /* Tab brings a row into the body's view and no further, and the stack stands in that view. The section rows are one
        Tab stop, the picked row, so a row that stands under a toast is picked first. */
-    for (const scroller of [dialog, body]) await scroller.evaluate((el) => (el.scrollTop = 0))
-    const rows = await dialog.locator('.bn-section-pick-item').all()
-    let under = -1
-    for (const [i, at] of rows.entries()) {
-      if (under === -1 && (await covered(page, [[`section row ${i + 1}`, at]])).length > 0) under = i
-    }
-    const row = rows[under]
-    expect(row, 'no section row stands under a toast, so Tab has nothing to scroll clear').toBeDefined()
-    if (row === undefined) return
+    /* The card block stands over the rows, so the body scrolls until the picked row is whole in its view and under a
+       toast. The pick comes first: it moves the stack. */
+    await dialog.evaluate((el) => (el.scrollTop = 0))
+    const under = 6
+    const row = dialog.locator('.bn-section-pick-item').nth(under - 1)
     /* A click in the page: the toast is in the way of a pointer's. */
     await row.evaluate((el) => (el as HTMLElement).click())
     await expect(row).toHaveAttribute('aria-checked', 'true')
-    await dialog.locator('.bn-pick').focus()
+    await settleAnimations(page)
+    const standsUnder = async () =>
+      (await row.evaluate((el) => {
+        const view = el.closest('.inv-dialog-body')!.getBoundingClientRect()
+        const box = el.getBoundingClientRect()
+        return box.top >= view.top && box.bottom <= view.bottom
+      })) && (await covered(page, [[`section row ${under}`, row]])).length > 0
+    const end = await body.evaluate((el) => el.scrollHeight - el.clientHeight)
+    let found = false
+    for (let top = 0; !found && top <= end + 9; top += 10) {
+      await body.evaluate((el, to) => (el.scrollTop = to), top)
+      found = await standsUnder()
+    }
+    expect(found, 'no scroll of the body stands the picked row under a toast, so Tab has nothing to scroll clear').toBe(true)
+    /* With no scroll of its own, so the row is still under the toast when Tab reaches it, and the browser moves nothing. */
+    await dialog.locator('.bn-pick').evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+    expect(await standsUnder(), 'the focus on the pick moved the row clear before Tab reached it').toBe(true)
     const focused = () => row.evaluate((el) => el === document.activeElement)
     for (let press = 0; press < 6 && !(await focused()); press += 1) await page.keyboard.press('Tab')
     expect(await focused(), 'Tab did not reach the picked section row').toBe(true)
-    expect.soft(await covered(page, [[`section row ${under + 1}`, row]]), 'the row took keyboard focus under a toast').toEqual([])
+    expect.soft(await covered(page, [[`section row ${under}`, row]]), 'the row took keyboard focus under a toast').toEqual([])
   })
 }
 
@@ -16477,7 +16550,8 @@ test('a title of the Retire dialog that grows under the standing refusals with n
 
 /* Above the foot the kept place has a second limit: a body that grows with no press brings its choices under the stack. */
 test('a body of the Retire dialog that grows under the standing refusals above its foot, with no press, keeps every choice uncovered', async ({ page }) => {
-  await setViewport(page, { width: 820, height: 820 })
+  /* At this height the refusals stand above the foot, which the control below holds. */
+  await setViewport(page, { width: 820, height: 800 })
   const dialog = await openCopyDialog(page, 'Retire', 9)
   await settleAnimations(page)
   for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
@@ -16996,7 +17070,7 @@ test('a card with no readable place has its photograph read out as place unknown
   await expect(page.getByRole('img', { name: /store key/i }), 'the photograph is read out as a store key').toHaveCount(0)
 })
 
-for (const [press, title] of [['Correct', 'Correct Claims'], ['Remove', 'Delete Thievul?']] as const) {
+for (const [press, title] of [['Correct', 'Correct Claims'], ['Delete', 'Delete Thievul?']] as const) {
   test(`the ${press} sheet of a card with no readable place says place unknown, never the store key`, async ({ page }) => {
     const cards = unreadPlace(CARDS, '2/1')
     await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) })
@@ -17235,6 +17309,349 @@ test('at 820 wide the old place of a moved card shows its set and game whole', a
     await expect(part, `control: the header holds ${words}`).toHaveCount(1)
     expect.soft(await part.evaluate((el) => el.scrollWidth - el.clientWidth), `${words} is cut`).toBeLessThanOrEqual(0)
   }
+})
+
+// ------------------------------------------------ what opens from a card
+
+/** The pixels of one part of the screen as drawn, row by row. */
+async function drawnPixels(page: Page, clip: { x: number; y: number; width: number; height: number }) {
+  const png = (await page.screenshot({ clip, animations: 'disabled' })).toString('base64')
+  return page.evaluate(async (data) => {
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+    const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!
+    context.drawImage(image, 0, 0)
+    const all = context.getImageData(0, 0, image.width, image.height).data
+    return {
+      width: image.width,
+      height: image.height,
+      rgb: Array.from({ length: image.width * image.height }, (_, at) => [all[at * 4]!, all[at * 4 + 1]!, all[at * 4 + 2]!]),
+    }
+  }, png)
+}
+
+const luminance = (rgb: readonly number[]) => {
+  const [r, g, b] = rgb.map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+}
+const contrastBetween = (a: readonly number[], b: readonly number[]) => {
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (high! + 0.05) / (low! + 0.05)
+}
+
+/* A tall window ends the list above the message. In a shorter one that left a single row, so the list keeps its height
+ * behind the message and scrolls further. */
+for (const size of [
+  { width: 820, height: 900 },
+  { width: 820, height: 800 },
+  { width: 1023, height: 768 },
+]) {
+  const tall = size.height > 840
+  const name = tall
+    ? 'the box list ends above the sale’s message, at 820'
+    : `the box list keeps its height behind the sale’s message, and every row scrolls clear of it, at ${size.width}x${size.height}`
+  test(name, async ({ page }) => {
+    await setViewport(page, size)
+    const { store, sell } = sellableStore(MANY)
+    await open(page, BOXES, store, () => PRICING, movesOnSale((undo) => { if (!undo) sell('2/1') }))
+    await expandAll(page)
+    const list = page.locator('.browse-list')
+    await settled(page)
+    const before = (await list.boundingBox())!.height
+    await copyRow(page, CARD_1).getByRole('button', { name: /^Mark Sold/ }).click()
+    const said = receiptToast(page)
+    await expect(said, 'control: the sale’s message stands').toContainText(/sold/i)
+    await settled(page)
+    await settleAnimations(page)
+    await afterPaint(page)
+    expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight), 'scope: the box list is full to its foot').toBe(true)
+    const at = (await list.boundingBox())!
+    const message = (await said.first().boundingBox())!
+    expect(message.x < at.x + at.width && message.x + message.width > at.x, 'scope: the message stands on the list’s side').toBe(true)
+    if (tall) {
+      expect(at.y + at.height - message.y, 'pixels of the box list under the sale’s message').toBeLessThanOrEqual(0)
+      return
+    }
+    expect.soft(before - at.height, 'pixels of its height that the box list gives up to the message').toBeLessThanOrEqual(1)
+    const rows = await list.locator('.browse-row').all()
+    expect(rows.length, 'scope: the walk draws its rows').toBeGreaterThanOrEqual(39)
+    const stuck: number[] = []
+    for (const [index, row] of rows.entries()) if (!(await canBeScrolledClear(list, row))) stuck.push(index + 1)
+    expect.soft(stuck, 'no scroll of the box list gets these rows out from under the message').toEqual([])
+    await expect(said, 'scope: the message stood while the rows were read').toContainText(/sold/i)
+  })
+}
+
+/** A walk of one card with its Actions press, in Light. */
+for (const width of [1440, 820]) {
+  test(`the card’s Actions press is drawn at text contrast, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await open(page)
+    const trigger = page.getByRole('button', { name: 'Actions' })
+    await expect(trigger).toBeVisible()
+    await page.mouse.move(0, 0)
+    await settleAnimations(page)
+    const drawn = await drawnPixels(page, (await trigger.boundingBox())!)
+    const ground = drawn.rgb[0]!
+    const ink = drawn.rgb.filter((pixel) => contrastBetween(pixel, ground) >= 4.5).length
+    /* Three marks of two pixels each: less is a smudge that the eye passes over. */
+    expect(ink, 'pixels of the press that read as text against its ground').toBeGreaterThanOrEqual(6)
+  })
+
+  test(`the walk’s focus ring is drawn whole, outside its section heads, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await open(page)
+    await expandAll(page)
+    const list = page.locator('.browse-list')
+    await list.focus()
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Tab')
+    await expect(list, 'control: the keys stand on the walk').toBeFocused()
+    await settleAnimations(page)
+    const accent = await page.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement('i'))
+      probe.style.color = 'var(--bn-accent)'
+      const rgb = getComputedStyle(probe).color.match(/\d+/g)!.slice(0, 3).map(Number)
+      probe.remove()
+      return rgb
+    })
+    const ringIn = (pixels: readonly number[][]) => pixels.some((pixel) => pixel.every((v, i) => Math.abs(v - accent[i]!) <= 24))
+    const box = (await list.boundingBox())!
+    const side = await drawnPixels(page, { x: box.x - 6, y: box.y + box.height / 2, width: 12, height: 1 })
+    expect(ringIn(side.rgb), 'control: the ring is drawn at the walk’s left side').toBe(true)
+    for (const [edge, y] of [['top', box.y], ['bottom', box.y + box.height]] as const) {
+      const band = await drawnPixels(page, { x: box.x, y: y - 6, width: box.width, height: 12 })
+      const bare = [0.3, 0.5, 0.7, 0.9].filter((at) => {
+        const column = Math.floor(band.width * at)
+        return !ringIn(Array.from({ length: band.height }, (_, row) => band.rgb[row * band.width + column]!))
+      })
+      expect.soft(bare, `the ring’s ${edge} edge is missing at these shares of the width`).toEqual([])
+    }
+  })
+
+  test(`the menu names Delete and Reload Card, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await open(page)
+    await page.getByRole('button', { name: 'Actions' }).click()
+    const menu = page.getByRole('menu', { name: 'Card actions' })
+    await expect(menu.getByRole('menuitem').first()).toBeVisible()
+    await expect.soft(menu.getByRole('menuitem', { name: 'Reload Card' }), 'the press that only reloads the card does not say so').toBeVisible()
+    await expect.soft(menu.getByRole('menuitem', { name: 'Delete' }), 'the permanent act is not called Delete').toBeVisible()
+    await expect(menu, 'the menu still says Reread or Remove, or claims to read the card').not.toContainText(/reread|remove|read card/i)
+  })
+
+  test(`the search for the right card takes the keys at once, and Esc closes it, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await openCorrectionOnThievul(page)
+    const panel = page.locator('.card-correction-panel')
+    await expect(panel, 'control: the search is open').toBeVisible()
+    const field = panel.locator('input')
+    await expect.soft(field, 'the search field does not hold the keys').toBeFocused()
+    await expect.soft(panel, 'the sentence about the export’s rows stands').not.toContainText(/matched by name|rows from the export/i)
+    await expect.soft(field).toHaveAttribute('placeholder', 'Name or number')
+    const over = await field.evaluate((input: HTMLInputElement) => {
+      const style = getComputedStyle(input)
+      const pen = document.createElement('canvas').getContext('2d')!
+      pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+      return pen.measureText(input.placeholder).width - (input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
+    })
+    expect.soft(over, 'pixels of the placeholder that the field cuts off').toBeLessThanOrEqual(0)
+    await page.keyboard.press('Escape')
+    await expect(panel, 'Esc did not close the search').toHaveCount(0)
+  })
+
+  test(`the Move window shows the copy it moves, and wears the row’s Move mark, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    const dialog = await openCopyDialog(page, 'Move', 9)
+    const row = page.locator('.card-locations-row.is-current')
+    const place = await row.locator('.card-locations-identity').getAttribute('aria-label')
+    expect(place, 'scope: the row names its place').toMatch(/Card \d/)
+    await expect.soft(dialog.getByRole('heading', { name: 'Move This Copy' }), 'the window’s title').toBeVisible()
+    await expect.soft(dialog, 'the ten-word question stands').not.toContainText(/which box, and which section/i)
+    await expect.soft(dialog.locator(`[aria-label="${place}"]`), 'the window draws no card and section').toBeVisible()
+    /* This fixture's label says Box 2 and the box's name is ME01 commons, so a second naming reads as another box. */
+    const block = await dialog.locator('.inventory-retire-card').innerText()
+    expect.soft(block.match(/ME01 commons/gi) ?? [], 'the card block does not name the box once, by its name').toHaveLength(1)
+    expect.soft(block, 'the card block names the box a second time, by its number').not.toMatch(/box\s*2\b/i)
+    await expect.soft(dialog.locator('.inv-dialog-head'), 'a line stands over the window’s title').toHaveText('Move This Copy')
+    await expect.soft(dialog.locator('img'), 'the window shows no photograph').toBeVisible()
+    const mark = (at: Locator) => at.locator('svg').first().innerHTML()
+    const onRow = await mark(row.locator('.card-locations-action').getByRole('button', { name: 'Move', exact: true, includeHidden: true }))
+    expect(await mark(dialog.locator('.inv-dialog-foot').getByRole('button', { name: 'Move', exact: true })), 'the window’s Move wears another mark').toBe(onRow)
+  })
+
+  for (const [act, open_] of [
+    ['Retire', async (page: Page) => { await openCopyDialog(page, 'Retire', 9) }],
+    ['Move', async (page: Page) => { await openCopyDialog(page, 'Move', 9) }],
+    ['Delete', async (page: Page) => {
+      await open(page)
+      await page.getByRole('button', { name: 'Actions' }).click()
+      await page.getByRole('menuitem', { name: /^(Delete|Remove)$/ }).click()
+    }],
+  ] as const) {
+    test(`the ${act} window’s title stands clear of the line under it, at ${width}`, async ({ page }) => {
+      await setViewport(page, { width, height: 900 })
+      await open_(page)
+      const head = page.locator('[role="dialog"] .inv-dialog-head')
+      await expect(head).toBeVisible()
+      await settleAnimations(page)
+      const under = await head.evaluate((el) => el.getBoundingClientRect().bottom - el.querySelector('.inv-dialog-title')!.getBoundingClientRect().bottom)
+      expect(under, 'pixels between the title and the line').toBeGreaterThanOrEqual(6)
+    })
+  }
+
+  test(`each side figure’s tooltip stands at its own figure and inside the card panel, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await open(page)
+    await settled(page)
+    const panel = page.locator('.browse-card')
+    const chips = page.locator('.browse-hero-chip')
+    await expect(chips, 'scope: the side line draws its three figures').toHaveCount(3)
+    for (const chip of await chips.all()) {
+      await chip.focus()
+      const tip = chip.getByRole('tooltip')
+      await expect(tip, 'control: the figure’s tooltip shows').toBeVisible()
+      const figure = await chip.evaluate((el) => el.firstChild!.textContent!.trim())
+      const at = (await chip.boundingBox())!
+      const box = (await tip.boundingBox())!
+      const frame = (await panel.boundingBox())!
+      /* Starting, ending or centered on its figure: any of the three reads as that figure's own. */
+      const aside = Math.min(
+        Math.abs(box.x - at.x),
+        Math.abs(box.x + box.width - (at.x + at.width)),
+        Math.abs(box.x + box.width / 2 - (at.x + at.width / 2)),
+      )
+      expect.soft(aside, `pixels that the ${figure} tooltip stands to the side of its figure`).toBeLessThanOrEqual(8)
+      const apart = Math.max(box.y - (at.y + at.height), at.y - (box.y + box.height))
+      expect.soft(apart, `pixels between the ${figure} figure and its tooltip, up or down`).toBeLessThanOrEqual(12)
+      expect.soft(frame.x - box.x, `pixels of the ${figure} tooltip left of the card panel`).toBeLessThanOrEqual(0)
+      expect.soft(box.x + box.width - (frame.x + frame.width), `pixels of the ${figure} tooltip right of the card panel`).toBeLessThanOrEqual(0)
+      /* A hidden tooltip counts too: all three hold their room at once. */
+      expect.soft(await panel.evaluate((el) => el.scrollWidth - el.clientWidth), 'pixels the card panel holds past its own width').toBeLessThanOrEqual(0)
+    }
+  })
+
+  test(`Details starts shut, so no run id stands on the screen, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await open(page, BOXES, PRICED_STORE)
+    const details = page.locator('details.browse-details')
+    await expect(details).toBeVisible()
+    await expect.soft(details, 'Details is open at rest').not.toHaveAttribute('open', '')
+    await expect(page.getByText(PRICED_RUN), 'a run id stands on the screen at rest').toBeHidden()
+    await openDetails(page)
+    await expect(details.locator('.browse-facts').first(), 'control: the fold opens on its facts').toBeVisible()
+  })
+}
+
+/* The server names a place by its box's name (`pipeline/join.py` `place_label`), which is longer than `Box 2`. */
+const NAMED_PLACES = Object.fromEntries(
+  Object.entries(CARDS).map(([key, held]) => {
+    const label = held.label!.replace(/^Box 2,/, 'ME01 commons,')
+    return [key, { ...held, label, place: { ...held.place!, label } }]
+  }),
+) as Cards
+
+/** The lines the message's words draw on: a run of text that starts under every run before it starts a new one. */
+const wordLines = (toast: Locator) =>
+  toast.locator('.bn-toast-text').evaluate((el) => {
+    const boxes: DOMRect[] = []
+    const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    for (let text = texts.nextNode(); text !== null; text = texts.nextNode()) {
+      const range = document.createRange()
+      range.selectNodeContents(text)
+      boxes.push(...range.getClientRects())
+    }
+    let lines = 0
+    let bottom = -Infinity
+    for (const box of boxes.sort((a, b) => a.top - b.top)) {
+      if (box.top >= bottom - 1) lines += 1
+      bottom = Math.max(bottom, box.bottom)
+    }
+    return lines
+  })
+
+/* Between the phone's width and a wide window the message stands beside the nav rail, in either state of the box list.
+ * A refusal stays until it is closed, so a press of the rail under a message stays hidden. With the box list folded the
+ * sold row stands higher and further left than the pane's foot: a narrow short window puts its Undo at the right
+ * corner, and at 820 a refusal standing with the sale's message makes the stack tall enough to reach it.
+ * The card panel clips what it holds, and a scroll to the sold row can still move a clipped box sideways, under the
+ * message. So the panel may hold nothing wider than itself. */
+for (const size of [
+  { width: 1440, height: 900, folded: false, refusal: false },
+  { width: 820, height: 900, folded: false, refusal: false },
+  { width: 820, height: 800, folded: false, refusal: false },
+  { width: 1023, height: 768, folded: false, refusal: false },
+  { width: 768, height: 700, folded: true, refusal: false },
+  { width: 820, height: 700, folded: true, refusal: true },
+]) {
+  const at = size.height === 900 ? `${size.width}` : `${size.width}x${size.height}`
+  const state = `${size.folded ? ' with the box list folded' : ''}${size.refusal ? ' and a refusal standing' : ''}`
+  test(`the sale’s message covers neither the sold row’s Undo nor its ruler, at ${at}${state}`, async ({ page }) => {
+    await setViewport(page, size)
+    const { store, sell, unsell } = sellableStore(NAMED_PLACES)
+    await open(page, BOXES, store, () => PRICING, movesOnSale((undo) => (undo ? unsell('2/1') : sell('2/1'))))
+    if (size.folded) {
+      await page.getByRole('button', { name: 'Collapse the Box Rail' }).click()
+      await expect(page.locator('.browse-body'), 'scope: the box list is folded').toHaveAttribute('data-rail', 'collapsed')
+    }
+    const row = copyRow(page, NAMED_PLACES['2/1']!.label!)
+    await row.getByRole('button', { name: /^Mark Sold/ }).click()
+    const undo = row.getByRole('button', { name: 'Undo sale:' })
+    await expect(undo).toBeVisible()
+    await expect(receiptToast(page), 'control: the sale’s message stands').toContainText(/sold/i)
+    if (size.refusal) await raiseRefusal(page)
+    /* The screen's own scroll after a sale ends first. Then the person brings the sold row to the window's foot, where
+       the message stands. */
+    await settled(page)
+    await undo.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+    await settled(page)
+    await settleAnimations(page)
+    await afterPaint(page)
+    await expect(undo, 'scope: the sold row’s Undo stands at the window’s foot').toBeInViewport({ ratio: 0.9 })
+    const sideways = await page.locator('.browse-card').evaluate((el) => el.scrollWidth - el.clientWidth)
+    expect.soft(sideways, 'pixels the card panel holds past its own width').toBeLessThanOrEqual(0)
+    expect.soft(await covered(page, [['the row’s Undo', undo], ['the row’s ruler', row.locator('.position-bar')]]), 'the sale’s message covers these').toEqual([])
+    const presses = await page.locator('.bn-side :is(a, button):visible').all()
+    const rail: Control[] = []
+    for (const press of presses) rail.push([await press.evaluate((el) => el.getAttribute('aria-label') ?? el.textContent!.trim()), press])
+    expect(rail.map(([name]) => name), 'scope: the nav rail draws its foot presses').toEqual(expect.arrayContaining(['Go To', 'Theme']))
+    expect.soft(await covered(page, rail), 'the sale’s message covers these presses of the nav rail').toEqual([])
+    /* Beside the rail it is narrower than in the window's corner, and no narrower than this. */
+    expect((await receiptToast(page).first().boundingBox())!.width, 'the sale’s message is narrowed').toBeGreaterThanOrEqual(340)
+    /* What happened on one line, and the place on one line: in the corner at 1440, and beside the rail at 820. */
+    if (size.width === 820 || size.width === 1440) {
+      await expect(receiptToast(page).first(), 'scope: the message names the place').toContainText('ME01 commons, Section 1, Card 1')
+      expect.soft(await wordLines(receiptToast(page).first()), 'lines of the sale’s message').toBe(2)
+    }
+  })
+}
+
+/* With no cap meter beside it the press has no room of its own below the count, and a thumb's height took it past the
+ * card head. */
+test.describe('Re-Sort with no cap meter, on a touch screen', () => {
+  test.use({ hasTouch: true })
+
+  test('Re-Sort stays inside the card head when the last copy has just sold, at 820', async ({ page }) => {
+    await setViewport(page, { width: 820, height: 900 })
+    const { store, sell } = sellableStore({ '2/1': CARDS['2/1']! })
+    await open(page, BOXES, store, () => PRICING, movesOnSale((undo) => { if (!undo) sell('2/1') }))
+    expect(await page.evaluate(() => matchMedia('(hover: none) and (pointer: coarse)').matches), 'the pointer is not the one this case names').toBe(true)
+    await copyRow(page, CARD_1).getByRole('button', { name: /^Mark Sold/ }).click()
+    const count = page.locator('.browse-hero-fig-onhand .browse-hero-fig-value')
+    await expect(count, 'scope: no copy is on hand').toHaveText('0')
+    await expect(page.locator('.browse-hero-lead .bn-meter'), 'scope: no cap meter stands').toHaveCount(0)
+    const press = page.locator('.browse-hero-rerank')
+    await expect(press).toBeVisible()
+    await settled(page)
+    await settleAnimations(page)
+    await afterPaint(page)
+    const at = (await press.boundingBox())!
+    const head = (await page.locator('.browse-hero-head').boundingBox())!
+    const figure = (await count.boundingBox())!
+    expect(at.height, 'scope: the press is a thumb’s height').toBeGreaterThanOrEqual(40)
+    expect.soft(at.y + at.height - (head.y + head.height), 'pixels of Re-Sort past the card head').toBeLessThanOrEqual(0)
+    expect.soft(figure.y + figure.height - at.y, 'pixels of Re-Sort over the On Hand count').toBeLessThanOrEqual(1)
+  })
 })
 
 // -------------------------------------------------------- box panels read right (what opens from a box)

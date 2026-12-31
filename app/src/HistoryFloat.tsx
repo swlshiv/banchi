@@ -381,6 +381,8 @@ export function HistoryFloat({
   )
 
   const state = mine === null ? 'loading' : 'ready'
+  /* The heading over the chart, and the span that the chart's own name carries. */
+  const heading = range === null ? '' : empty ? NAMED_SPAN.quarter!.words : spanWords(range, payload?.history_begins ?? null, reach, fills, postings)
   // In the body, so no ancestor's transform can turn `position: fixed` into something else.
   return createPortal(
     <section
@@ -405,7 +407,7 @@ export function HistoryFloat({
         <IconButton icon="x" label="Close" onClick={close} tabIndex={mode === 'focus' ? -1 : undefined} {...{ 'data-history-float-close': '' }} />
       </header>
       <div className="hfloat-headline">
-        <h3 className="hfloat-h">{range === null ? null : empty ? NAMED_SPAN.quarter!.words : spanWords(range, payload?.history_begins ?? null, reach, fills, postings)}</h3>
+        <h3 className="hfloat-h">{heading}</h3>
         {/* Drawn only while the card is too short for any chart (`data-chart`, set by `move`), in the heading's place. */}
         {range === null ? null : <p className="hfloat-short">No room for the chart</p>}
         {unread === null ? null : <UnreadLine words={unread} onRetry={retry} busy={unreadBusy} tabIndex={tabStop} />}
@@ -430,7 +432,7 @@ export function HistoryFloat({
         ) : empty ? (
           <>
             {plotRoom !== null && plotRoom < WORDS_ONLY_PLOT ? null : (
-              <ProductChart range={range} fills={fills} w={plot.w} h={plotRoom ?? plot.h} asking={postings} suggestion={suggested} frame={frame} reach={reach} />
+              <ProductChart range={range} span={heading} fills={fills} w={plot.w} h={plotRoom ?? plot.h} asking={postings} suggestion={suggested} frame={frame} reach={reach} />
             )}
             <p className="hfloat-none hfloat-over">
               <span>No price history in the last 90 days.</span>
@@ -438,7 +440,7 @@ export function HistoryFloat({
             </p>
           </>
         ) : (
-          <ProductChart range={range} fills={fills} w={plot.w} h={plotRoom ?? plot.h} asking={postings} suggestion={suggested} reach={reach} />
+          <ProductChart range={range} span={heading} fills={fills} w={plot.w} h={plotRoom ?? plot.h} asking={postings} suggestion={suggested} reach={reach} />
         )}
       </div>
       <footer className="hfloat-foot">

@@ -611,7 +611,6 @@
         ".browse-hero-sub { color }",
         ".browse-hero-sub { font-size }",
         ".browse-list:focus-visible { outline }",
-        ".browse-list:focus-visible { outline-offset }",
         ".browse-list[aria-busy='true'], .browse-card[aria-busy='true'] { opacity }",
         ".browse-machine { color }",
         ".browse-machine { font-family }",
@@ -2516,9 +2515,6 @@
     },
     "app/src/Inventory.css": {
       "R3-paint": [
-        ".inventory-confirm-boxname { color }",
-        ".inventory-confirm-boxname { font-size }",
-        ".inventory-confirm-boxname { font-weight }",
         ".inventory-confirm-photo { background }",
         ".inventory-confirm-photo { border-radius }",
         ".inventory-confirm-photo { box-shadow }",
@@ -2556,8 +2552,6 @@
         ".inventory-retire-reason:disabled { opacity }",
         ".inventory-retire-reason:hover:not(:disabled) { background }",
         ".inventory-retire-reason:hover:not(:disabled) { box-shadow }",
-        ".inventory-retire-said { color }",
-        ".inventory-retire-said { font-size }",
         ".inventory-stuck > .bn-notice { .bn-notice }",
         ".inventory-stuck > .bn-notice { background }",
         ".inventory-stuck > .bn-notice { box-shadow }",
@@ -2567,14 +2561,14 @@
     },
     "app/src/Inventory.tsx": {
       "R3-button": [
-        "RetirePanel button .inventory-retire-reason"
+        "RetirePanel button .inventory-retire-reason.bn-choice-edge"
       ],
       "R3-h2": [
         "MovePanel h2 .inv-dialog-title",
         "RetirePanel h2 .inv-dialog-title"
       ],
       "R3-img": [
-        "RetirePanel img .inventory-confirm-photo"
+        "CopyCard img .inventory-confirm-photo"
       ],
       "R3-old-import": [
         "FailureNotice",
@@ -3841,9 +3835,6 @@
         ".producthistory-legend { font-size }",
         ".producthistory-legend-diamond { background }",
         ".producthistory-legend-line { background }",
-        ".producthistory-machine { color }",
-        ".producthistory-machine { font-family }",
-        ".producthistory-machine { font-size }",
         ".producthistory-market-line { stroke }",
         ".producthistory-market-line { stroke-width }",
         ".producthistory-note { color }",
@@ -3921,7 +3912,7 @@
         "UnreadLine"
       ],
       "R3-svg": [
-        "ProductChart svg {`${RANGE_LABEL[range.range] ?? range.range} market buckets,"
+        "ProductChart svg {`${span ?? rangeLabel(range)} market prices, with your sale"
       ],
       "R3-table": [
         "HistoryBody table .bn-table",

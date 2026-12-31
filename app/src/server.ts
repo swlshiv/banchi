@@ -2556,11 +2556,9 @@ export async function applyBoxClaims(
  * It refuses `renumber_blocked` when any higher card in the box is sold, retired or moved:
  * shifting across a permanent gap would close a gap that means something. A listed copy above
  * does not block, because no file holds its position (D10 ruling 1).
- *
- * `removing` is for a screen that calls this act removing, not deleting: the refusals then say so.
  */
-export async function removeCardInPlace(at: CardAim, { removing }: { removing?: boolean } = {}): Promise<RemoveResult> {
-  return (await cardWrite('inventory', at, '/remove', { removing })) as RemoveResult
+export async function removeCardInPlace(at: CardAim): Promise<RemoveResult> {
+  return (await cardWrite('inventory', at, '/remove', {})) as RemoveResult
 }
 
 /**
@@ -3076,7 +3074,7 @@ export async function getPricing(name: string): Promise<PricingPayload> {
 /* ONE CLIENT COPY OF EACH RUN'S PRICING TABLE, for every screen that draws a figure off it (the
  * card hero, the box walk). A sale changes no reading, so a write does not drop it; a join does
  * (`runStep`), and the age bound is the backstop for a reading refreshed behind this page. */
-/** Drops every kept table: a person pressed Reread, so the next ask goes to the server. */
+/** Drops every kept table: a person pressed Reload Card, so the next ask goes to the server. */
 export function forgetPricing(): void {
   pricingTables.clear()
   heldPrices.clear()
