@@ -860,12 +860,12 @@ body.sheet-open { overflow: hidden; }
 .live summary .lh { font-weight: 700; }
 .live summary .asof { margin-left: auto; font-size: 13px; color: var(--muted); padding: 0; }
 /* nowrap keeps the ring and "threads unknown" on one line at phone width. */
-.live summary .thr-unk { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.live summary .thr-unk, .live summary .ses-unk { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .live h4 { padding: 8px 14px 4px; font-size: 13px; font-weight: 600; color: var(--muted); border-top: 1px solid var(--line); }
 .live ul { list-style: none; margin: 0; padding: 0; }
 .live li { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; padding: 7px 14px; border-top: 1px solid var(--line); font-size: 14px; overflow-wrap: anywhere; }
 .live li .nm { display: block; font: 13px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
-.livenone { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 8px 14px; display: grid; gap: 2px; font-size: 14.5px; }
+.livenone { --line-pad: 0px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 8px 14px; display: grid; gap: 2px; font-size: 14.5px; }
 .livenone .lh { font-weight: 700; }
 .livenone details { font-size: 14px; color: var(--muted); }
 .livenone summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }
@@ -962,7 +962,7 @@ body.sheet-open { overflow: hidden; }
 .wip > h4.prh .cts { font-weight: 400; }
 .wip .wlead { padding: 0 14px 6px; font-size: 13.5px; color: var(--muted); }
 .wip .wlead b { color: var(--holds); font-weight: 600; }
-.wip > ul { list-style: none; margin: 0; padding: 0; }
+.wip > ul, .wip details.sfold > ul { list-style: none; margin: 0; padding: 0; }
 .wip li.ws, .wip li.wi, .wip li.unkrow { display: grid; gap: 8px; padding: 7px 14px; border-top: 1px solid var(--line); font-size: 14px; }
 .wip li.ws, .wip li.unkrow { grid-template-columns: 16px minmax(0, 1fr); align-items: start; }
 .wip li.wi { grid-template-columns: 130px minmax(0, 1fr); gap: 10px; box-shadow: inset 3px 0 0 var(--holds); }
@@ -985,7 +985,11 @@ body.sheet-open { overflow: hidden; }
 .wip li.unkrow pre { margin: 0 0 6px; font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .wip li.more { border-top: 1px solid var(--line); }
 .wip li.more .morelink { border-top: 0; }
-.wip details.live, .wip .livenone { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+.wip details.sfold { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+.wip details.sfold > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; padding: 0 14px; font-size: 13.5px; color: var(--muted); }
+.wip details.live, .wip div.wip-blocked, .wip .livenone { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+/* The block already draws the rule above its first row. */
+.wip .wip-blocked li:first-child { border-top: 0; }
 @container (max-width: 559px) { .wip li.wi { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
 @media (pointer: coarse) { .wip li.ws .tx { min-height: 44px; } }
 
@@ -7215,13 +7219,14 @@ if (hostConfig() && !heldKey()) { keyState.open = true; paintKey(); }
    window.ROADMAP_BUILD, the block the roadmap build bakes in (roadmap:data above), and never the artifact database: with no record
    branch the block holds ROADMAP_DATA = null, and the tab says the plan is unknown. A part that was not read says so and why, and
    never reads as none, zero or To do. The page draws it the first time the tab opens. The hosted page (#hostConfig) takes both
-   from GET /status instead, read at that first opening; until a read succeeds the tab says the status was not read. */
+   from GET /status instead, read at that first opening; until a read succeeds the tab says the status was not read. It also reads
+   GET /live at each opening and lays the open pulls, merged pulls, step leases and session states over the file. */
 (() => {
 const root = $("sView");
 
 const PAGE_ROWS = 50, STALL_SHOWN = 5, LANDED_SHOWN = 10, LANDED_KEPT = 50, NOTE_CLAMP = 260;
 const CLOSED = ["done", "dropped", "done-obsolete"];
-const LBL = { todo: "To do", active: "In progress", blocked: "Blocked", folded: "Folded", stalled: "Stalled", paused: "Paused" };
+const LBL = { marked: "Marked in progress", todo: "To do", active: "In progress", blocked: "Blocked", folded: "Folded", stalled: "Stalled", paused: "Paused" };
 const THREAD_NAME = { blocked: "asking in its chat", working: "working", review_ready: "ready for review", failed: "failed", stopped: "stopped", done: "done" };
 const RING = '<span class="rg unk" aria-hidden="true"></span>';
 
@@ -7244,6 +7249,8 @@ const GLY = {
   active: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--acc)" stroke-width="1.6"/><path d="M7 1.5a5.5 5.5 0 0 1 0 11z" fill="var(--acc)"/></svg>',
   todo: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--muted)" stroke-width="1.6"/></svg>',
   blocked: '<svg viewBox="0 0 14 14" aria-hidden="true"><rect x="1" y="1" width="12" height="12" rx="2.5" fill="var(--holds)"/><path d="M4 7h6" stroke="var(--surface)" stroke-width="1.8"/></svg>',
+  // Marked in progress: a ring with a dot, grey.
+  marked: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--muted)" stroke-width="1.6"/><circle cx="7" cy="7" r="2.2" fill="var(--muted)"/></svg>',
   // Stalled: a ring broken off part way, red. Paused: a ring with two bars, grey. Folded: a ring with an arrow out, grey.
   stalled: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1.5a5.5 5.5 0 1 1-5.2 3.7" fill="none" stroke="var(--holds)" stroke-width="1.8" stroke-linecap="round"/><circle cx="7" cy="7" r="1.7" fill="var(--holds)"/></svg>',
   paused: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--muted)" stroke-width="1.6"/><path d="M5.6 4.7v4.6M8.4 4.7v4.6" stroke="var(--muted)" stroke-width="1.6"/></svg>',
@@ -7252,8 +7259,134 @@ const GLY = {
 // The mark names its state for a screen reader, so the word shows once. A status the page does not know gets the dashed ring.
 const rgl = (s) => (GLY[s] ? `<span class="rg" role="img" aria-label="${LBL[s]}">${GLY[s]}</span>` : '<span class="rg" role="img" aria-label="Status not known"><span class="rg unk"></span></span>');
 
-/* ---------- the drawing: D and B are ROADMAP_DATA and ROADMAP_BUILD. Called once ---------- */
-function draw(D, B) {
+/* ---------- the hosted page's live read: GitHub's answer to GET /live, as the lists the tab draws ---------- */
+// build.py SESSION_ID is the home of this rule. Python's \w is any letter or digit, so the ends are spelled out.
+const SESSION_IN_TEXT = /(?<![\p{L}\p{N}_])(?:session_[0-9][A-Za-z0-9]{19,}|local_[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})(?![\p{L}\p{N}_])/gu;
+const sessionsIn = (text) => (typeof text === "string" ? text.match(SESSION_IN_TEXT) || [] : []);
+const LIVE_PAGES = 20; // a list longer than this many pages of 100 reads as unread
+
+// Whether the answer's errors leave one field unread. An error that names no field leaves every one unread.
+const liveBad = (answer, field) => (Array.isArray(answer.errors) ? answer.errors : []).some((e) => {
+  const path = e && e.path;
+  return !Array.isArray(path) || path[0] !== "repository" || path[1] === undefined || path[1] === field;
+});
+
+async function askLive(query) {
+  const res = await keyFetch("/live?addr=" + encodeURIComponent(host.addr) + query, { cache: "no-store" });
+  const text = await res.text(); // read on every status: an unread body leaves the request open
+  const answer = res.status === 200 ? JSON.parse(text) : null;
+  const repo = answer && answer.data && answer.data.repository;
+  if (!repo) throw new Error("live read " + res.status);
+  return { answer, repo };
+}
+
+/* One list whole: its nodes, or null when unread. `follow` reads each next page; without it `more` says there is one. */
+async function liveList(first, name, follow) {
+  let got = first;
+  const nodes = [];
+  for (let page = 1; page <= LIVE_PAGES; page++) {
+    const list = got.repo[name];
+    if (liveBad(got.answer, name) || !list || !Array.isArray(list.nodes) || !list.pageInfo) return null;
+    nodes.push(...list.nodes.filter(Boolean));
+    if (!list.pageInfo.hasNextPage) return { nodes, more: false };
+    if (!follow) return { nodes, more: true };
+    try { got = await askLive("&list=" + name + "&after=" + encodeURIComponent(list.pageInfo.endCursor)); } catch (e) { return null; }
+  }
+  return null;
+}
+
+/* hooks/lease.py `_parse` and `live` are the home of this rule. A record that names a pid cannot be judged here. */
+function leaseOf(message) {
+  if (typeof message !== "string") return { state: "unknown" };
+  const fields = new Map();
+  message.trimEnd().split(/\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/).slice(1).forEach((line) => {
+    const m = /^([a-z]+): (.*)$/.exec(line);
+    if (m && !fields.has(m[1])) fields.set(m[1], m[2]);
+  });
+  if (fields.get("expires") === "0") return { state: "free" };
+  if (fields.has("pid") || fields.has("child")) return { state: "unknown" };
+  return { state: "live", taken: fields.get("taken"), holder: fields.get("holder") };
+}
+
+// A lease holder that is a bare uuid is the local session `local_<uuid>`.
+const UUID = /^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/;
+const holderSession = (holder) => (UUID.test(holder || "") ? "local_" + holder : sessionsIn(holder).length === 1 ? sessionsIn(holder)[0] : null);
+
+/* The one reader of the sessions store's shape: the state files as rows, [] for no store yet, or null when unread. A file that
+   cannot be read is left out. */
+function sessionRows({ answer, repo }) {
+  const store = repo.sessions;
+  if (liveBad(answer, "sessions") || store === undefined || (store && !Array.isArray(store.entries))) return null;
+  return (store ? store.entries : []).flatMap((e) => {
+    let row = null;
+    try { if (e && e.object && !e.object.isTruncated) row = JSON.parse(e.object.text); } catch (err) {}
+    return row && typeof row === "object" && typeof row.id === "string" ? [row] : [];
+  });
+}
+async function liveSessions() {
+  try { return sessionRows(await askLive("&list=sessions")); } catch (e) { return null; }
+}
+
+/* {at, pulls, landed, leases, tree}: each is null when unread. */
+async function liveLists() {
+  const first = await askLive("");
+  const at = new Date().toISOString();
+  const [pulls, landed, leases] = await Promise.all([liveList(first, "pulls", true), liveList(first, "landed", false), liveList(first, "leases", true)]);
+  const branch = !liveBad(first.answer, "defaultBranchRef") && first.repo.defaultBranchRef && first.repo.defaultBranchRef.name;
+  let merged = null;
+  if (landed && branch) {
+    // With a next page, a row merged before the oldest update fetched may have rows missing above it, so it is dropped.
+    const floor = landed.more ? Math.min(...landed.nodes.map((p) => Date.parse(p.updatedAt))) : -Infinity;
+    merged = landed.nodes.filter((p) => p.baseRefName === branch && !(Date.parse(p.mergedAt) < floor))
+      .map((p) => ({ number: p.number, title: p.title, url: p.url, mergedAt: p.mergedAt, merged: true }));
+  }
+  const tree = !liveBad(first.answer, "stepsTree") && first.repo.stepsTree;
+  return {
+    at,
+    pulls: pulls && pulls.nodes.map((p) => ({ number: p.number, title: p.title, url: p.url, branch: p.headRefName, draft: p.isDraft === true,
+      updatedAt: p.updatedAt, session: sessionsIn(p.body).pop() || null })),
+    landed: merged,
+    leases: leases && new Map(leases.nodes.filter((r) => String(r.name).startsWith("step-"))
+      .map((r) => [r.name.slice(5), leaseOf(r.target && r.target.message)])),
+    tree: tree && typeof tree.oid === "string" ? tree.oid : null,
+  };
+}
+
+/* An open pull from the live read, with the file's act for its number while the pull is as the act was read. */
+function liveRow(p, f) {
+  const { updatedAt, ...row } = p;
+  const old = (Array.isArray(f.pulls) ? f.pulls : []).find((x) => x.number === p.number);
+  if (!old) return row;
+  if (old.session === p.session && typeof old.sessionTitle === "string") row.sessionTitle = old.sessionTitle;
+  if (!(Date.parse(updatedAt) <= Date.parse(f.ledgerAt))) return { ...row, actWhy: "the pull request was updated after the act was read" };
+  ["act", "actWhy", "owner", "ageHours", "red"].forEach((k) => { if (k in old) row[k] = old[k]; });
+  return row;
+}
+
+/* The file's live block with each list the live read holds laid over it. `read` is the time of the open pulls, `landedRead` of the
+   merged ones. */
+function overlayLive(f, live) {
+  const w = { ...f, landedRead: f.read };
+  const drop = (kind) => { w.skipped = (Array.isArray(w.skipped) ? w.skipped : []).filter((e) => !String(e).match("^\\d+ " + kind + " pull rows? left out")); };
+  if (live && live.pulls) {
+    w.pulls = live.pulls.map((p) => liveRow(p, f));
+    w.read = live.at;
+    w.branches = (Array.isArray(f.branches) ? f.branches : []).filter((b) => !live.pulls.some((p) => p.branch === b.name));
+    if (!f.ledgerAt && !f.ledgerWhy) w.ledgerWhy = "unknown (the status file holds no act read)";
+    drop("open");
+  }
+  if (live && live.landed) { w.landedPulls = live.landed; w.landedRead = live.at; drop("landed"); }
+  return w;
+}
+
+/* ---------- the drawing: D and B are ROADMAP_DATA and ROADMAP_BUILD. Called once; `hosted` also lays the live read over it ---------- */
+function draw(D, B, hosted) {
+/* The file's live block, and the one drawn. liveGot: null before the first answer. */
+const fileLive = (B && B.live) || {};
+let shownLive = hosted ? overlayLive(fileLive, liveGot) : fileLive;
+const unreadLive = (list) => hosted && !!liveGot && !liveGot[list];
+const liveFailed = (what) => `<p class="asof unk" style="padding:4px 14px">${RING} ${what}: live read failed.</p>`;
+const RETRY = '<p class="asof" style="padding:4px var(--line-pad, 14px)">Open this tab again to retry.</p>';
 /* ---------- data: the block's or the status file's, never read from the database ---------- */
 const hasData = !!D && typeof D === "object";
 const byOrder = (a, b) => (isNum(a.order) ? a.order : 1e9) - (isNum(b.order) ? b.order : 1e9) || String(a.id).localeCompare(String(b.id));
@@ -7277,6 +7410,7 @@ const ownPause = (s) => !!s.paused && typeof s.paused === "object" && isText(s.p
 // build's paused list is empty, so the step's own paused record says it is paused.
 const shownState = (s) => {
   const st = s.status;
+  if (hosted && (st === "doing" || st === "active")) return hostedActive().includes(s.id) ? "active" : ownValid(s) || pausedIds.has(s.id) ? "paused" : "marked";
   if (st === "doing" || st === "active") return stalledIds.has(s.id) ? "stalled" : pausedIds.has(s.id) || (!stall.steps && ownPause(s)) ? "paused" : "active";
   if (st === "todo" || st === "ready") return "todo";
   return st === "blocked" || st === "folded" || st === "done" ? st : "unknown";
@@ -7310,9 +7444,9 @@ const noName = (read) => /^unknown \(the repo's GitHub name/.test(read);
 
 /* ---------- read-at stamps, one per list ---------- */
 function readAt() {
-  const panels = B && Array.isArray(B.panels) ? B.panels : null;
+  const panels = B && Array.isArray(B.panels) ? B.panels : hosted && liveGot ? [] : null;
   if (!panels) return '<details class="readat"><summary>Read at: not known <span class="rg unk" role="img" aria-label="not read"></span></summary><ul><li class="unk">This page holds no roadmap build yet.</li></ul></details>';
-  const w = B.live || {}, live = w.read || "unknown (the build gave no live read)";
+  const w = fileLive, live = w.read || "unknown (the build gave no live read)";
   const unk = (name, why) => `<li class="unk">${RING} ${name}: ${esc(reason(why))}</li>`;
   const stepsRead = panels.find((p) => p.name === "Steps"), merges = panels.find((p) => p.name === "Merges");
   const openLeft = !Array.isArray(w.pulls) && leftOut(w, "open"), landedLeft = leftOut(w, "landed");
@@ -7323,9 +7457,68 @@ function readAt() {
     !stepsRead || unknownRead(stepsRead.read) ? unk("Open items", stepsRead ? stepsRead.read : "unknown (the build read no steps)")
       : `<li>Open items: ${stepsRead.home ? esc(stepsRead.home) + ", " : ""}read at <span class="num">${esc(stepsRead.read)}</span></li>`,
   ];
+  if (hosted && liveGot) ["pulls", "landed"].forEach((list, i) => {
+    const name = i ? "Recently landed" : "Work in progress";
+    rows[i] = liveGot[list] ? `<li>${name}: live read, read at <span class="num">${esc(fmt(liveGot.at))}</span></li>`
+      : rows[i].replace("<li>", '<li class="unk">').replace(/<\/li>$/, ", live read failed</li>");
+  });
   if (merges && unknownRead(merges.read)) rows.push(unk("Landed marks", merges.read));
-  const at = when(B.builtAt), bad = rows.some((r) => r.startsWith('<li class="unk"'));
-  return `<details class="readat"><summary>Read ${at ? esc(fmt(at.toISOString())) : "at a time not known"}${bad ? ' <span class="rg unk" role="img" aria-label="one part not read"></span>' : ""}</summary><ul>${rows.join("")}</ul></details>`;
+  const at = when(B && B.builtAt), bad = rows.some((r) => r.startsWith('<li class="unk"'));
+  return `<details class="readat"><summary>${hosted ? "Open items read" : "Read"} ${at ? esc(fmt(at.toISOString())) : "at a time not known"}${bad ? ' <span class="rg unk" role="img" aria-label="one part not read"></span>' : ""}</summary><ul>${rows.join("")}</ul></details>`;
+}
+
+const headHtml = () => {
+  const built = when(B && B.builtAt), tree = liveGot && liveGot.tree;
+  const moved = hosted && tree && typeof B?.stepsTree === "string" && B.stepsTree !== tree;
+  return readAt() + (moved ? `<p class="asof unk">${RING} Steps changed since ${built ? esc(fmt(built.toISOString())) : "the status file's build"}: Open items is older than the step files.</p>` : "");
+};
+
+/* ---------- sessions: each state file's row, this repo's counted and listed, other repos' in one fold ---------- */
+const SILENT_MS = 2 * 36e5, OLD_MS = 24 * 36e5, BLOCKED_OLD_MS = 7 * 24 * 36e5;
+// A dead session leaves the list by the age of its last write, on the page's clock.
+function sessionAge(x) {
+  const at = when(x.at), ms = at ? Date.now() - at : 0;
+  return { at, ms, silent: x.state === "working" && ms > SILENT_MS, old: ms > (x.state === "blocked" ? BLOCKED_OLD_MS : OLD_MS) };
+}
+/* The sessions a live lease or an open pull names that wrote no state file. */
+function unreported(rows) {
+  const named = new Set();
+  [...((liveGot.leases && liveGot.leases.values()) || [])].forEach((l) => { if (l.state === "live") named.add(holderSession(l.holder)); });
+  (liveGot.pulls || []).forEach((p) => named.add(p.session));
+  rows.forEach((x) => named.delete(x.id));
+  named.delete(null);
+  return named.size;
+}
+function sessionRow(x, elsewhere) {
+  const a = sessionAge(x);
+  const mine = elsewhere ? [] : [...((liveGot.leases && liveGot.leases.keys()) || [])].filter((id) => { const l = liveLease(id); return l && holderSession(l.holder) === x.id; });
+  const pulls = elsewhere ? [] : (liveGot.pulls || []).filter((p) => p.session === x.id);
+  const said = [elsewhere ? x.repo : "", ...mine.map((id) => "step " + id), ...pulls.map((p) => "#" + p.number), isText(x.why) ? x.why : "",
+    !a.at ? "time of last word not read" : a.silent ? "no word since " + fmt(a.at.toISOString())
+      : x.state === "blocked" ? "waiting " + span(a.ms) : "active " + fmt(a.at.toISOString())];
+  return `<li><span><span class="tag st-${esc(x.state)}">${esc(THREAD_NAME[x.state] || x.state || "state not read")}</span></span><span>${esc(isText(x.title) ? x.title : x.id)}<span class="nm">${said.filter(Boolean).map(esc).join(", ")}</span></span></li>`;
+}
+/* {tags, asks, html}: the counts for Live work's line, the blocked rows that stay in view above the steps, and the rest of the
+   Sessions part, "" when blocked rows are all there is. */
+function sessionPart() {
+  const rows = liveGot && liveGot.sessions;
+  const line = (text) => `<p class="asof" style="padding:4px 14px">${text}</p>`;
+  if (!rows) return liveGot ? { tags: `<span class="unk ses-unk">${RING} sessions not read</span>`, asks: "", html: `<p class="asof unk" style="padding:4px 14px">${RING} Sessions not read.</p>` }
+    : { tags: "", asks: "", html: line("Reading sessions now.") };
+  const shown = rows.filter((x) => x.state !== "done").sort((a, b) => (b.state === "blocked") - (a.state === "blocked") || String(b.at).localeCompare(String(a.at)));
+  const here = shown.filter((x) => x.repo === host.addr), away = shown.filter((x) => x.repo !== host.addr);
+  const now = here.filter((x) => !sessionAge(x).old), old = here.filter((x) => sessionAge(x).old);
+  const tags = Object.keys(THREAD_NAME).map((k) => [k, now.filter((x) => x.state === k && !sessionAge(x).silent).length]).filter(([, n]) => n)
+    .map(([k, n]) => `<span class="tag st-${k}">${n} ${esc(THREAD_NAME[k])}</span>`).join("");
+  const fold = (name, list, words, elsewhere) => (list.length ? `<details class="sfold" data-fold="${name}"><summary>${list.length} ${words}</summary><ul>${list.map((x) => sessionRow(x, elsewhere)).join("")}</ul></details>` : "");
+  const asks = now.filter((x) => x.state === "blocked"), rest = now.filter((x) => x.state !== "blocked");
+  const done = rows.filter((x) => x.state === "done" && x.repo === host.addr).length, missing = unreported(rows);
+  const list = (l) => `<ul>${l.map((x) => sessionRow(x)).join("")}</ul>`;
+  const html = (rest.length ? list(rest) : asks.length ? "" : line(rows.length ? "No session of this repo is in view." : "No session has reported yet."))
+    + fold("old", old, "with no word for a long time", false) + fold("away", away, "in other repos", true)
+    + (done ? line(`${done} done session${done === 1 ? "" : "s"} not shown.`) : "")
+    + (missing ? line(`${missing} session${missing === 1 ? "" : "s"} that a lease or a pull request names ${missing === 1 ? "has" : "have"} reported no state.`) : "");
+  return { tags, asks: asks.length ? `<div class="live wip-blocked">${list(asks)}</div>` : "", html };
 }
 
 /* ---------- Work in progress ---------- */
@@ -7464,16 +7657,22 @@ function prKept(box) {
     if (was) { d.open = was[0]; prRest(d, was[1]); }
   });
 }
-function liveWork() {
-  const w = (B && B.live) || {};
+function liveWork(sessions) {
+  // The panel says once to open the tab again, beside the first list that failed. With the leases unread too, that is the steps' line.
+  const again = unreadLive("leases") ? "" : RETRY;
+  const w = shownLive, failed = unreadLive("pulls") ? liveFailed("Open pull requests") + again : "";
   // Gate on pulls, as the roadmap page does: a live file with no threads list is still a valid read, and only the thread count is unknown.
   if (!Array.isArray(w.pulls)) {
     // Nothing was read and there is no body, so this is a line, not a disclosure. The build's own words sit behind one.
     const left = leftOut(w, "open");
     const plain = !w.read ? "this page holds no roadmap build yet" : left ? "every open pull row was left out" : /--live/.test(w.read) ? "the build had no live file"
       : noName(w.read) ? "the repo's GitHub name is unknown" : "the build could not read it";
-    return `<div class="livenone"><p><span class="lh">Live work</span> <span class="unk"><span class="rg unk" aria-hidden="true"></span> not read: ${plain}</span></p>`
-      + (left ? skippedNote(w) : w.read ? `<details><summary>What the build said</summary><pre>${esc(reason(w.read))}</pre></details>` : "") + "</div>";
+    const tail = sessions && sessions.html ? `<details class="live"><summary><span class="lh">Sessions</span>${sessions.tags}</summary>${sessions.html}</details>` : "";
+    const said = left ? skippedNote(w) : w.read ? `<details><summary>What the build said</summary><pre>${esc(reason(w.read))}</pre></details>` : "";
+    // With the live pulls unread, one line says so, with the file's own reason where the file has a build.
+    const line = failed ? `<p><span class="unk">${RING} Open pull requests: live read failed${w.read ? `, and the status file has no list: ${plain}` : ""}.</span></p>${again}`
+      : `<p><span class="lh">Live work</span> <span class="unk"><span class="rg unk" aria-hidden="true"></span> not read: ${plain}</span></p>`;
+    return `<div class="livenone">${line}${said}</div>${tail}`;
   }
   const day = (iso) => { const d = when(iso); return d ? fmt(d.toISOString()) : ""; };
   const link = (url, text) => (/^https?:\/\//.test(url || "") ? `<a href="${esc(url)}" target="_blank" rel="noopener">${text}</a>` : text);
@@ -7481,33 +7680,97 @@ function liveWork() {
   const open = (threads || []).filter((t) => t.state !== "done"), done = threads ? threads.length - open.length : 0;
   const counts = Object.keys(THREAD_NAME).filter((k) => k !== "done").map((k) => [k, open.filter((t) => t.state === k).length]).filter(([, n]) => n);
   const pulls = w.pulls || [], branches = w.branches || [], pr = prActs(w, pulls, day, span), nred = pulls.filter(pr.red).length;
-  return `<details class="live"><summary><span class="lh">Live work</span>${counts.map(([k, n]) => `<span class="tag st-${k}">${n} ${esc(THREAD_NAME[k])}</span>`).join("")}`
+  return `${failed}<details class="live"><summary><span class="lh">Live work</span>${sessions ? sessions.tags : counts.map(([k, n]) => `<span class="tag st-${k}">${n} ${esc(THREAD_NAME[k])}</span>`).join("")}`
     // A .tag pill would read as a thread state (failed and stopped share --due), so an unknown count takes the panel's not-read ring.
-    + (threads ? "" : '<span class="unk thr-unk"><span class="rg unk" aria-hidden="true"></span>threads unknown</span>')
+    + (threads || sessions ? "" : '<span class="unk thr-unk"><span class="rg unk" aria-hidden="true"></span>threads unknown</span>')
     + `<span>${pulls.length} open pull request${pulls.length === 1 ? "" : "s"}${nred ? ` <span class="tag redm" role="img" aria-label="${nred} red" title="${nred} red">${PR_RED_GLY}<span class="num">${nred}</span> red</span>` : ""}${leftOut(w, "open") ? ' <span class="unk">some left out</span>' : ""}</span><span class="asof">read <span class="num">${esc(unknownRead(w.read) ? reason(w.read) : day(w.read))}</span>${pr.asof ? "; " + pr.asof : ""}</span></summary>`
-    + `<h4>Threads</h4><ul>${!threads ? `<li><span></span><span class="unk"><span class="rg unk" aria-hidden="true"></span> Thread count: ${esc(w.threadsWhy || "unknown (the live file has no threads list)")}</span></li>` : open.length ? open.map((t) => `<li><span><span class="tag st-${esc(t.state)}">${esc(THREAD_NAME[t.state] || t.state)}</span></span><span>${esc(t.title)}<span class="nm">${[t.step ? "step " + t.step : "", t.pr || "", t.lastActivity ? "active " + day(t.lastActivity) : ""].filter(Boolean).map(esc).join(", ")}</span></span></li>`).join("") : "<li><span></span><span>No thread is open.</span></li>"}</ul>`
-    + (done ? `<p class="asof" style="padding:4px 14px">${done} done thread${done === 1 ? "" : "s"} not shown.</p>` : "")
+    + (sessions ? (sessions.html ? "<h4>Sessions</h4>" + sessions.html : "") : `<h4>Threads</h4><ul>${!threads ? `<li><span></span><span class="unk"><span class="rg unk" aria-hidden="true"></span> Thread count: ${esc(w.threadsWhy || "unknown (the live file has no threads list)")}</span></li>` : open.length ? open.map((t) => `<li><span><span class="tag st-${esc(t.state)}">${esc(THREAD_NAME[t.state] || t.state)}</span></span><span>${esc(t.title)}<span class="nm">${[t.step ? "step " + t.step : "", t.pr || "", t.lastActivity ? "active " + day(t.lastActivity) : ""].filter(Boolean).map(esc).join(", ")}</span></span></li>`).join("") : "<li><span></span><span>No thread is open.</span></li>"}</ul>`)
+    + (!sessions && done ? `<p class="asof" style="padding:4px 14px">${done} done thread${done === 1 ? "" : "s"} not shown.</p>` : "")
     + pr.list(link)
-    + (branches.length ? `<h4>Branches with no open pull request</h4><ul>${branches.map((r) => `<li><span class="num">${esc(day(r.updatedAt))}</span><span class="nm">${esc(r.name)}</span></li>`).join("")}</ul>` : "")
+    + (branches.length ? `<h4>Branches with no open pull request${hosted && day(fileLive.read) ? `, as read ${esc(day(fileLive.read))}` : ""}</h4><ul>${branches.map((r) => `<li><span class="num">${esc(day(r.updatedAt))}</span><span class="nm">${esc(r.name)}</span></li>`).join("")}</ul>` : "")
     + skippedNote(w) + "</details>";
 }
 
 const stepLine = (cls, state, id, sub, more = "") => `<li class="ws ${cls}">${rgl(state)}<span><button type="button" class="tx" data-go="${esc(id)}"><span class="ttl">${esc(titleOf(byId.get(id)))}</span><span class="nm">${esc(sub)}</span></button>${more}</span></li>`;
 // A step in progress is a doing or active step the stalled read does not list; a live thread that names it gives its lane and pull request.
 const laneOf = (id) => {
-  const threads = B && B.live && Array.isArray(B.live.threads) ? B.live.threads : [];
+  const threads = Array.isArray(fileLive.threads) ? fileLive.threads : [];
   return threads.filter((t) => t.step === id && t.state !== "done").flatMap((t) => [t.title, t.pr || ""]).filter(Boolean);
 };
+const liveLease = (id) => { const l = liveGot && liveGot.leases && liveGot.leases.get(id); return l && l.state === "live" ? l : null; };
+const sessionOf = (id) => ((liveGot && liveGot.sessions) || []).find((x) => x.id === id);
+const holderTitle = (id) => { const l = liveLease(id), x = l && sessionOf(holderSession(l.holder)); return x && isText(x.title) ? [x.title] : []; };
+const pausedRow = (id) => {
+  const p = (byId.get(id) || {}).paused || {}, at = when(p.at), who = DECIDES[p.decides];
+  const line = [who ? who + " decides" : "", at ? `paused <span class="num">${esc(fmt(at.toISOString()))}</span>` : ""].filter(Boolean).join("; ");
+  return stepLine("pzd", "paused", id, id, (p.why ? `<span class="fx why">${esc(p.why)}</span>` : "") + (line ? `<span class="fx">${line}</span>` : ""));
+};
+function waitingPart() {
+  const items = stall.items;
+  const itemHead = '<h4>Waiting items whose lane is gone</h4>';
+  return !items
+    ? `${itemHead}<ul><li class="unkrow"><span class="rg">${RING}</span><span class="unk">Not read: no item carries its lane yet</span>`
+      + (reason(stall.itemsWhy) ? `<details><summary>What the build said</summary><pre>${esc(reason(stall.itemsWhy))}</pre></details>` : "") + "</li></ul>"
+    : items.length ? `${itemHead}<ul>${items.map((it) => `<li class="wi"><span>Item <span class="num">${esc(it.n)}</span></span><span>Answer routed to <span class="ln">${esc(it.lane)}</span>; lane gone</span></li>`).join("")}</ul>` : "";
+}
+const stepsHead = (act, pzd) => {
+  const counts = [act ? act + " in progress" : "", pzd ? pzd + " paused" : ""].filter(Boolean).join(", ");
+  return `<h4 class="prh"><span>Steps</span>${counts ? `<span class="cts">${counts}</span>` : ""}</h4>`;
+};
+
+/* The hosted page's steps, told apart by the live read and never called stalled: in progress by a live step lease, or as a doing
+   step with an open pull on its branch, its pr number or its lane's session. Every other doing step is paused or marked. */
+const isDoing = (s) => s.status === "doing" || s.status === "active";
+let activeFor, activeIds; // the answer for one live read: every Open items row asks
+function hostedActive() {
+  if (activeFor === liveGot && activeIds) return activeIds;
+  activeFor = liveGot;
+  const leases = liveGot && liveGot.leases;
+  // Only a live pull row matches a step: a row of the file's list may have closed since.
+  const pulls = liveGot && liveGot.pulls ? shownLive.pulls : [];
+  const pulled = (s) => {
+    const pr = /^#?(\d+)$/.exec(String(s.pr)), lane = sessionsIn(s.lane);
+    return pulls.some((p) => p.branch === s.id || p.branch === "lane/" + s.id || (pr && p.number === Number(pr[1])) || (lane.length === 1 && p.session === lane[0]));
+  };
+  activeIds = [
+    ...steps.filter((s) => !CLOSED.includes(s.status) && (liveLease(s.id) || (isDoing(s) && pulled(s)))).map((s) => s.id),
+    ...(leases ? [...leases.keys()].filter((id) => !byId.has(id) && liveLease(id)) : []),
+  ];
+  return activeIds;
+}
+function ownValid(s) {
+  return ownPause(s) && !!DECIDES[s.paused.decides] && /(Z|[+-]\d\d:?\d\d)$/.test(s.paused.at) && !!when(s.paused.at) && s.paused.by === "triage";
+}
+function hostedSteps() {
+  const leases = liveGot && liveGot.leases, act = hostedActive(), doing = steps.filter(isDoing);
+  const rest = doing.filter((s) => !act.includes(s.id)), pzd = rest.filter(ownValid);
+  const rows = act.map((id) => {
+    const l = liveLease(id), at = l && when(l.taken), title = titleOf(byId.get(id));
+    const held = l ? `<span class="fx">lease held since ${at ? `<span class="num">${esc(fmt(at.toISOString()))}</span>` : "a time not read"}</span>` : "";
+    // A session or lane title that only repeats the step's title, with or without the step's slug before it, is left off.
+    const repeats = (t) => t === title || (t.startsWith(id) && /^[\s,:–—-]/.test(t.slice(id.length)) && t.slice(id.length).replace(/^[\s,:–—-]+/, "") === title);
+    return stepLine("act", "active", id, [id, ...[...laneOf(id), ...holderTitle(id)].filter((t) => !repeats(t))].join(", "), held);
+  }).join("") + pzd.map((s) => pausedRow(s.id)).join("");
+  // A step is quiet only when both lists were read, and its lease, if it has one, could be judged.
+  const read = !!leases && !!liveGot.pulls;
+  const unjudged = (s) => !!leases && !!leases.get(s.id) && leases.get(s.id).state === "unknown";
+  const quiet = read ? rest.filter((s) => !pzd.includes(s) && !unjudged(s)) : [];
+  const fold = quiet.length ? `<details class="sfold" data-fold="quiet"><summary>${quiet.length} marked in progress, with no live lease and no open pull request</summary><ul>${quiet.map((s) => stepLine("quiet", "marked", s.id, s.id)).join("")}</ul></details>` : "";
+  const lead = !liveGot ? "Reading live work now." : read && !act.length && !quiet.length && !rest.some(unjudged) ? "No step is in progress." : "";
+  return stepsHead(act.length, pzd.length) + (unreadLive("leases") ? liveFailed("Step leases") + RETRY : "") + (lead ? `<p class="wlead">${lead}</p>` : "") + (rows ? `<ul>${rows}</ul>` : "") + fold + waitingPart();
+}
+
 /* A stalled step is marked in progress with no live lane and no open pull request; a waiting item is stalled when the lane it was
    routed to is gone. The action is said once, in the lead line. Unknown is a line, never none. */
 function wipSteps() {
   const head = (extra = "") => `<h4 class="prh"><span>Steps</span>${extra}</h4>`;
   if (!hasData) return head() + notRead(D === null && B ? "Steps unknown: this repo has no roadmap yet." : "Steps unknown: this page holds no roadmap build yet.");
+  if (hosted) return hostedSteps();
   if (!stall.steps) return head() + notRead(`Steps not read: ${esc(stall.plain)}, so a step in progress cannot be told from a stalled one.`, reason(stall.why));
   // A list takes a listed step only when shownState says it is that kind. A listed id with no step in the plan stays.
   const holds = (id, k) => !byId.has(id) || shownState(byId.get(id)) === k;
   const stl = stall.steps.filter((x) => holds(x.id, "stalled")), pzd = stall.paused.filter((id) => holds(id, "paused"));
-  const act = steps.filter((s) => shownState(s) === "active"), items = stall.items;
+  const act = steps.filter((s) => shownState(s) === "active");
   const fix = (x) => {
     const marks = Array.isArray(x.fix) ? x.fix.filter((m) => typeof m === "string" && m) : typeof x.fix === "string" && x.fix !== "todo" ? [x.fix] : [];
     if (marks.length) return `<span class="fx land">done: landed in ${esc(marks.join(", "))}</span>`;
@@ -7516,44 +7779,39 @@ function wipSteps() {
   const stlRows = (ui.stallAll ? stl : stl.slice(0, STALL_SHOWN)).map((x) => stepLine("stl", "stalled", x.id, x.id, fix(x))).join("");
   const more = stl.length > STALL_SHOWN ? `<li class="more"><button type="button" class="morelink" data-stall-more>${ui.stallAll ? "Show fewer stalled steps" : `Show ${stl.length - STALL_SHOWN} more stalled steps`}</button></li>` : "";
   const actRows = act.map((s) => stepLine("act", "active", s.id, [s.id, ...laneOf(s.id)].join(", "))).join("");
-  const pzRows = pzd.map((id) => {
-    const p = (byId.get(id) || {}).paused || {}, at = when(p.at), who = DECIDES[p.decides];
-    const line = [who ? who + " decides" : "", at ? `paused <span class="num">${esc(fmt(at.toISOString()))}</span>` : ""].filter(Boolean).join("; ");
-    return stepLine("pzd", "paused", id, id, (p.why ? `<span class="fx why">${esc(p.why)}</span>` : "") + (line ? `<span class="fx">${line}</span>` : ""));
-  }).join("");
-  const counts = [act.length ? act.length + " in progress" : "", pzd.length ? pzd.length + " paused" : ""].filter(Boolean).join(", ");
+  const pzRows = pzd.map(pausedRow).join("");
   const lead = stl.length ? `<p class="wlead"><b>${stl.length} stalled</b>: no live lane and no open pull request. Triage resumes, pauses or closes each.</p>`
     : '<p class="wlead">No step is stalled.</p>';
   const body = stlRows + more + actRows + pzRows;
-  const itemHead = '<h4>Waiting items whose lane is gone</h4>';
-  const itemPart = !items
-    ? `${itemHead}<ul><li class="unkrow"><span class="rg">${RING}</span><span class="unk">Not read: no item carries its lane yet</span>`
-      + (reason(stall.itemsWhy) ? `<details><summary>What the build said</summary><pre>${esc(reason(stall.itemsWhy))}</pre></details>` : "") + "</li></ul>"
-    : items.length ? `${itemHead}<ul>${items.map((it) => `<li class="wi"><span>Item <span class="num">${esc(it.n)}</span></span><span>Answer routed to <span class="ln">${esc(it.lane)}</span>; lane gone</span></li>`).join("")}</ul>` : "";
-  return head(counts ? `<span class="cts">${counts}</span>` : "") + lead + (body ? `<ul>${body}</ul>` : '<p class="wlead">No step is in progress.</p>') + itemPart;
+  return stepsHead(act.length, pzd.length) + lead + (body ? `<ul>${body}</ul>` : '<p class="wlead">No step is in progress.</p>') + waitingPart();
 }
 function renderWip() {
-  const n = stall.steps ? stall.steps.filter((x) => !byId.has(x.id) || shownState(byId.get(x.id)) === "stalled").length : 0;
+  const n = stall.steps && !hosted ? stall.steps.filter((x) => !byId.has(x.id) || shownState(byId.get(x.id)) === "stalled").length : 0;
   const tag = n ? `<span class="tag stl" role="img" aria-label="${n} stalled steps" title="${n} stalled steps">${GLY.stalled}<span class="num">${n}</span></span>` : "";
   // A rebuild keeps an open Live work open.
   const box = $("svWip"), liveOpen = !!box.querySelector("details.live[open]"), keep = prKept(box);
-  box.innerHTML = `<div class="whead"><h2>Work in progress</h2>${tag}</div>${wipSteps()}${liveWork()}`;
-  if (liveOpen) box.querySelector("details.live").open = true;
+  const folds = [...box.querySelectorAll("details[data-fold][open]")].map((d) => d.dataset.fold);
+  const sessions = hosted ? sessionPart() : null;
+  box.innerHTML = `<div class="whead"><h2>Work in progress</h2>${tag}</div>${sessions ? sessions.asks : ""}${wipSteps()}${liveWork(sessions)}`;
+  const live = box.querySelector("details.live");
+  if (liveOpen && live) live.open = true;
+  folds.forEach((f) => { const d = box.querySelector(`details[data-fold="${f}"]`); if (d) d.open = true; });
   keep();
 }
 
 /* ---------- Recently landed: the live file's merged landedPulls rows, newest merge first ---------- */
 function renderLanded() {
-  const w = (B && B.live) || {}, rows = w.landedPulls, left = leftOut(w, "landed");
+  const w = shownLive, rows = w.landedPulls, left = leftOut(w, "landed");
+  const failed = unreadLive("landed") ? `<p class="bx-lead unk">${RING} Merged pull requests: live read failed.</p>${RETRY}` : "";
   const head = (extra) => `<div class="bx-h"><h2>Recently landed</h2>${extra}</div>`;
   if (!Array.isArray(rows)) {
     // A live file the build could not use has no pulls list here; one it used may still have no landed list.
-    const [plain, why] = !w.read ? ["this page holds no roadmap build yet", "unknown (this page's build holds no live read)"]
+    const [plain, why] = !fileLive.read ? ["this page holds no roadmap build yet", "unknown (this page's build holds no live read)"]
       : left ? ["every landed pull row was left out", `unknown (${left})`]
-      : Array.isArray(w.pulls) || leftOut(w, "open") ? ["the live file holds no landed list", "unknown (the live file has no landedPulls list)"]
-      : [/^unknown \(no --live file/.test(w.read) ? "the build had no live file" : noName(w.read) ? "the repo's GitHub name is unknown"
-        : "the build could not read the live file", w.read];
-    $("svLanded").innerHTML = head(`<span class="asof unk">${RING} not read</span>`) + notRead(`Not read: ${plain}, so the last merged pull requests are not known.`, reason(why));
+      : Array.isArray(fileLive.pulls) || leftOut(w, "open") ? ["the live file holds no landed list", "unknown (the live file has no landedPulls list)"]
+      : [/^unknown \(no --live file/.test(fileLive.read) ? "the build had no live file" : noName(fileLive.read) ? "the repo's GitHub name is unknown"
+        : "the build could not read the live file", fileLive.read];
+    $("svLanded").innerHTML = head(`<span class="asof unk">${RING} not read</span>`) + failed + notRead(`Not read: ${plain}, so the last merged pull requests are not known.`, reason(why));
     return;
   }
   // A row with no merged flag is not shown as landed, and is counted. A row with no merge time sits last.
@@ -7574,9 +7832,9 @@ function renderLanded() {
   const untimed = view.filter((r) => !at(r));
   const rest = untimed.length ? `<div class="day"><h3><span class="unk">${RING} Merge time not read</span></h3><ul>${untimed.map(row).join("")}</ul></div>` : "";
   const fold = ordered.length > LANDED_SHOWN ? `<button type="button" class="morelink" data-landed-more>${ui.landedAll ? "Show fewer" : `Show the other ${ordered.length - LANDED_SHOWN}`}</button>` : "";
-  const read = when(w.read), stampAt = read ? `<span class="asof">read <span class="num">${esc(fmt(read.toISOString()))}</span></span>` : "";
-  $("svLanded").innerHTML = head(`<span class="ct">last ${LANDED_KEPT}</span>${stampAt}`)
-    + (ordered.length ? `<p class="bx-lead">Merged pull requests, newest first. An older one drops off as a new one lands.</p>${days}${rest}${fold}` : `<p class="bx-lead">No merged pull request is ${left ? "listed" : "in the live file"}.</p>`)
+  const read = when(hosted ? w.landedRead : w.read), stampAt = read ? `<span class="asof">read <span class="num">${esc(fmt(read.toISOString()))}</span></span>` : "";
+  $("svLanded").innerHTML = head(`<span class="ct">last ${LANDED_KEPT}</span>${stampAt}`) + failed
+    + (ordered.length ? `<p class="bx-lead">Merged pull requests, newest first. An older one drops off as a new one lands.</p>${days}${rest}${fold}` : `<p class="bx-lead">No merged pull request is ${left || (hosted && liveGot && liveGot.landed) ? "listed" : "in the live file"}.</p>`)
     + (left ? `<p class="bx-lead unk">${RING} Not listed: ${esc(left)}.</p>` : "")
     + (noFlag ? `<p class="bx-lead unk">${RING} Not listed: ${noFlag} closed pull request${noFlag === 1 ? "" : "s"} with no merged flag.</p>` : "");
 }
@@ -7638,14 +7896,17 @@ function noRoadmap() {
     <button type="button" class="btn alt" data-ask>Copy the ask to start a roadmap</button>
     <textarea id="svAsk" rows="4" readonly hidden aria-label="The ask to start a roadmap"></textarea></div>`;
 }
+function stateMix() {
+  const c = {};
+  openItems.forEach((s) => { const k = shownState(s); c[k] = (c[k] || 0) + 1; });
+  return [[c.todo, "to do"], [c.active, hosted || stall.steps ? "in progress" : "in progress or stalled"], [c.marked, "marked in progress"], [c.stalled, "stalled"], [c.paused, "paused"], [c.blocked, "blocked"], [c.folded, "folded"], [c.unknown, "status not known"]]
+    .filter((x) => x[0]).map((x) => `${n0(x[0])} ${x[1]}`).join(", ");
+}
 function renderOpen() {
   const el = $("svOpen");
   if (!hasData) { el.innerHTML = noRoadmap(); return; }
-  const c = {};
-  openItems.forEach((s) => { const k = shownState(s); c[k] = (c[k] || 0) + 1; });
-  const mix = [[c.todo, "to do"], [c.active, stall.steps ? "in progress" : "in progress or stalled"], [c.stalled, "stalled"], [c.paused, "paused"], [c.blocked, "blocked"], [c.folded, "folded"], [c.unknown, "status not known"]]
-    .filter((x) => x[0]).map((x) => `${n0(x[0])} ${x[1]}`).join(", ");
-  el.innerHTML = `<div class="bx-h"><h2>Open items</h2><span class="ct num">${n0(openItems.length)}</span>${mix ? `<span class="mix">${mix}</span>` : ""}</div>`
+  const mix = stateMix();
+  el.innerHTML = `<div class="bx-h"><h2>Open items</h2><span class="ct num">${n0(openItems.length)}</span><span class="mix">${mix}</span></div>`
     + (openItems.length ? '<div class="ofind"><label for="ofq">Find</label><input id="ofq" type="search" placeholder="Id, title or note"><span class="hits" id="ohits"></span></div><div id="svOL"></div>'
       : '<p class="bx-lead">No step is open.</p>');
   if (openItems.length) renderList();
@@ -7653,7 +7914,7 @@ function renderOpen() {
 
 /* ---------- build, then actions ---------- */
 function build() {
-  root.innerHTML = `<div class="sv-head">${readAt()}</div><div class="lists">`
+  root.innerHTML = `<div class="sv-head">${headHtml()}</div><div class="lists">`
     + '<section class="box wip" id="svWip" aria-label="Work in progress"></section>'
     + '<section class="box landed" id="svLanded" aria-label="Recently landed"></section>'
     + '<section class="box oi" id="svOpen" aria-label="Open items"></section></div>';
@@ -7698,11 +7959,34 @@ root.addEventListener("click", (e) => {
 });
 prWire(root);
 root.addEventListener("input", (e) => { if (e.target.id === "ofq") { ui.find = e.target.value; ui.page = 0; renderList(); } });
+// A later live read redraws the parts it holds, and leaves Open items, its find text and every listener as they are.
+if (hosted) redrawLive = () => {
+  shownLive = overlayLive(fileLive, liveGot);
+  const head = root.querySelector(".sv-head"), wasOpen = !!head.querySelector("details.readat[open]");
+  head.innerHTML = headHtml();
+  if (wasOpen) head.querySelector("details.readat").open = true;
+  renderWip(); renderLanded();
+  if (!hasData || !openItems.length) return;
+  const at = document.activeElement, row = at && at.dataset ? at.dataset.row : null;
+  $("svOpen").querySelector(".mix").textContent = stateMix();
+  renderList();
+  if (row) { const again = root.querySelector(`[data-row="${CSS.escape(row)}"]`); if (again) again.focus({ preventScroll: true }); }
+};
 }
 
 /* ---------- when the tab opens ---------- */
 let drawn = false, reading = false;
 const host = hostConfig();
+let liveGot = null, liveReading = false, redrawLive = null;
+// The hosted page's live read, one at a time. A failed one leaves every list unread, so the file's rows stay and say so.
+async function readLive() {
+  if (liveReading) return;
+  liveReading = true;
+  const [lists, sessions] = await Promise.all([liveLists().catch(() => ({ at: null, pulls: null, landed: null, leases: null, tree: null })), liveSessions()]);
+  liveGot = { ...lists, sessions };
+  liveReading = false;
+  if (redrawLive) redrawLive();
+}
 // The hosted page's one read of the status file. A failed read or drawing leaves `drawn` unset, so the next opening reads again.
 async function readStatus() {
   reading = true;
@@ -7719,11 +8003,11 @@ async function readStatus() {
   // The repo has no status file. `drawn` stays unset, so the next opening reads again.
   if (got && got.none === true) { root.innerHTML = notRead("No status yet for this repo."); return; }
   if (!isDoc(got) || !isDoc(got.steps)) { failed(); return; }
-  try { draw(got, got.build); drawn = true; } catch (e) { failed(); }
+  try { draw(got, got.build, true); drawn = true; } catch (e) { redrawLive = null; failed(); }
 }
 document.addEventListener("statusshown", () => {
-  if (drawn || reading) return;
-  if (host) { readStatus(); return; }
+  if (host) { readLive(); if (!drawn && !reading) readStatus(); return; }
+  if (drawn) return;
   drawn = true;
   draw(window.ROADMAP_DATA, window.ROADMAP_BUILD);
 });
