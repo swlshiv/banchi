@@ -578,7 +578,7 @@ def _terminal_statuses() -> Row:
     it `make lan-check`'s problem instead: a live-store dependency this audit's other ninety
     rows deliberately do not carry). So the second declaration this row reconciles against is
     not a store, it is the fenced `terminal-statuses` block inside
-    `docs/decisions/D063-…md` itself — the decision entry's own published claim of what the
+    D63 itself — the decision entry's own published claim of what the
     set contains, written in a shape this function can parse directly. That fenced block is not decoration: a session amending `TERMINAL_STATUSES` in
     code without moving the block, or the reverse, fails this row rather than silently
     drifting apart, which is the whole of what D16 asks a hand-authored vocabulary to do.
