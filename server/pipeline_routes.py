@@ -134,13 +134,13 @@ sys.path.insert(0, str(REPO_ROOT))
 # `AGENT_ENV`): the caller that knows about `.env` supplies the value, the way this file
 # already supplies `Market` a cache directory it cannot discover for itself.
 import envfile  # noqa: E402
+from cli import cmd_join  # noqa: E402
 from cli import cmd_prices  # noqa: E402
-from cli import cmd_queue  # noqa: E402
 from cli import cmd_reprice  # noqa: E402
 from cli import cmd_rescue  # noqa: E402
 from cli import resolve as run_resolve  # noqa: E402
 from cli import runs as run_files  # noqa: E402
-from pipeline import corpus, decisions, games as game_registry, join, reprice, sendguard, tcgcsv  # noqa: E402
+from pipeline import corpus, decisions, games as game_registry, join, reprice, sendguard, setnames, tcgcsv  # noqa: E402
 from pipeline import readings as readings_walk  # noqa: E402
 from pipeline import selection as selection_mod  # noqa: E402
 from pipeline import skus as sku_fill  # noqa: E402
@@ -179,7 +179,7 @@ from identify import match as matcher  # noqa: E402
 from identify import sidecar  # noqa: E402
 from identify import sweep  # noqa: E402
 from identify import matchconst  # noqa: E402
-from store import Store, files, master, photos, queues  # noqa: E402
+from store import Store, files, master, photos, queues, records  # noqa: E402
 from store import cache as cache_mod  # noqa: E402
 from store import clock  # noqa: E402
 from store import db as store_db  # noqa: E402
@@ -1834,7 +1834,7 @@ def _spawn_prepare():
     One at a time: under a lock it writes a running record BEFORE the spawn, so a second caller in the
     window before the child's first write is refused."""
     argv = [str(BANCHI), "match", "prepare"]
-    log_path = matcher.progress_path().with_suffix(".log")
+    log_path = matcher.progress_path().with_name(records.MATCH_PREPARE_LOG)
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with _spawn_lock:
         if _prepare_pid() is not None:
@@ -1844,8 +1844,8 @@ def _spawn_prepare():
         record = {"state": "running", "phase": "model", "done": 0, "total": 0, "message": "Starting", "pid": os.getpid(), "at": time.time()}
         files.write_json(matcher.progress_path(), record)
         try:
-            with open(log_path, "ab", buffering=0) as log:
-                log.write(f"$ {' '.join(argv)}\n".encode("utf-8"))
+            with records.open_append(log_path) as log:
+                records.write_line(lambda line: log.write(line.encode("utf-8")), records.entry("$ " + " ".join(argv)))
                 child = subprocess.Popen(  # noqa: S603
                     argv,
                     cwd=str(REPO_ROOT),
@@ -2686,7 +2686,7 @@ def _spawn(send: Send, captures) -> dict:
 def _start_child(run_dir: Path, argv: List[str]) -> subprocess.Popen:
     """Start one detached child of this run, and hold its handle and its marker. Raises `OSError`."""
     console = run_dir / CONSOLE
-    with open(console, "ab", buffering=0) as log:
+    with records.open_append(console) as log:
         log.write(f"$ {' '.join(argv)}\n".encode("utf-8"))
         child = subprocess.Popen(  # noqa: S603
             argv,
@@ -3421,9 +3421,11 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         # Of those, the ones with no answer saved that the operator has released and no resume has taken up.
         "released": len(released),
         # The run has no card to join, so the screen draws no join, file or compare for it. Every card was
-        # retired as an empty slot, or, with `nothing_written`, no answer was written to a card.
+        # retired as an empty slot, or, with `nothing_written`, no answer was written to a card. With
+        # `nothing_answered` too, no answer came back to write.
         "nothing_to_join": bool(manifest.get("nothing_to_join")),
         "nothing_written": bool(manifest.get("nothing_written")),
+        "nothing_answered": bool(manifest.get("nothing_answered")),
         # THE CARDS THIS RUN'S READ RETIRED AS EMPTY SLOTS (`identify` records them) AND STILL RETIRED, by place.
         "retired_empty": sorted(retired, key=claims.by_position),
         "retired_cids": retired,
@@ -3532,6 +3534,13 @@ def do_pipeline_run(name: str) -> dict:
     body["console"] = _console_tail(directory)
     body["files"] = _artifacts(directory)
     body["manifest"] = _manifest(directory)
+    # A RUN THAT STILL FINDS ITS CARDS BY PHOTOGRAPH NEEDS NO REBIND, and a press there can write a second run.
+    # Read only for a departed drawer, and here rather than in the list, which is polled on a read budget.
+    if body["box_former"]:
+        try:
+            body["followed"] = _follows_its_cards(directory, Store().read())
+        except Exception as exc:  # noqa: BLE001 - a store that will not read costs the flag, never the run
+            files.log_cause("followed run", exc)
     # PRICING'S COUNT OF THIS RUN'S CARDS THAT REVIEW HOLDS NOW (`do_pipeline_worklist`), so the two screens say
     # one number. Absent where the store cannot be read: the page draws the last join's.
     if body["joined"] and names:
@@ -5278,6 +5287,8 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             and _follows_its_cards(entry, snapshot)
         )
         if follows:
+            # Said on the row, so its chip does not read "Box deleted" for a run that still sends.
+            summary["followed"] = True
             reads.followed.add(entry.name)
             # THE LEDGER BELOW COUNTS COPIES OFF THESE POSITIONS, so they are re-addressed here
             # and not only on the per-run route: the screen's count has to be the send's.
@@ -6887,7 +6898,7 @@ def do_queue_refresh(payload: dict) -> dict:
 
     WHAT THE PASS COULD NOT DO COMES AS FIGURES TOO, off the command's `--json` line, because the screen
     says it in its own words: `lost`, the cards a lost price file holds, and `no_export`, the cards with
-    no export for their game and the runs to fetch one from.
+    no export for their game, with the runs to fetch their lists from.
     """
     argv = [str(BANCHI), "queue", "refresh", "--json"]
     write = bool(payload.get("write"))
@@ -6903,8 +6914,8 @@ def do_queue_refresh(payload: dict) -> dict:
     answer = {
         "ok": code == 0,
         "exit_code": code,
-        # A write with nothing to change wrote nothing: the command says so in its own constant line.
-        "wrote": write and code == 0 and cmd_queue.NOTHING_TO_WRITE not in console,
+        # A write with nothing to change wrote nothing: the command's own count says so.
+        "wrote": write and code == 0 and bool((counts or {}).get("touched")),
         "console": console,
         "counts": counts,
     }
@@ -6917,16 +6928,69 @@ def do_queue_refresh(payload: dict) -> dict:
     cards = after.inventory.cards
     names = _box_names()
 
+    def listed(run: str) -> bool:
+        return (files.runs_dir() / run / run_files.MANIFEST).is_file()
+
     def holding(keys) -> List[dict]:
         counts = Counter(cards[key].run for key in keys if key in cards and cards[key].run)
-        return [
-            {**_summary(files.runs_dir() / run, names), "left": counts[run]}
-            for run in sorted(counts)
-            if (files.runs_dir() / run / run_files.MANIFEST).is_file()
-        ]
+        return [{**_summary(files.runs_dir() / run, names), "left": counts[run]} for run in sorted(counts) if listed(run)]
+
+    def game_of(card) -> str:
+        return str(game_registry.get(card.game or game_registry.DEFAULT_GAME)["display"])
+
+    def runs_to_fetch(keys) -> dict:
+        """`runs`, runs whose matches cover every waiting card's set (`_asks_for`): no linked run can be left
+        out, and the next re-check reads all their lists (`cli/requeue.py` `catalogs_from`). A card that
+        no run's match would ask for keeps its own run linked, where the refusal names what to set. `left` counts
+        each card once, on its own run where that is linked and asks for its set. `again` says that a card is
+        counted on another run than its own, so only that next re-check prices it. `games` names the games of
+        every card, those in no run too."""
+        waiting = {key: cards[key] for key in keys if key in cards and cards[key].run and listed(cards[key].run)}
+        asks = {run: _asks_for(files.runs_dir() / run) for run in sorted({card.run for card in waiting.values()})}
+        need_of: Dict[str, tuple] = {}
+        asked_by: Dict[tuple, Set[str]] = {}
+        for key, card in waiting.items():
+            game = card.game or game_registry.DEFAULT_GAME
+            line = game_registry.get(game).get("tcgplayer_category_id") or game
+            hint = _set_key(game, card.set_hint)
+            need = (line, hint)
+            found = {
+                run for run, lists in asks.items() if line in lists and (lists[line] is None or hint in lists[line])
+            }
+            if not found:
+                # With no set named, only the card's own run can say which to add.
+                need = need if hint else (line, hint, card.run)
+                found = asked_by.get(need, set()) | {card.run}
+            need_of[key] = need
+            asked_by[need] = found
+        chosen: List[str] = []
+        unmet = Counter(need_of.values())
+        while unmet:
+            own = Counter(waiting[key].run for key, need in need_of.items() if need in unmet)
+            best = max(asks, key=lambda run: (sum(n for need, n in unmet.items() if run in asked_by[need]), own[run], run))
+            chosen.append(best)
+            unmet = Counter({need: n for need, n in unmet.items() if best not in asked_by[need]})
+        for run in list(reversed(chosen)):
+            if all(found & (set(chosen) - {run}) for found in asked_by.values()):
+                chosen.remove(run)
+        held: Dict[str, Counter] = {}
+        again = False
+        for key, need in need_of.items():
+            usable = [run for run in chosen if run in asked_by[need]]
+            run = waiting[key].run if waiting[key].run in usable else usable[0]
+            again = again or run != waiting[key].run
+            held.setdefault(run, Counter())[game_of(waiting[key])] += 1
+        return {
+            "runs": [
+                {**_summary(files.runs_dir() / run, names), "game_display": " and ".join(sorted(games)), "left": sum(games.values())}
+                for run, games in sorted(held.items(), key=lambda row: (sorted(row[1]), row[0]))
+            ],
+            "again": again,
+            "games": sorted({game_of(cards[key]) for key in keys if key in cards}),
+        }
 
     if no_export:
-        answer["no_export"] = {"total": len(no_export), "runs": holding(no_export), "stopped": said["no_file"]}
+        answer["no_export"] = {"total": len(no_export), **runs_to_fetch(no_export), "stopped": said["no_file"]}
     if answer["wrote"]:
         left = before - set(after.review.entries) - set(after.parked.entries)
         answer["left"] = len(left)
@@ -6995,10 +7059,10 @@ def do_run_rescue(name: str, payload: dict) -> dict:
         argv.append("--write")
     code, console = _run_sync(argv, STEP_TIMEOUT_S)
 
-    log_dir = directory / "logs"
+    log_dir = directory / records.RESCUE_DIR
     log_dir.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
-    log_path = log_dir / f"rescue-{stamp}.log"
+    log_path = log_dir / records.rescue_log(stamp)
     log_path.write_text(console, encoding="utf-8")
 
     parsed = _extract_rescue_report(console) or {
@@ -7032,7 +7096,7 @@ def do_run_rescue(name: str, payload: dict) -> dict:
 # ------------------------------------------------------------- the stale-listing markdown
 
 
-MARKDOWNS = "markdowns"
+MARKDOWNS = cmd_reprice.DIRNAME
 _STAMP = re.compile(r"^[0-9]{8}-[0-9]{6}$")
 
 
@@ -10122,10 +10186,11 @@ def _prices_refresh_steps(
     trouble: List[str] = []
     for name, found in fetched.items():
         result = do_pipeline_step(name, "join", {"fetched": found})
-        if result["ok"]:
+        # A `sentence` beside `ok` is a join that recorded nothing, so it is not counted as joined.
+        if result["ok"] and not result.get("sentence"):
             joined += 1
         else:
-            trouble.append((result["console"].strip().splitlines() or [""])[-1])
+            trouble.append(result.get("sentence") or (result["console"].strip().splitlines() or [""])[-1])
     # RUNS WAITING AT PHASE JOIN are priced by the press that already joins them, which fetches or
     # reuses the game's export. A run whose last try left a problem is NOT tried again here (`do_run_match`
     # answers `problem_stands`, one fetch a day, D104): it stays waiting for its own "retry" press. That
@@ -10986,19 +11051,55 @@ def _scope_counts(directory: Path) -> Tuple[Dict[str, dict], Dict[str, dict]]:
     return by_game, catalogued
 
 
-def nothing_to_join(directory: Path) -> bool:
-    """True when every card this run holds was retired as an empty slot, or when it holds no card and only
-    answers written to none (`no_card`, `cli/cmd_identify.py`), so the run has no card to join and no game
-    to ask TCGplayer for. Both ways into a join ask this first: the `identify` press that just ended
-    (`cli/cmd_identify.py`), and `do_run_match`, which the screen calls for any run waiting at join. A run
-    whose cards cannot be read, or that holds one card still on hand, is not empty: the join runs as before."""
+def _set_key(game: str, hint: Optional[str]) -> str:
+    """A set hint as `tcg_export.match_sets` compares it, read without the set list: the game's alias applied,
+    then folded. '' for no hint."""
+    table = {setnames.fold(k): v for k, v in (game_registry.get(game).get("set_aliases") or {}).items()}
+    raw = setnames.fold(hint or "")
+    return setnames.fold(table.get(raw, raw))
+
+
+def _asks_for(directory: Path) -> Dict[int, Optional[Set[str]]]:
+    """What a match of this run asks TCGplayer for: per product line, its set keys, or None for the whole
+    category. `_scope_for_run`'s rule read off the claims alone, so nothing is requested. Empty where the match
+    would ask for nothing: it cannot count the run's cards, or one of its games must name a set first."""
     try:
-        saved = run_files.open_run(directory).read_identifications()
+        catalogued = _scope_counts(directory)[1]
+    except (PipelineRefusal, run_files.RunError):
+        return {}
+    asks: Dict[int, Optional[Set[str]]] = {}
+    for game, held in catalogued.items():
+        line = game_registry.get(game)["tcgplayer_category_id"]
+        by_policy = game_registry.export_scope(game) == "category"
+        if not by_policy and held["hints"] and held["hinted"] == held["cards"]:
+            sets = {_set_key(game, hint) for hint in held["hints"]}
+        elif not by_policy and game_registry.export_needs_hint(game):
+            return {}  # one refusal stops the whole match (`_match_exports`)
+        else:
+            sets = None
+        had = asks.get(line, set())
+        asks[line] = None if sets is None or had is None else had | sets
+    return asks
+
+
+def nothing_to_join(directory: Path) -> bool:
+    """True when every card this run holds was retired as an empty slot, or when it holds no card: only
+    answers written to none (`no_card`, `cli/cmd_identify.py`), or a collected send that no answer came back
+    for. The run then has no card to join and no game to ask TCGplayer for. Both ways into a join ask this
+    first: the `identify` press that just ended (`cli/cmd_identify.py`), and `do_run_match`, which the screen
+    calls for any run waiting at join. A run whose cards cannot be read, or that holds one card still on
+    hand, is not empty: the join runs as before."""
+    try:
+        run = run_files.open_run(directory)
+        saved = run.read_identifications()
     except run_files.RunError:
         return False
     cards = saved.get("cards") or {}
     if not cards:
-        return bool(saved.get("no_card"))
+        manifest = run.manifest
+        # Cards held unread for Review are no `cards` rows either, and they were not sent.
+        sent = manifest.get("collected") and manifest.get("batch_ids") and not manifest.get("held_for_review")
+        return bool(saved.get("no_card") or sent)
     held = Store().read().inventory.cards
     return all(
         key in held and held[key].state == master.RETIRED and held[key].retire_reason == master.EMPTY_SLOT
@@ -11013,9 +11114,15 @@ def settle_nothing_to_join(directory: Path) -> bool:
     if not nothing_to_join(directory):
         return False
     run = run_files.open_run(directory)
-    # NO CARD AT ALL is not an empty slot: every answer was for a card it could not be written to.
-    unwritten = not run.read_identifications().get("cards")
-    run.set(nothing_to_join=True, **({"nothing_written": True} if unwritten else {}))
+    # NO CARD AT ALL is not an empty slot: every answer was for a card it could not be written to, or none
+    # came back at all.
+    saved = run.read_identifications()
+    unwritten = not saved.get("cards")
+    run.set(
+        nothing_to_join=True,
+        **({"nothing_written": True} if unwritten else {}),
+        **({"nothing_answered": True} if unwritten and not saved.get("no_card") else {}),
+    )
     return True
 
 
@@ -12166,6 +12273,17 @@ def _match_locked(name: str, directory: Path, payload: dict, open_read: bool) ->
             "console": result["console"],
             "summary": _summary(directory),
         }
+    if result.get("sentence"):
+        # THE JOIN RECORDED NOTHING: cards were added to the run while it ran. It refused nothing, so the run's
+        # match record stays as it was and a later call joins again. The answer still says why it did not match.
+        return {
+            "ran": True,
+            "ok": False,
+            "reason": "not_recorded",
+            "problem": {"code": "match_not_recorded", "message": result["sentence"], "step": "join"},
+            "console": result["console"],
+            "summary": _summary(directory),
+        }
     _write_match(directory, {"at": at, "problem": None, "fetched": fetched})
     return {"ran": True, "ok": True, "console": result["console"], "summary": _summary(directory)}
 
@@ -12263,7 +12381,7 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
         argv += _exports_for_join(directory, payload)
         argv += _pricing_flags(payload)
         if payload.get("dry_run"):
-            argv.append("--dry-run")
+            argv += ["--dry-run", "--json"]
     elif step == "emit":
         argv += _exports_for_join(directory, payload)
         argv += _pricing_flags(payload)
@@ -12294,13 +12412,16 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
         argv.append(str(_store_upload(directory, staged, "staged-")))
 
     code, text = _run_sync(argv, STEP_TIMEOUT_S)
+    text, counts = _split_counts(text)
+    # A join can exit 0 and record nothing (`cli/cmd_join.py` `record_join`).
+    recorded = cmd_join.ADDED_MID_JOIN not in text
     # A JOIN THAT WORKED ENDS WHAT STOPPED THE AUTOMATIC MATCH, whoever pressed it. A run whose read is
     # still open stays on that step, so its record is all that says the cards were not matched.
-    if step == "join" and code == 0 and not payload.get("dry_run") and (_read_match(directory) or {}).get("problem"):
+    if step == "join" and code == 0 and recorded and not payload.get("dry_run") and (_read_match(directory) or {}).get("problem"):
         _write_match(directory, {"at": clock.now_iso(), "problem": None})
     # THE RUN PANEL CUTS A LONG LINE OFF, so a join the price file stopped says it short there.
     # The command keeps its whole message for a terminal. `sentence` is that line, which the panel draws in
-    # plain view.
+    # plain view. A join that has no price list, or that recorded nothing, says so there too.
     sentence = None
     if step == "join" and code != 0:
         if (lost := cmd_prices.lost_prices()) and lost in text:
@@ -12311,6 +12432,10 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
             except ValueError as said:
                 setting = hasattr(said, "setting")
                 text = sentence = cmd_prices.SETTING_JOIN_LINE if setting else cmd_prices.UNREADABLE_JOIN_LINE
+        elif run_resolve.NO_EXPORT_RECORDED in text:
+            sentence = run_resolve.NO_EXPORT_LINE
+    elif step == "join" and not payload.get("dry_run") and not recorded:
+        sentence = cmd_join.NOT_RECORDED_LINE
     return {
         "ok": code == 0,
         "exit_code": code,
@@ -12318,6 +12443,8 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
         "run": directory.name,
         "console": text,
         "sentence": sentence,
+        # What a preview of the join would do, as figures. Null for every other press.
+        "counts": counts,
         # A compare that ran and found mismatches exits non-zero too, and it did move what landed.
         "differences": step == "reconcile" and run_files.NOT_CLEAN in text,
         "dry_run": bool(payload.get("dry_run")) and step == "join",

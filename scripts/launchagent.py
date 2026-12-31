@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from server import ports  # noqa: E402
+from store import records  # noqa: E402
 
 
 machine_dir = ports.machine_dir  # the job's log lives beside the other machine state
@@ -41,8 +42,8 @@ def agent(label, script, root, hour, minute, log, remove, weekday=None, run_at_l
         "ProgramArguments": [str(python), str(script)],
         "WorkingDirectory": str(root),
         "StartCalendarInterval": calendar,
-        "StandardOutPath": str(Path(log).with_suffix(".out")),
-        "StandardErrorPath": str(Path(log).with_suffix(".out")),
+        "StandardOutPath": str(records.out_path(log)),
+        "StandardErrorPath": str(records.out_path(log)),
         "EnvironmentVariables": {"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
     }
     if run_at_load:

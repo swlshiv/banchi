@@ -32,9 +32,10 @@ ALLOWED = "demo-assets/mirror/"
 BRANCH = "demo/mirror-refresh"
 LABEL = "com.banchi.demo-mirror-daily"
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # a load by path has no scripts/ on the path
-import launchagent  # noqa: E402  scripts/launchagent.py, the shared installer
+import launchagent  # noqa: E402  scripts/launchagent.py, the shared installer; it puts the repo root on the path
+from store import records  # noqa: E402
 
-LOG = launchagent.machine_dir() / "demo-mirror-daily.log"
+LOG = launchagent.machine_dir() / records.DEMO_JOB_LOG
 MERGE = Path.home() / ".claude" / "bin" / "merge"
 SOURCE = Path.home() / "Developer" / "banchi"
 HERE = Path(__file__).resolve()
@@ -176,9 +177,7 @@ def sh(*cmd, cwd=None, check=True):
 
 
 def log(verdict):
-    LOG.parent.mkdir(parents=True, exist_ok=True)
-    with open(LOG, "a") as f:
-        f.write("%s %s\n" % (datetime.datetime.now().isoformat(timespec="seconds"), verdict))
+    records.append(LOG, "%s %s" % (datetime.datetime.now().isoformat(timespec="seconds"), verdict))
     print(verdict)
 
 

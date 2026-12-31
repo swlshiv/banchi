@@ -27,6 +27,6 @@ Prompt, Batch API transport, sidecars, image prep.
   - Decisions: `D2`
 - `identify/sidecar.py` — Reading a capture directory: photos, JSON sidecars, position.
   - Decisions: `D3`, `D21`, `D23`, `D22`, `D2`, `D10`, `D183`
-- `identify/pidalive.py` — Whether the process with a given pid is running, for the reader's watcher and for a holder `store` records. Standard library only.
+- `identify/pidalive.py` — Whether the process with a given pid is running, for the reader's watcher and for a holder `store` records, and how both open a lock file for `flock`. Standard library only.
 - `identify/sweep.py` — The background reader's watcher (`banchi match --sweep`): a small idle process on the standard library and sqlite only.
   - Decisions: `D1`, `D2`, `D76`, `D88`, `D170`, `D273`, `D305`

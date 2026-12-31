@@ -36,6 +36,7 @@ from pathlib import Path
 from unittest import mock
 
 from harness.tests import Checks
+from harness.tests.t7.common import tracked_copy
 
 APOSTROPHES = ("’", "‘", "ʼ", "´", "`")
 DASHES = ("–", "—", "‐", "−")
@@ -192,19 +193,14 @@ def check_no_leftover_mutation_mark(checks: Checks) -> None:
 
     with tempfile.TemporaryDirectory() as temp:
         copy = Path(temp)
-        tracked = run(root, "git", "ls-files", "-z", "scripts", "pipeline", "store", "cli", "server", "identify", "codes")
-        names = [name for name in tracked.stdout.split("\0") if name]
-        checks.ok("pipeline/variant.py" in names, "(scope) the copy holds the tracked product sources", tracked.stderr)
-        for name in names:
-            source = root / name
-            if not source.is_file():
-                continue
-            target = copy / name
-            target.parent.mkdir(parents=True, exist_ok=True)
+        def unmarked(source: Path, target: Path, name: str) -> None:
             if name.startswith(("scripts/", "harness/")) or not name.endswith(".py"):
                 shutil.copy(source, target)
             else:  # any mark already there is taken out, so the control is a clean tree
                 target.write_text(mark.sub("", source.read_text("utf-8")), "utf-8")
+
+        names = tracked_copy(root, copy, ("scripts", "pipeline", "store", "cli", "server", "identify", "codes"), unmarked)
+        checks.ok("pipeline/variant.py" in names, "(scope) the copy holds the tracked product sources", str(names[:5]))
         run(copy, "git", "init", "-q")
         run(copy, "git", "add", "-A")
         verify = (sys.executable, "scripts/mutate-guards.py", "--verify-anchors")
