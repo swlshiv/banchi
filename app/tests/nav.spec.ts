@@ -600,6 +600,31 @@ for (const width of [1440, 820]) {
     expect(faces.map((face) => face.letters), 'control: the mono fallback draws letters on this machine').toEqual([true, true])
     expect.soft(faces.flatMap((face) => face.arrows.map((arrow) => `${arrow} at ${face.weight}`)), 'the mono fallback draws a side arrow as a stub').toEqual([])
     await expect(sheet, 'the view is called Map').not.toContainText('Shelf')
+
+    const close = 'Close the open sheet or panel'
+    await expect.soft(sheet.locator('.app-keys-does', { hasText: close }), 'Esc to close is not listed once').toHaveCount(1)
+    await expect.soft(anywhere.locator('.app-keys-does', { hasText: close }), 'Esc to close is not listed under Anywhere').toHaveCount(1)
+
+    /* One key column for the whole sheet: each group's actions start the same distance in from its own edge, so the
+       groups of one sheet column share one x. A row whose caps take their own line has no key column to measure. */
+    const groups = sheet.locator('.app-keys-group')
+    const insets = () =>
+      groups.evaluateAll((nodes) =>
+        nodes.flatMap((group) => {
+          const edge = group.getBoundingClientRect().left
+          const name = group.querySelector('.app-keys-group-title')!.textContent!.trim()
+          const does = Array.from(group.querySelectorAll('.app-keys-row:not(.app-keys-row-wide) .app-keys-does'))
+          return [...new Set(does.map((at) => Math.round(at.getBoundingClientRect().left - edge)))].map((inset) => `${name} ${inset}`)
+        }),
+      )
+    const columns = (found: string[]) => new Set(found.map((one) => one.split(' ').pop())).size
+    const here = await insets()
+    expect(await groups.count(), 'control: the app-wide keys and the keys of this screen are both listed').toBeGreaterThanOrEqual(2)
+    expect.soft(columns(here), `the groups hold different key columns: ${here.join(', ')}`).toBe(1)
+    await sheet.locator('.app-keys-show-all').click()
+    await expect.poll(() => groups.count(), { message: 'control: the group of every screen is listed' }).toBeGreaterThan(2)
+    const all = await insets()
+    expect.soft(columns(all), `the groups hold different key columns: ${all.join(', ')}`).toBe(1)
   })
 }
 

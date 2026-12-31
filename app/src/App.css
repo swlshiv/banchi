@@ -888,7 +888,7 @@ button.bn-nav-link { width: 100%; text-align: left; cursor: pointer; }
    own caps: a group with a longer run would push its sentences out. A run wider than it wraps inside it. */
 .app-keys-rows {
   display: grid;
-  grid-template-columns: 104px minmax(0, 1fr);
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: var(--bn-2) var(--bn-4);
   align-items: baseline;
 }

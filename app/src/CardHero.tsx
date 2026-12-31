@@ -1007,7 +1007,7 @@ function ReclaimedPhoto({ row, stockImage }: { row: Row; stockImage: string | nu
       <Icon name="check" size={28} />
       <p>Photograph deleted after the sale — on purpose, record kept.</p>
       <span className="browse-machine bn-facts">
-        <span>deleted {row.card.photo_reclaimed_at}</span>
+        <span>reclaimed {row.card.photo_reclaimed_at}</span>
         {row.card.photo_sha256 ? (
           <>
             {' '}
