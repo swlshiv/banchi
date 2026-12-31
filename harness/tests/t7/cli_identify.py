@@ -3840,6 +3840,34 @@ def check_catalog_set_rarity_match(checks: Checks) -> None:
     def matched(query: str):
         return capture_server._catalog_matches(catalog, "riftbound", query)
 
+    # WHAT HE TYPES IS NOT THE QUEUE'S OFFER: the search keeps the export's order among rows that the
+    # card's claims and the text do not separate, a promo listed first included.
+    base = next(r for r in export.rows if r[tcgcsv.CONDITION_COLUMN] == "Near Mint")
+    invented = tuple(
+        dict(base, **{
+            tcgcsv.SKU_COLUMN: sku, tcgcsv.SET_COLUMN: set_name, tcgcsv.CONDITION_COLUMN: condition,
+            tcgcsv.NAME_COLUMN: "Zorblat Keeper", tcgcsv.NUMBER_COLUMN: "001/298",
+        })
+        for sku, set_name, condition in (
+            ("promo-normal", "Riftbound Organized Play Promotional Cards", "Near Mint"),
+            ("promo-foil", "Riftbound Organized Play Promotional Cards", "Near Mint Foil"),
+            ("base-normal", "Origins", "Near Mint"),
+            ("base-foil", "Origins", "Near Mint Foil"),
+        )
+    )
+    claimed = join.IdentifiedCard(
+        position=join.Position(box=1, index=1), name="Zorblat Keeper", number="001/298",
+        metadata_finish=("foil",), game="riftbound",
+    )
+    checks.equal(
+        [row["sku"] for row in capture_server._catalog_matches(
+            join.Catalog.from_export(tcgcsv.Export(header=export.header, rows=invented), "riftbound"),
+            "riftbound", "Zorblat Keeper", claimed,
+        )],
+        ["promo-foil", "base-foil", "promo-normal", "base-normal"],
+        "the catalog search orders by the claim alone, then the export: no promo moves down",
+    )
+
     unfiltered = matched("Calm Rune")
     checks.equal(
         sorted({row["set"] for row in unfiltered}),
