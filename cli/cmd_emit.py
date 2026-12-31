@@ -191,7 +191,8 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
                     continue
                 card = snapshot.inventory.cards.get(key)
                 if card is not None and join.read_holds_back(
-                    card, card.sku == sku, partial(snapshot.review.closed, key), match.row
+                    card, card.sku == sku, partial(snapshot.review.closed, key), match.row,
+                    print_settled=key in match.print_keys,
                 ):
                     disputed_positions.append(
                         {
@@ -257,7 +258,10 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
                     if (card := snapshot.inventory.cards.get(key)) is not None
                     and (
                         leaves(card)
-                        or join.read_holds_back(card, card.sku == sku, partial(snapshot.review.closed, key), match.row)
+                        or join.read_holds_back(
+                            card, card.sku == sku, partial(snapshot.review.closed, key), match.row,
+                            print_settled=key in match.print_keys,
+                        )
                     )
                 }
             if keep:
@@ -2640,7 +2644,7 @@ def _stamp_single(
                 writable.inventory.bind_sku(
                     key,
                     match.sku,
-                    bound_by="join",
+                    bound_by=match.bind_act(key),
                     skus=writable.skus,
                     number_strategy=entry["join_key"],
                     expected_product_line=entry.get("product_line") or None,
@@ -3397,7 +3401,7 @@ def _stamp_merged(writable, merged_plan, shipped, resolved_by_run, skipped=None,
                 writable.inventory.bind_sku(
                     key,
                     row.sku,
-                    bound_by="join",
+                    bound_by=row.match.bind_act(key),
                     skus=writable.skus,
                     number_strategy=entry["join_key"],
                     expected_product_line=entry.get("product_line") or None,

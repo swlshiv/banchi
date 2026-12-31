@@ -140,7 +140,7 @@ export async function searchFor(page: Page, query: string): Promise<void> {
 }
 
 export type OwedLine = { sku: string; outstanding: number; stoodDown?: boolean }
-export type OwedOrder = { number: string; open?: boolean; buyer?: string; placedAt?: string; lines: readonly OwedLine[] }
+export type OwedOrder = { number: string; open?: boolean; status?: string; buyer?: string; placedAt?: string; lines: readonly OwedLine[] }
 
 /** `GET /orders` as `server/capture_server.py` `do_orders` answers it. The list tier always sends `picks: []`
  *  (`include_picks=False`), so the SKU and `outstanding` on a line are all a screen has. A record is resolved while
@@ -149,8 +149,8 @@ export type OwedOrder = { number: string; open?: boolean; buyer?: string; placed
 export function ordersBody(owed: readonly OwedOrder[]) {
   return {
     summary: owed.length === 0 ? 'no orders' : `${owed.length} order`,
-    orders: owed.map(({ number, open = true, buyer = 'A Buyer', placedAt, lines }) => ({
-      key: `tcgplayer:${number}`, source: 'tcgplayer', number, placed_at: placedAt ?? null, status: open ? 'Ready to Ship' : 'Canceled',
+    orders: owed.map(({ number, open = true, status, buyer = 'A Buyer', placedAt, lines }) => ({
+      key: `tcgplayer:${number}`, source: 'tcgplayer', number, placed_at: placedAt ?? null, status: status ?? (open ? 'Ready to Ship' : 'Canceled'),
       buyer, ship_to: null, first_seen: null, changed_at: null, wanted: 2, recorded: 0, open, terminal: !open,
       lines: lines.map((line) => ({ sku: line.sku, name: 'A card', quantity: Math.max(line.outstanding, 1) })),
       progress: lines.map((line) => ({

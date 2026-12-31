@@ -2917,6 +2917,40 @@ test('a disagree card shows both readers as numbered choices, and 2 answers with
   expect((sent.find((s) => s.method === 'POST')!.body as { sku: string }).sku).toBe('8608469')
 })
 
+test('a print disagreement asks which card it is, naming the printed card first and then the read one', async ({ page }) => {
+  const printed: Entry = {
+    ...entry(64, 'print_disagrees', '1.20', [
+      { ...candidate(0, '1.20'), name: 'Moonfall', set: 'Unleashed', number: '198/219', sku: '9191486' },
+      { ...candidate(1, '0.65'), name: 'Mirror Image', set: 'Unleashed', number: '200/219', sku: '9189757' },
+    ]),
+    read: { name: 'Mirror Image', number: '200/219', set: '' },
+  }
+  await open(page, [printed])
+  await expect(page.locator('.review-question-title')).toHaveText('Which card is this?')
+  await expect(page.locator('.review-question-sub')).toContainText('The card prints another card')
+  await expect(page.locator('.review-sentence')).toContainText(
+    'The card is printed as Moonfall 198/219, Unleashed. It was read as Mirror Image 200/219. Pick the card that is right.',
+  )
+
+  /* A reprint differs from the stored card by its set alone, so both sets are said. The stored row is the first one
+     offered of another set, past a second condition of the printed one. A rune's catalog name ends in its own number,
+     which each half says once. */
+  const rune = { name: 'Body Rune (R04a)', number: 'R04a' }
+  const reprint: Entry = {
+    ...entry(65, 'print_disagrees', '1.20', [
+      { ...candidate(0, '1.20'), ...rune, set: 'Spiritforged', sku: '9139850' },
+      { ...candidate(1, '1.10'), ...rune, set: 'Spiritforged', sku: '9139851' },
+      { ...candidate(0, '0.65'), ...rune, set: 'Unleashed', sku: '9277750' },
+    ]),
+    read: { ...rune, set: '' },
+  }
+  await open(page, [reprint])
+  await page.reload()
+  await expect(page.locator('.review-sentence')).toContainText(
+    'The card is printed as Body Rune R04a, Spiritforged. It was read as Body Rune R04a, Unleashed. Pick the card that is right.',
+  )
+})
+
 test('an old low_confidence entry whose pick AGREES is never shown as the readers disagreeing', async ({ page }) => {
   const agreeing: Entry = {
     ...entry(63, 'low_confidence', '1.20', [

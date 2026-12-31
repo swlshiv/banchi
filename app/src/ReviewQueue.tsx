@@ -105,7 +105,7 @@ import { SearchField } from './SearchField'
 import { ReviewBand } from './ReviewBand'
 import './ReviewQueue.css'
 import { isRetiredReason, reasonLabel } from './reasons'
-import { collectorNumber as sharedCollectorNumber } from './cardNumber'
+import { collectorNumber as sharedCollectorNumber, displayName } from './cardNumber'
 import { ABSENT_SENTENCE, AbsentPhotoNote, isMovedCid, noPhotoSentence } from './CardHero'
 
 /* THE REVIEW QUEUE — the judgement screen. One card at a time: the photograph on a dark
@@ -323,6 +323,29 @@ function sentence(entry: QueueEntryWire): Segment[] {
       ]
     }
 
+    case 'print_disagrees': {
+      /* The printed card is the first one offered. Its set is named too: a reprint differs in nothing else.
+       * The card about to be stored is the first one offered with another set or number. Where its number
+       * is the printed one, only its set tells the two apart, so that set is named as well. */
+      const printed = entry.candidates[0]
+      const printedName = text(printed?.name)
+      const printedNumber = text(printed?.number)
+      const printedSet = text(printed?.set)
+      const stored = entry.candidates.find((row) => row.set !== printed?.set || row.number !== printed?.number)
+      const storedSet = stored?.number === printed?.number ? text(stored?.set) : null
+      return [
+        say('The card is printed as '),
+        ...(printedName === null ? [say('another card')] : [cardName(displayName(printedName, printedNumber ?? ''))]),
+        ...(printedNumber === null ? [] : [say(' '), value(printedNumber)]),
+        ...(printedSet === null ? [] : [say(`, ${printedSet}`)]),
+        say('. It was read as '),
+        ...(name === null ? [say('a card with no name')] : [cardName(displayName(name, number ?? ''))]),
+        ...(number === null ? [] : [say(' '), value(number)]),
+        ...(storedSet === null ? [] : [say(`, ${storedSet}`)]),
+        say('. Pick the card that is right.'),
+      ]
+    }
+
     case 'free_reader_disagrees': {
       /* The filed card is named too: its listing is one of the choices below, and pressing it confirms the filing. */
       const filedName = text(entry.filed?.name)
@@ -468,6 +491,8 @@ const QUESTIONS: Readonly<Record<string, string>> = {
   /* `pipeline/routing.py:READERS_DISAGREE` and `SECOND_LOOK_UNSURE`. */
   readers_disagree: 'Which reader is right?',
   second_look_unsure: 'Is this the card?',
+  /* `pipeline/routing.py:PRINT_DISAGREES`. */
+  print_disagrees: 'Which card is this?',
   /* `pipeline/routing.py:CLEARED_ANSWER_UNREADABLE`: a saved answer for this card cannot be used. */
   cleared_answer_unreadable: 'Which card is this?',
   /* `pipeline/routing.py:CLAIM_CHANGED`: a corrected claim took the card's listing off. */

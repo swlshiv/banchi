@@ -1459,15 +1459,16 @@ def check_undo_order_shipped_before_sale(checks: Checks) -> None:
                 "and the undo puts the card back to identified",
             )
 
-    with isolated_home():
-        _sold_to_order("un7-after", "UN7-AFTER", "Ready to Ship")
-        _feed_order("UN7-AFTER", "Shipped - In Transit")
-        refusal(
-            checks,
-            lambda: capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1), "undo": True}),
-            "sale_built_on",
-            "UN-7: an order that shipped AFTER the sale still refuses that sale's undo",
-        )
+    for later in ("Shipped - In Transit", "Completed - Paid"):
+        with isolated_home():
+            _sold_to_order("un7-after", "UN7-AFTER", "Ready to Ship")
+            _feed_order("UN7-AFTER", later)
+            refusal(
+                checks,
+                lambda: capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1), "undo": True}),
+                "sale_built_on",
+                f"UN-7: an order that reads {later!r} AFTER the sale refuses that sale's undo",
+            )
 
     for capture_id, number, later, label in (
         ("tie-shipped", "TIE-SHIPPED", (), "a shipment stamped in the sale's millisecond"),
