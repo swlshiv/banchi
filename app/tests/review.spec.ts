@@ -1057,6 +1057,32 @@ test('a take-off offered on a refused answer says to answer again', async ({ pag
   await expect(toast.locator('.bn-toast-line-state:not([data-off])')).toContainText('Nothing was sent. Answer again.')
 })
 
+test('a refused group offers its take-off of two copies under a title that fits them', async ({ page }) => {
+  await open(page, [uniform(1), uniform(2)])
+  const offer = {
+    box: 2, index: 2, cid: 'c2'.repeat(32), sku: '9100001', name: 'Ezreal', set_name: 'Origins', number: '056/298',
+    leaving: 2, copies: 2, then: 'answer again',
+  }
+  await page.route(/\/group-answer$/, (route) =>
+    route.fulfill({
+      status: 409,
+      json: {
+        error: {
+          code: 'group_entry_refused',
+          message: '2 of 2 cards refused, so the whole group is refused and nothing was written.',
+          data: { stale: false, take_offs: [offer] },
+        },
+      },
+    }),
+  )
+  await page.getByRole('button', { name: /Answer all 2 together/i }).click()
+  await page.locator('.review-group-confirm').click()
+  const toast = page.locator('.bn-toast', { has: page.getByRole('button', { name: /Take 2 Copies Off TCGplayer/ }) })
+
+  await expect(toast, 'a refused group offers no press for its take-off').toBeVisible()
+  await expect(toast, 'the title speaks of one copy where two must come down').not.toContainText(/\bA copy must\b/)
+})
+
 test('a refusal with no card on screen stands above the panel and covers none of it', async ({ page }) => {
   await open(page, [uniform(1)])
   await page.route(/\/review\/2\/1\/answer$/, (route) => route.fulfill(aimRefusal('card_not_found', NO_CARD_SAID)))
