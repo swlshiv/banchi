@@ -275,7 +275,9 @@ export async function injectScene(page: Page): Promise<void> {
     // `patch`: a sixth of the watch region a shade darker, which is a card shifted a little on the stand
     // `jolt`: that many draws carry the patch, and the picture then comes back
     // `stir`: draws left of a half of the empty stand going a shade lighter and back, three draws each way
-    const scene = { base: first, path: [] as number[], arrived: null as (() => void) | null, patch: false, jolt: 0, stir: 0, gain: 1 }
+    // `faint`: the level of a dim card on the plate, in bands over three sevenths of the watch region. Lifting it
+    // moves the picture by less than a landing, even as the exposure steps in the same draw.
+    const scene = { base: first, path: [] as number[], arrived: null as (() => void) | null, patch: false, jolt: 0, stir: 0, gain: 1, faint: 0 }
     const gray = (level: number) => {
       const v = Math.min(255, Math.round(level * scene.gain))
       return `rgb(${v},${v},${v})`
@@ -303,6 +305,10 @@ export async function injectScene(page: Page): Promise<void> {
       if (scene.base === first && Math.floor(scene.stir / 3) % 2 === 1) {
         context.fillStyle = gray(first + 30)
         context.fillRect(0, 0, 320, 360)
+      }
+      if (scene.faint > 0) {
+        context.fillStyle = gray(scene.faint)
+        for (let y = 0; y < 360; y += 70) context.fillRect(0, y, 640, 30)
       }
       scene.stir = Math.max(0, scene.stir - 1)
       scene.jolt = Math.max(0, scene.jolt - 1)
