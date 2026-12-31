@@ -3126,7 +3126,7 @@ export function BoxBrowse({
                             <li
                               className={departed ? 'browse-rowline is-departed' : 'browse-rowline'}
                               key={row.key}
-                              data-position={row.key}
+                              
                             >
                               <button
                                 className="browse-row"
