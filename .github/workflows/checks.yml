@@ -971,7 +971,7 @@ jobs:
         uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        if: steps.gate.outputs.record == 'true'
+        if: (steps.gate.outputs.record == 'true' || github.event_name != 'pull_request')
         with:
           persist-credentials: false
 
@@ -995,16 +995,23 @@ jobs:
           retention-days: 30
 
       # A WARNING WHEN THE SHARD TIMES TABLE IS FAR OFF, never a red run, so the step swallows its own
-      # failure as a warning. Its gate is the pass record's: a green run of the full suite. A long
-      # sitting is skipped in the script (the `if:` may hold the gate answer alone): its 300-capture case
-      # skews the times, and `shard-refresh` is never fed one.
+      # failure as a warning. It runs where the pass record is written, and on every run off a pull request.
+      # The script skips two runs (the `if:` takes no other clause): one whose matrix ran no suite, such as
+      # a push of a tree that already passed, which has no timings to read; and a long sitting, whose
+      # 300-capture case skews the times (`shard-refresh` is never fed one).
       - name: Say when the shard times table is far off
-        if: steps.gate.outputs.record == 'true'
+        if: (steps.gate.outputs.record == 'true' || github.event_name != 'pull_request')
         env:
           GH_TOKEN: ${{ github.token }}
+          # as `design-check`'s gate answers it
+          SUITE_RAN: ${{ github.event_name == 'merge_group' || (needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false') }}
           # as `design-check` sets it
           BANCHI_LONG_SITTING: ${{ (github.event.schedule == '47 4 1 * *' || inputs.long_sitting) && '1' || '' }}
         run: |
+          if [ "$SUITE_RAN" != "true" ]; then
+            echo "the browser suite did not run: the shard times table is not checked"
+            exit 0
+          fi
           if [ -n "$BANCHI_LONG_SITTING" ]; then
             echo "a long sitting: the shard times table is not checked"
             exit 0

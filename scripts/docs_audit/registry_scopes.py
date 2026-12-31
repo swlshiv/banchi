@@ -1318,6 +1318,8 @@ def _yaml_job_block(text: str, name: str) -> Optional[str]:
 #: What the pass recorder's own gate step must read: the six conditions a tree needs before a
 #: browser-tested record may be written for it. `{job}` is the classifier's job.
 _RECORD_GATE_ANSWER = "steps.gate.outputs.record == 'true'"
+#: The checkout and the shard times warning may also run off a pull request: neither writes a record.
+_RECORD_OR_OFF_PR = f"({_RECORD_GATE_ANSWER} || github.event_name != 'pull_request')"
 
 
 def _never_runs(step: str) -> bool:
@@ -1388,7 +1390,10 @@ def _recorder_findings(where: str, passed: str, job: Optional[str]) -> List[Tupl
         # A step-level `if:` sits at the step's own key indent (8 spaces), never inside a block
         # scalar or a `with:` map, which are indented deeper.
         own = re.search(r"^ {8}if:\s*(.+?)\s*$", step, re.M)
-        if own is None or own.group(1) != _RECORD_GATE_ANSWER:
+        reads_only = "upload-artifact" not in step and (
+            "uses: actions/checkout@" in step or "browser-scope.py shard-drift" in step)
+        allowed = (_RECORD_GATE_ANSWER, _RECORD_OR_OFF_PR) if reads_only else (_RECORD_GATE_ANSWER,)
+        if own is None or own.group(1) not in allowed:
             kind = "upload step" if "upload-artifact" in step else "step"
             out.append((where, (
                 f"`design-check-passed` {kind} `{label}` is not gated on `{_RECORD_GATE_ANSWER}`.\n"

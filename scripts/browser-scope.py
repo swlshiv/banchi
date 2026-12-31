@@ -94,7 +94,8 @@ regardless — D136's pass record is the only thing that skips the matrix on mai
     scripts/browser-scope.py shard-drift FILE ...
         One run's `design-check-times-N/design-check.json` files. Prints a `::warning::` line, also in the
         step summary, when the table's plan has a slowest shard over 1.15 times the best on the measured
-        times. A partial run says nothing. Writes no table and exits 0. `design-check-passed` runs it.
+        times AND more than 0.10 of the run's time is misplaced (half the sum over the specs of
+        |measured share - table share|), so one slow runner says nothing. A partial run says nothing. Writes no table and exits 0. `design-check-passed` runs it.
     scripts/browser-scope.py list
     scripts/browser-scope.py selftest
 
@@ -1621,6 +1622,9 @@ def shard_refresh(files: Sequence[str], write: bool) -> int:
 #: How much slower the table's slowest shard may be than the slowest shard of a plan made from
 #: what the run measured, before the run says so.
 DRIFT_LIMIT = 1.15
+#: The share of the time the table must misplace before the run says so. A slow runner unbalances
+#: a plan too: measured, right tables misplace up to 0.089, a stale one 0.118.
+DRIFT_MISPLACED = 0.10
 #: The specs a warning names, the largest time differences first.
 DRIFT_NAMED = 3
 
@@ -1638,6 +1642,9 @@ def drift_warning(specs: Sequence[str], table: Dict[str, float], measured: Dict[
     if planned <= DRIFT_LIMIT * best:
         return ""
     was = spec_cost(specs, table)
+    misplaced = sum(abs(cost[s] / sum(cost.values()) - was[s] / sum(was.values())) for s in specs) / 2
+    if misplaced <= DRIFT_MISPLACED:
+        return ""
     worst = sorted(specs, key=lambda s: (-abs(cost[s] - was[s]), s))[:DRIFT_NAMED]
     named = ", ".join(f"{Path(s).name} {was[s]:.0f}s to {cost[s]:.0f}s" for s in worst)
     return (f"scripts/browser-spec-times.json is far off: its slowest shard takes {planned:.0f}s "
