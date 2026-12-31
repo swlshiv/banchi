@@ -1529,7 +1529,7 @@ def check_send_refuses_repeated_sku_price(checks: Checks) -> None:
         for name, payload in (("price changes", {"prices": many}),
                               ("moved live copies", {"prices": many[:1], "moves": [{**row, "copies": 1} for row in many]})):
             with _case(checks, f"send: 3,000 {name}"):
-                checks.equal(_outcome(lambda: send_routes.do_send({"runs": [], **payload})), ("refused", "confirm_required"),
+                checks.equal(_outcome(lambda payload=payload: send_routes.do_send({"runs": [], **payload})), ("refused", "confirm_required"),
                              f"3,000 {name} are read whole: the press is asked only for its confirmation")
 
 

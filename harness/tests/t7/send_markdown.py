@@ -6205,12 +6205,12 @@ def _check_clear_names_any_list(checks: Checks) -> None:
             book = corpus.Corpus()
             book.answers = {sku: corpus.Answer(value="4.50", at=typed_at) for sku in skus}
             book.write()
-            done = answers(checks, lambda: pipeline_routes.do_pricing_clear(scope),
+            done = answers(checks, lambda scope=scope: pipeline_routes.do_pricing_clear(scope),
                            f"one Clear of 6,000 typed prices is answered ({label})")
             if done is None:
                 continue
             checks.equal((done["count"], len(held())), (6000, 0), f"and it takes every one of them ({label})")
-            back = answers(checks, lambda: pipeline_routes.do_pricing_restore(way_back(done)),
+            back = answers(checks, lambda way_back=way_back, done=done: pipeline_routes.do_pricing_restore(way_back(done)),
                            f"one Undo of 6,000 cleared prices is answered ({label})")
             if back is None:
                 continue
