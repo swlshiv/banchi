@@ -1,0 +1,10 @@
+{
+  "title": "A full CI run is not started again on proven work",
+  "status": "doing",
+  "phase": "Audit: to do",
+  "why": "Owner, 23:30 CST, 2026-12-30: mechanize this correction in the repo. The landing script started the full suite again right before the merge queue ran it.",
+  "note": "At work in checks.yml. The shared guard is asked of claude-settings.",
+  "ask": null,
+  "order": 38,
+  "updatedAt": "2026-12-30T23:31:31-06:00"
+}
