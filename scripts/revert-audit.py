@@ -66,7 +66,7 @@ import tempfile
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-WINDOW = 60
+WINDOW = 250
 ESCAPE = "BANCHI_REVERT"
 
 Hunk = Tuple[Tuple[str, ...], Tuple[str, ...]]  # (old lines, new lines), -U0 so no context

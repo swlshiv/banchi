@@ -446,7 +446,7 @@ jobs:
   # THIS IS THE PLATFORM THE GATE RUNS ON: a PR checkout here is GitHub's own merge of the
   # branch into its base, so `HEAD` is exactly what would land and `origin/<base>` is what it
   # lands on — the two things the script compares. No venv, no node, no browser: python3 and a
-  # full-depth clone, because the window is the base's last sixty first-parent commits.
+  # full-depth clone, because the window is the base's last 250 first-parent commits.
   revert-guard:
     needs: [scope]
     if: ${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
