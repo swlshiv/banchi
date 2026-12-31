@@ -2895,6 +2895,8 @@ export type PricingWorklist = {
    *  newest live export lists with copies, in group order. Read off disk, nothing fetched.
    *  Optional for a recorded demo bundle that predates it; the real server always answers it. */
   live?: LiveListing[]
+  /** The digest of the kept ticks `live` carries (`keepTicks`). Optional for a recorded demo bundle. */
+  ticks_revision?: string
   /** Set when the price settings cannot be read and no run is on disk: `live` is then empty
    *  rather than drawn from default settings. */
   error?: 'corpus_unreadable'

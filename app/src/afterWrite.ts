@@ -18,8 +18,8 @@ import { useEffect, useRef } from 'react'
 /** What a write was, so a screen re-reads only what it touched (a burst of clients kills the capture server). A `sale`
  *  changes the copy, its box and the counts, the review queues and the order claims: it moves no price and buries no box.
  *  A `tick` is a kept suggestion tick, or its drop, that the server answered: the answer holds the card's tick, so no price is
- *  read for it, and it widens no other write's round. A `hold` is an Unhold or its Undo, or a tick the server refused or never
- *  answered: it reads the worklist and lays each live listing's tick and each row's held copies. A `corpus` write is a price save, a clear
+ *  read for it, and it widens no other write's round. A `hold` is an Unhold or its Undo, a tick the server refused or never
+ *  answered, or one whose answer says another writer changed the kept ticks: it reads the worklist and lays each live listing's tick and each row's held copies. A `corpus` write is a price save, a clear
  *  or its Undo, and moves the saved prices alone: it also re-reads the clearable list and the kept clears. A save that moves a floor is `other`: the server floors the presets on the rows. A `refresh` is a Refresh Now press: it moves the refresh state and the
  *  saved prices. A `send` is a Send that answered: the screen's own reload reads the worklist and the saved prices, so
  *  a send re-reads only what that reload does not. A take-off press is a `send` whatever it came to, since `pressTakeOff` never throws: the owed list is read again.

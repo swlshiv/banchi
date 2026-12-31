@@ -5004,6 +5004,8 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
     if not root.is_dir():
         # A CORPUS THAT CANNOT BE READ IS SAID, NEVER REPLACED BY THE DEFAULT POLICY: the owner's
         # settings decide which listing is a suggestion, so defaults would draw a guess.
+        # THE TICKS' DIGEST IS TAKEN BEFORE THEY ARE READ, so a write between the two reads is one the screen reads again.
+        ticks_revision = corpus.revision(corpus.ticks_path())
         try:
             live, unreadable = worklist.with_ticks(_live_wire(None, corpus.Corpus.read(), images), corpus.read_ticks()), {}
         except (decisions.MalformedDecisions, ValueError):
@@ -5019,6 +5021,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             "floor": None,
             "unreachable": {"captured": 0, "in_review": 0, "unjoined": [], "reallocated": []},
             "live": live,
+            "ticks_revision": ticks_revision,
         }
 
     names = _box_names()
@@ -5564,6 +5567,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         row["live_now"] = _live_now(live_name, live_now, str(row.get("sku")))
 
     # EVERY LIVE LISTING, with its asking price, last sale and suggestion (`_live_wire`).
+    ticks_revision = corpus.revision(corpus.ticks_path())
     live = worklist.with_ticks(_live_wire(snapshot, book, images), corpus.read_ticks())
     if ledger is not None:
         _owe_ruleless(roster, read_by_run, ledger, merged, book, {one["sku"] for one in live if one["ticked"] is True})
@@ -5604,6 +5608,8 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         # over a reallocated drawer are each a door to another screen rather than a row here.
         "unreachable": unreachable,
         "live": live,
+        # The digest of the kept ticks `live` carries, which a tick press names as `seen` (`do_pricing_ticks`).
+        "ticks_revision": ticks_revision,
         # `remembered_sub_threshold` IS GONE, HERE AND FROM THE PER-RUN ROUTE (D86, amended
         # 2026-09-02). It walked up to five sibling run directories for the newest answer to a
         # question each run had to be asked separately, and offered it as a LABEL because D9
@@ -8663,6 +8669,10 @@ def do_pricing_ticks(payload: dict) -> dict:
 
     `ticked` IS THE TICK OF EACH CARD SENT, AS IT IS NOW KEPT: its press, or `None` for a dropped one. No other card is
     in it. The screen lays it on the rows it holds, so a press reads no worklist.
+
+    UNLESS ANOTHER WRITER CHANGED THE KEPT TICKS. `seen` is the digest of the kept ticks the screen last laid, `revision`
+    answers their digest after this write, and `moved` is true where they were not `seen` before it: another tab or device
+    wrote one, so the screen reads the worklist, which says which ticks hold.
     """
     raw = payload.get("ticks")
     drop = payload.get("drop")
@@ -8705,12 +8715,15 @@ def do_pricing_ticks(payload: dict) -> dict:
         raise PipelineRefusal(HTTPStatus.BAD_REQUEST, "ticks_invalid", "The drop list holds TCGplayer ids.")
     with files.exclusive(files.inventory_dir()):
         held = corpus.read_ticks()
+        before = corpus.revision(corpus.ticks_path())
         corpus.change_ticks(keep, drop)
+        revision = corpus.revision(corpus.ticks_path())
         ticks_file = str(corpus.ticks_path())
         _DROPPED_TICKS.update((ticks_file, sku) for sku in drop if sku in held)
         _DROPPED_TICKS.difference_update((ticks_file, sku) for sku in keep)
     ticked = {**dict.fromkeys(drop), **{sku: row["on"] for sku, row in keep.items()}}
-    return {"ok": True, "kept": len(keep), "dropped": len(drop), "ticked": ticked}
+    moved = payload.get("seen") not in (None, before)
+    return {"ok": True, "kept": len(keep), "dropped": len(drop), "ticked": ticked, "revision": revision, "moved": moved}
 
 
 def _clear_holds(stored: dict, answers: dict) -> bool:
