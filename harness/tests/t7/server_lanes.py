@@ -10,6 +10,7 @@ import base64
 import contextlib
 import hashlib
 import io
+import json
 import os
 import re
 import select
@@ -2435,6 +2436,18 @@ def _event(at: datetime, event: str, position: str, name: str, **extra) -> dict:
     return {"at": at.isoformat(timespec="milliseconds"), "event": event, "position": position, "name": name, **extra}
 
 
+def _plant_postings(copy: Path, posted: list) -> None:
+    """Posted prices, `(time, sku, price)` each, as the store holds them: `at` is epoch seconds."""
+    conn = db.connect(copy / "inventory")
+    try:
+        db.append_postings(conn, [
+            {"at": int(at.timestamp()), "sku": sku, "price": price, "source": "suggested", "run": None, "replaced": None}
+            for at, sku, price in posted
+        ])
+    finally:
+        conn.close()
+
+
 def _plant_night(copy: Path, cookie: str) -> None:
     """The night of Dec 29: around 23:10 Central, which is 05:10 UTC on Dec 30."""
     stamp, between = _product_line_shape()
@@ -2466,6 +2479,16 @@ def _plant_night(copy: Path, cookie: str) -> None:
         _event(_utc(30, 5, 11), "captured", "3:117", "Charizard ex"),
         _event(_utc(28, 5, 11), "captured", "9:001", "Another Night"),
     ])
+    _plant_postings(copy, [(_utc(30, 5, 11, 30), "T7-SKU-NIGHT", "12.34"), (_utc(28, 5, 11), "T7-SKU-OTHER", "56.78")])
+    # The receipts of a mark-down, each in the form its writer leaves.
+    markdown = copy / "inventory" / "markdowns" / "20261230-050800"
+    markdown.mkdir(parents=True)
+    for name, held in (
+        ("push.json", {"pushed_at": _utc(30, 5, 8).isoformat(), "published_at": _utc(30, 5, 12).isoformat()}),
+        ("rollback.json", {"upload_id": "t7-upload", "at": _utc(30, 5, 14).isoformat(), "live": False}),
+    ):
+        (markdown / name).write_text(json.dumps(held), "utf-8")
+        os.utime(markdown / name, (_utc(30, 5, 15).timestamp(),) * 2)
 
 
 def check_what_happened_answers_for_a_time(checks: Checks) -> None:
@@ -2511,6 +2534,17 @@ def check_what_happened_answers_for_a_time(checks: Checks) -> None:
     checks.ok("/too-early" in wide and "/too-late" in wide, "--span widens the time it reads", wide[-900:])
     checks.equal(after, before, "the store is read and not changed")
     checks.ok("/in-span" in from_worktree, "from a worktree it still reads the main checkout", from_worktree[-900:])
+    checks.ok(
+        any("price-postings" in ln and "T7-SKU-NIGHT" in ln and "12.34" in ln for ln in said.splitlines()),
+        "a price posted in that quarter hour shows, with its card and price", said[-900:])
+    checks.ok(bool(said) and "T7-SKU-OTHER" not in said, "and a price posted another night does not", said[-900:])
+    for record, key, what in (
+        ("markdown-pushes", "published_at", "a published mark-down shows at its time"),
+        ("markdown-rollbacks", " at", "a mark-down rolled back shows at its time"),
+    ):
+        checks.ok(
+            any(record in ln and "20261230-050800" in ln and ln.endswith(key) for ln in said.splitlines()), what,
+            said[-900:])
     section = re.search(r"^## Commands\n(.*?)(?=^## |\Z)", (_REPO / "CLAUDE.md").read_text("utf-8"), re.M | re.S)
     checks.ok(
         bool(section) and "scripts/what-happened.py" in section.group(1),
@@ -2532,9 +2566,19 @@ def check_what_happened_over_days_and_in_bulk(checks: Checks) -> None:
         quiet = "".join(
             f'{stamp(_utc(30, 4, n // 60, n % 60))}{between}  GET    "GET /quiet-{n} HTTP/1.1" 200 - ms=3\n'
             for n in range(300))
+        asked = (f'{stamp(_utc(30, 4, 30))}{between}  GET    '
+                 f'"GET /t7-search?q=failed HTTP/1.1" 200 - ms=3\n')
+        (copy / ".serve" / "supervisor.log").write_text("[2026-12-29 22:00:00] capture server exited (1).\n", "utf-8")
+        job = Path(env["HOME"]) / ".banchi" / "demo-mirror-daily.log"
+        job.parent.mkdir(parents=True, exist_ok=True)
+        job.write_text("2026-12-29T21:00:00 t7 ordinary verdict\n"
+                       "2026-12-29T21:00:01 error, nothing published: RuntimeError()\n"
+                       "2026-12-29T21:00:02 stopped, nothing published: t7-halt\n", "utf-8")
+        _plant_postings(copy, [(_utc(20, 18, 0), "T7-SKU-FIRST", "1.00")])
         (copy / ".serve" / "capture.log").write_text("".join((
             slow(_utc(20, 18, 0), "/first-ever"),
-            quiet,
+            quiet, asked,
+            f"{stamp(_utc(30, 5, 9))} rows after a committed move: OperationalError: locked\n",
             f'{stamp(_utc(30, 5, 10))} press screen=pricing control="Send Prices" paint=40 done=9000\n',
             f"{stamp(_utc(30, 5, 11))} freeze screen=pricing ms=733 rows=10\n",
             f'{stamp(_utc(30, 5, 12))} error screen=pricing message="planted crash at send"\n',
@@ -2554,6 +2598,19 @@ def check_what_happened_over_days_and_in_bulk(checks: Checks) -> None:
     checks.ok(bool(day) and "/quiet-" not in day, "and not the ordinary requests", day[-900:])
     checks.ok(bool(day) and "/next-day" not in day, "a date is the local day", day[-900:])
     checks.ok("/next-day" in both and "/that-night" in both, "a range lists both days", both[-900:])
+    for text, what in (
+        ("rows after a committed move: OperationalError: locked", "the line the store writes for a caught error"),
+        ("capture server exited (1).", "the supervisor's line for a server that exited"),
+        ("error, nothing published: RuntimeError()", "a job that failed with an error"),
+        ("stopped, nothing published: t7-halt", "a job that stopped itself"),
+    ):
+        checks.ok(text in day, f"a bare date lists {what}", day[-900:])
+    checks.ok(
+        bool(day) and "t7 ordinary verdict" not in day and "/t7-search" not in day,
+        "and neither an ordinary job line nor a request that was answered, whatever words its query holds",
+        day[-900:])
+    posted = next((ln for ln in early.splitlines() if "price-postings" in ln and "12-20" in ln), "")
+    checks.ok(bool(posted), "it says when the posted prices start", early[-900:])
     started = next((ln for ln in early.splitlines() if "capture" in ln and re.search(r"12-20|Dec 20", ln)), "")
     checks.ok(bool(started), "asked for a day before the log begins, it says when the log starts", early[-900:])
     lines = bulk.splitlines()

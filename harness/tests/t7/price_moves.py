@@ -1093,15 +1093,15 @@ def check_manual_price_refresh_still_refreshes_after_the_day_finished(checks: Ch
 FENCE_LABEL = (
     "the daily job calls `do_prices_refresh` (the live listings, the catalog, the join, the sales history), "
     "the one archive sweep press (`cli.cmd_pricearchive`, D224 and DEBT32) and the daily TCGCSV read "
-    "(`pipeline.dailyprices`, a free public mirror), and reaches nothing else of `server/`, `cli/` or `identify/`: no paid read"
+    "(`pipeline.dailyprices`, a free public mirror), writes its log through `store.records`, and reaches nothing else of `server/`, `cli/` or `identify/`: no paid read"
 )
 
 _PACKAGES = ("cli", "identify", "pipeline", "server", "store")
 
 
 def daily_path_reaches(source: str):
-    """`(imports are exactly the note writer, the server module, the archive sweep press and the daily
-    TCGCSV read, the `pipeline_routes` attributes the script touches)`. A callee other than `do_prices_refresh`
+    """`(imports are exactly the note writer, the server module, the archive sweep press, the daily
+    TCGCSV read and the log writer, the `pipeline_routes` attributes the script touches)`. A callee other than `do_prices_refresh`
     changes the second. A dotted `from cli.x import y` counts as `cli.x`, as `from cli import x` does."""
     tree = ast.parse(source)
     reached = set()
@@ -1118,6 +1118,7 @@ def daily_path_reaches(source: str):
     }
     return reached == {
         "pipeline.pricerefresh", "server.pipeline_routes", "cli.cmd_pricearchive", "pipeline.dailyprices",
+        "store.records",
     }, touched
 
 
