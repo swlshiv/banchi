@@ -1050,8 +1050,12 @@ test('a take-off offered on a refused answer says to answer again', async ({ pag
     }),
   )
   await page.locator('.review-candidates .review-candidate').first().click()
-  const toast = page.locator('.bn-toast', { hasText: 'A copy must come down first' })
+  // Found by the server's sentence, which stays on the toast after its press has gone.
+  const toast = page.locator('.bn-toast', { hasText: 'TCGplayer still shows that copy live.' })
 
+  // A fresh read may take nothing off, so the title never says that a copy must come down.
+  await expect(toast).toContainText('The answer was not saved')
+  await expect(toast).not.toContainText(/must come down/)
   await toast.getByRole('button', { name: 'Take 1 Copy Off TCGplayer' }).click()
 
   await expect(toast.locator('.bn-toast-line-state:not([data-off])')).toContainText('Nothing was sent. Answer again.')
