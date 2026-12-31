@@ -113,8 +113,8 @@ const NOT_SOLD = 'not_sold'
  *  words. */
 const SOLD_SAID = 'Already sold.'
 /** What a receipt says of a press with no answer on a card that is not known to be sold, and what follows it. The
- *  receipt names the card once, above these words. */
-const UNCONFIRMED_SAID = 'The sale was not confirmed.'
+ *  heading is short so it stands on one line beside the X on a phone. The receipt names the card once, under it. */
+const UNCONFIRMED_SAID = 'Sale not confirmed.'
 const MARK_AGAIN = 'If that card is still listed, mark it sold again.'
 /** `POST /orders/pull`'s own refusals: the copy is already on the ledger, or the list he is
  *  looking at no longer describes the store. */
@@ -147,7 +147,7 @@ const RETIRED_WORDS = 'This card is no longer for sale. Put it back where you fo
  *  others wrote nothing. `retired` and `needless` are refused for good. */
 type Why = 'unconfirmed' | 'unsaved' | 'changed' | 'retired' | 'needless'
 const WHAT_HAPPENED = {
-  unconfirmed: UNCONFIRMED_SAID,
+  unconfirmed: 'The sale was not confirmed.',
   unsaved: 'Nothing was saved.',
   changed: 'The list has changed since it was opened.',
 } as const
