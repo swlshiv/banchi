@@ -2900,7 +2900,8 @@ test('a held photo refused section_gone on Retry saving is re-aimed by the answe
   expect(posts.at(-1)?.section).toBeUndefined()
 })
 
-test('under a section stop a held photo waits for the section, and the words and the press say so', async ({ page }) => {
+/* The stop is answered three ways: its own Keep, or a section picked in the Section list by press or by option key. */
+for (const by of ['', ', and a press in the Section list answers it', ', and an option key in the Section list answers it'] as const) test(`under a section stop a held photo waits for the section, and the words and the press say so${by}`, async ({ page }) => {
   const wire = await open(page)
   await pickRares(page)
   let first = true
@@ -2936,13 +2937,22 @@ test('under a section stop a held photo waits for the section, and the words and
   await expect.soft(notice, 'the notice names a press that is refused again').toContainText(steps)
   await expect.soft(page.locator('.capture-block'), 'a Setup block repeats the stop').toHaveCount(0)
   await expect.soft(retry, 'a press that is refused again is offered').toBeDisabled()
-  await page.getByRole('button', { name: 'Keep Rares' }).click()
-  await expect(halted(page)).toHaveCount(0)
+  if (by === '') await page.getByRole('button', { name: 'Keep Rares' }).click()
+  else {
+    await sectionRow(page).click()
+    const first = page.locator('.capture-opt').filter({ hasText: /Section 1 of 3/ })
+    await expect(first, 'the Section list does not open over the held photo').toBeVisible()
+    await expect(first, 'the section cannot be picked over the held photo').toBeEnabled()
+    if (by.includes('option key')) await page.keyboard.press('1')
+    else await first.click()
+  }
+  await expect(halted(page), 'the answer did not take the stop down').toHaveCount(0)
   await expect(notice).toContainText('Press Retry saving.')
   await expect(page.getByText('Choose a section first.', { exact: true }), 'a chosen section is still asked for').toHaveCount(0)
   await retry.click()
   await expect(notice, 'the held photo is refused for good').toHaveCount(0)
-  expect(posts.at(-1)).toMatchObject({ section: '6', layout_token: 'tok2' })
+  // Keep sends the photo to Rares, and the list's pick to the front section.
+  expect(posts.at(-1), 'the held photo does not go to the section chosen').toMatchObject({ section: by === '' ? '6' : '1', layout_token: 'tok2' })
 })
 
 test('a photo the store already holds leaves a section stop up, and the stop counts that card', async ({ page }) => {

@@ -3220,7 +3220,7 @@ export function CaptureScreen() {
   const answerStopRef = useRef<(div: string | null) => void>(() => {})
   const pickFromList = useCallback(
     (div: string | null) => {
-      if (sectionAsked) answerStopRef.current(div)
+      if (sectionAsked && div === undefined) answerStopRef.current(div)
       else pickSection(div)
     },
     [pickSection, sectionAsked],
