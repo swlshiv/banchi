@@ -2,7 +2,7 @@
 // Governs: D10, D41, D58, D101, D117, D313, D164, D196
 import { afterPaint } from './motionSettled'
 import { expect, test } from '@playwright/test'
-import { raiseRefusal, sealEveryTest, unloadPrevented } from './shell'
+import { expectRetrySavingFirst, raiseRefusal, sealEveryTest, unloadPrevented } from './shell'
 import type { Page, Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { setViewport } from './phoneSwitch'
@@ -2443,6 +2443,7 @@ for (const { code, headline } of HALT_CODES) {
       const words = page.locator('.capture-halt-text')
       await expect.soft(words, 'the words do not name Retry saving as the press').toContainText(/then press Retry saving/i)
       await expect.soft(words, 'the words ask for Resume before Retry saving').not.toContainText(/then resume/i)
+      await expectRetrySavingFirst(page.locator('.capture-halt'), page.getByRole('button', { name: /^Resume captures/ }))
     }
   })
 }
@@ -2475,19 +2476,30 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 900 }, 
   })
 }
 
-test('an unmapped code falls back to the honest, hedged sentence', async ({ page }) => {
+const UNKNOWN_CAUSES = [
+  { what: 'an unmapped code', code: 'a_code_this_roster_does_not_know', refuse: (page: Page) => refuseCapture(page, 'a_code_this_roster_does_not_know') },
+  {
+    what: 'a save with no answer',
+    code: 'unreachable',
+    // The status read is dropped too: a server that still answers it names the page's address, not a lost reply.
+    refuse: (page: Page) => page.route(/\/(capture|status)$/, (route) => route.abort('connectionreset')),
+  },
+] as const
+
+for (const { what, code, refuse } of UNKNOWN_CAUSES) test(`${what} falls back to the honest, hedged sentence`, async ({ page }) => {
   await open(page)
-  await refuseCapture(page, 'a_code_this_roster_does_not_know')
+  await refuse(page)
   await page.keyboard.press('c')
 
   await expect(page.locator('.capture-halt-title')).toHaveText(
     'Captures stopped — check whether that card was recorded.',
   )
-  await expect(page.locator('.capture-halt-code')).toHaveText('a_code_this_roster_does_not_know')
+  await expect(page.locator('.capture-halt-code')).toHaveText(code)
   // With no cause known and the photo held, Retry saving is the one press the words name.
   const words = page.locator('.capture-halt-text')
   await expect.soft(words, 'the words do not name Retry saving as the press').toContainText('Retry saving will not save it twice.')
   await expect.soft(words, 'the words ask for Resume before Retry saving').not.toContainText(/resume, then/i)
+  await expectRetrySavingFirst(page.locator('.capture-halt'), page.getByRole('button', { name: /^Resume captures/ }))
 })
 
 /* F5, THE PR 2 INTEGRATION REVIEW: A DEGRADED PLACE CARRIES `box_total: 0`, AND THAT IS "NO
