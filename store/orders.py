@@ -1646,8 +1646,7 @@ class Ledger:
             if placed is None or placed <= read:
                 continue
             row = self.recorded(key, wanted)
-            taken += len(row.copies)
-            if not has_gone_out(record.status) and not row.closed:
+            if not row.closed:
                 taken += self.outstanding(key, wanted)
         return taken
 
