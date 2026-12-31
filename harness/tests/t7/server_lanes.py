@@ -27,6 +27,7 @@ from functools import lru_cache
 from http import HTTPStatus
 from pathlib import Path
 from unittest import mock
+from zoneinfo import ZoneInfo
 from harness.tests import Checks
 from harness.tests.home import run_folder
 from server import capture_server
@@ -3105,6 +3106,245 @@ def check_what_happened_with_a_store_it_cannot_read(checks: Checks) -> None:
     checks.ok(not made_a_store, "and it makes no store where there is none")
 
 
+# ----------------------------------------------------------------------------- the browser's lines
+#
+# `POST /app-log` takes `{"lines": [{"kind", "age", ...fields}]}`. `age` is how old the line is, in ms: the
+# Mac sets the time. A press holds `screen control position value paint done`, a load `screen rows net draw`,
+# a slow input `screen field ms`, a freeze `screen ms rows`, an error `screen message path stack build`, a
+# drop count `screen dropped`.
+
+_APP_ORIGIN = "http://t7-app.localhost:4173"
+
+
+def _app_log(port: int, payload: dict, *, origin=_APP_ORIGIN, host=None, kind="text/plain;charset=UTF-8",
+             timeout: float = 45.0):
+    """One batch as a page sends it, a beacon's content type by default. `(status, body)`."""
+    import http.client
+
+    headers = {"Connection": "close", "Content-Type": kind}
+    if origin is not None:
+        headers["Origin"] = origin
+    if host is not None:
+        headers["Host"] = host
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    try:
+        conn.request("POST", "/app-log", body=json.dumps(payload).encode("utf-8"), headers=headers)
+        answer = conn.getresponse()
+        return int(answer.status), answer.read()
+    except (OSError, http.client.HTTPException):
+        return None, b""
+    finally:
+        conn.close()
+
+
+def _line(kind: str, age: int = 0, **fields) -> dict:
+    return {"kind": kind, "age": age, "screen": "pricing", **fields}
+
+
+def _lines_with(said: str, text: str) -> list:
+    return [ln for ln in said.splitlines() if text in ln]
+
+
+def _marks_script(marks: Path) -> str:
+    """For `T7_FIRST`: note each activity mark, each load average read and each write that holds a batch."""
+    return f"""
+import os
+from store import files
+real_write, real_load, real_mark = os.write, os.getloadavg, files.mark_activity
+def note(word):
+    with open({str(marks)!r}, "a") as out:
+        out.write(word + "\\n")
+def write(fd, data):
+    if b"t7-onewrite" in bytes(data):
+        note("write")
+    return real_write(fd, data)
+def load():
+    note("load")
+    return real_load()
+def mark():
+    note("activity")
+    return real_mark()
+os.write, os.getloadavg, files.mark_activity = write, load, mark
+"""
+
+
+def check_the_browser_lines_reach_the_log(checks: Checks) -> None:
+    checks.note("")
+    checks.note("THE BROWSER'S LINES — a batch from the page lands in capture.log, at the time it happened")
+    cookie = "t7" + uuid.uuid4().hex
+    card = "-".join(("T7A", "BC2D", "EF3", "GH4"))
+    batch = {"lines": [
+        _line("press", 5000, control="t7-onewrite Send Prices", paint=40, done=9000),
+        _line("error", 1000, message=f't7-onewrite two\nrows and a "quote"', path="/pricing",
+              stack=f"Cookie: TCGAuthTicket_Production={cookie}", build="t7-build"),
+        _line("load", 0, rows=55614, net=3100, draw=900),
+        _line("press", 0, control="t7-onewrite Code", value=card, paint=1, done=2),
+    ]}
+    with _checkout() as (copy, env):
+        env = {**env, "BANCHI_ALLOWED_ORIGINS": _APP_ORIGIN}
+        marks = copy.parent / "marks"
+        marks.write_text("", "utf-8")
+        with _served(copy, env, first=_marks_script(marks)) as (port, up):
+            held = marks.read_text("utf-8").split()
+            before = datetime.now(timezone.utc)
+            status, body = _app_log(port, batch)
+            after = datetime.now(timezone.utc)
+            took = marks.read_text("utf-8").split()[len(held):]
+            box, _ = _ask(port, "GET", "/status", 30.0)
+            said = _logs(copy)
+            written = len(marks.read_text("utf-8").split())
+            _raw(port, (
+                b"POST /boxes HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: " + _APP_ORIGIN.encode()
+                + b"\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"))
+            control = marks.read_text("utf-8").split()[written:]
+        press = next(iter(_lines_with(said, "Send Prices")), "")
+        at = _stamp_of(press) if press else None
+        answered = ""
+        if at is not None:
+            local_at = at.astimezone(ZoneInfo("America/Chicago"))
+            _, answered = _what_happened(copy, env, "pricing", f"{local_at:%Y-%m-%d}", f"{local_at:%H:%M}")
+    checks.ok(up and box == 200, "(scope) the real server came up", said[-900:])
+    checks.ok(status is not None and 200 <= status < 300, "a batch with a beacon's content type is taken",
+              f"{status}: {body[:300]}")
+    checks.ok(
+        bool(re.search(r' press screen=pricing .*control="t7-onewrite Send Prices"', press))
+        and "paint=40" in press and "done=9000" in press,
+        "a press is one line: the time, its kind, its screen, its control in quotes and its times", press or said[-900:])
+    slack = timedelta(seconds=2)
+    ago = timedelta(seconds=5)
+    checks.ok(
+        at is not None and before - ago - slack <= at <= after - ago + slack,
+        "the Mac sets the time, less the line's age", f"sent {before} to {after}, age 5 s, stamped {at}")
+    checks.ok(
+        len(_lines_with(said, "two")) == 1 and "rows and a" in (_lines_with(said, "two") or [""])[0],
+        "a message with a line break stays one line", str(_lines_with(said, "two")))
+    checks.ok("t7-build" in said and "rows=55614" in said, "an error keeps its build and a load its rows",
+              said[-900:])
+    checks.ok(
+        "t7-onewrite Code" in said and cookie not in said and card not in said,
+        "a cookie and a code-card code in a browser line are cut", said[-900:])
+    checks.ok(
+        took.count("write") == 1 and took.count("load") == 1,
+        "a batch is one write with one load average", f"{took.count('write')} writes, {took.count('load')} loads")
+    checks.ok(
+        "Send Prices" in said and "activity" not in took and "activity" in control,
+        "a batch is no activity of the owner's, and a change still is", f"batch {took}; a change {control}")
+    checks.ok("Send Prices" in said and "/app-log" not in said, "and it has no request line of its own", said[-900:])
+    checks.ok(
+        "Send Prices" in answered and "net=3100" in answered, "what-happened shows the lines for their screen",
+        answered[-900:])
+
+    checks.note("an hour of a busy browser")
+
+    def name(i: int) -> str:
+        return "".join("abcdefghij"[int(c)] for c in f"{i:04d}")
+
+    screens = ("pricing", "inventory", "review", "orders", "fulfillment", "shipping", "revenue", "codes",
+               "slabs", "capture")
+    hour = (
+        [_line("press", 0, control=f"Mark Sold {name(i)}", position="Box 3, Card 117", paint=16, done=420)
+         for i in range(1800)]
+        + [_line("press", 0, control=f"Card search {name(i)}", value="Charizard ex 4/102", paint=16, done=16)
+           for i in range(600)]
+        + [{**_line("load", 0, rows=55614, net=3100, draw=900), "screen": screens[i % 10]} for i in range(200)]
+        + [{**_line("freeze", 0, ms=733, rows=55614), "screen": screens[i % 10]} for i in range(100)]
+    )
+    with _checkout() as (copy, env):
+        env = {**env, "BANCHI_ALLOWED_ORIGINS": _APP_ORIGIN}
+        with _served(copy, env) as (port, up):
+            began = (copy / ".serve" / "capture.log").stat().st_size
+            answers = [_app_log(port, {"lines": hour[i:i + 200]})[0] for i in range(0, len(hour), 200)]
+            said = _logs(copy)
+            grew = (copy / ".serve" / "capture.log").stat().st_size - began
+    kept = sum(len(_lines_with(said, f" {kind} ")) for kind in ("press", "load", "freeze"))
+    checks.ok(
+        up and all(a is not None and a < 300 for a in answers) and kept == len(hour) and grew <= 512 * 1024,
+        "an hour's 2,700 lines are all kept, in half a MB at most",
+        f"answers {sorted({str(a) for a in answers})}, {kept} lines, {grew} bytes")
+
+
+def check_a_bad_batch_is_refused_whole(checks: Checks) -> None:
+    checks.note("")
+    checks.note("THE BROWSER'S LINES, REFUSED — the same gates as any change, and nothing of a bad batch is kept")
+    good = _line("press", control="t7-kept-nowhere", paint=1, done=1)
+    refused = (
+        ("an unknown kind", {"lines": [good, _line("gossip")]}, {}),
+        ("an unknown field", {"lines": [good, _line("press", control="x", t7_unknown="y")]}, {}),
+        ("a line over 2 KB", {"lines": [good, _line("error", message="m" * 3000)]}, {}),
+        ("another site's page", {"lines": [good]}, {"origin": "http://t7-evil.example"}),
+        ("a name that is not this Mac's", {"lines": [good]}, {"host": "t7-evil.example"}),
+    )
+    with _checkout() as (copy, env):
+        env = {**env, "BANCHI_ALLOWED_ORIGINS": _APP_ORIGIN}
+        with _served(copy, env) as (port, up):
+            answers = [(what, _app_log(port, payload, **how)[0]) for what, payload, how in refused]
+            nothing = _logs(copy)
+            status, _ = _app_log(port, {"lines": [{**good, "control": "t7-control-line"}]})
+            said = _logs(copy)
+    checks.ok(
+        up and status is not None and status < 300 and "t7-control-line" in said,
+        "(control) a good batch is taken and written", f"{status}: {said[-900:]}")
+    for what, answer in answers:
+        # 404 is a route that is not there, which refuses nothing of a batch.
+        checks.ok(
+            answer is not None and 400 <= answer < 500 and answer != 404, f"{what} is refused", f"{answer}")
+    checks.ok(
+        "t7-control-line" in said and "t7-kept-nowhere" not in nothing and "gossip " not in nothing,
+        "and no line of a refused batch is written, the good ones beside the bad one neither", nothing[-900:])
+
+
+def check_the_browser_lines_have_their_own_slot(checks: Checks) -> None:
+    checks.note("")
+    checks.note("THE BROWSER'S LINES, THEIR OWN SLOT — one at a time, and never a read's or a write's")
+    with _checkout() as (copy, env):
+        env = {**env, "BANCHI_ALLOWED_ORIGINS": _APP_ORIGIN}
+        marks = copy.parent / "marks"
+        marks.write_text("", "utf-8")
+        first = f"""
+import threading, time
+from server import capture_server
+from store import files
+files.LOCK_TIMEOUT_SECONDS = 3.0
+for name in ("_slots", "_write_slots"):
+    full = threading.BoundedSemaphore(1)
+    full.acquire()
+    setattr(capture_server, name, full)
+real = capture_server.CaptureHandler._body
+def body(self):
+    if self.path.startswith("/app-log"):
+        with open({str(marks)!r}, "a") as out:
+            out.write("in\\n")
+        time.sleep(0.3)
+        with open({str(marks)!r}, "a") as out:
+            out.write("out\\n")
+    return real(self)
+capture_server.CaptureHandler._body = body
+"""
+        with _served(copy, env, first=first) as (port, up):
+            read, read_body = _ask(port, "GET", "/inventory", 30.0)
+            answers: list = []
+            senders = [
+                threading.Thread(target=lambda: answers.append(
+                    _app_log(port, {"lines": [_line("press", control="t7-slot", paint=1, done=1)]})[0]))
+                for _ in range(4)
+            ]
+            for one in senders:
+                one.start()
+            for one in senders:
+                one.join()
+        seen = marks.read_text("utf-8").split()
+    inside = deepest = 0
+    for word in seen:
+        inside += 1 if word == "in" else -1
+        deepest = max(deepest, inside)
+    checks.ok(up and read == 503, "(scope) every read and write slot is taken", f"{read}: {read_body[:200]}")
+    checks.ok(
+        len(answers) == 4 and all(a is not None and a < 300 for a in answers),
+        "a batch is taken with every read and write slot full", f"{answers}")
+    checks.ok(seen.count("in") == 4 and deepest == 1, "and batches are taken one at a time",
+              f"{seen.count('in')} read, {deepest} at once")
+
+
 CHECKS = (
     check_request_slots,
     check_photo_lane,
@@ -3129,4 +3369,7 @@ CHECKS = (
     check_what_happened_over_days_and_in_bulk,
     check_what_happened_names_every_record,
     check_what_happened_with_a_store_it_cannot_read,
+    check_the_browser_lines_reach_the_log,
+    check_a_bad_batch_is_refused_whole,
+    check_the_browser_lines_have_their_own_slot,
 )
