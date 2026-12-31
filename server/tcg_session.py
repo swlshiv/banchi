@@ -428,7 +428,7 @@ def parse_header(text: str) -> List[Cookie]:
             continue
         name, equals, value = part.partition("=")
         name, value = name.strip(), value.strip()
-        if not equals or not _NAME.fullmatch(name) or not _text(value.encode("utf-8", "replace")):
+        if not equals or not _text(value.encode("utf-8", "replace")):
             raise bad
         cookies.append(Cookie(name, value))
     if not any(cookie.name == TICKET and cookie.value for cookie in cookies):
