@@ -144,7 +144,7 @@ on:
       again:
         description: Run the whole suite on work that a run by hand has already proven green (a flaky case, a new runner). Without it such a run skips the heavy jobs
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -189,9 +189,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      actions: read   # `draft_proven` reads the earlier run of this head, `proven` the earlier runs of checks.yml
+      issues: read   # `draft_proven` reads the earlier run of this head, `proven` the earlier runs of checks.yml
     outputs:
-      pr_full: ${{ steps.proven.outputs.skip == 'true' && 'false' || steps.stage.outputs.pr_full }}
+      pr_full: ${{ steps.proven.outputs.skip != 'false' && 'false' || steps.stage.outputs.pr_full }}
       draft_unqueued: ${{ steps.stage.outputs.draft_unqueued }}
       draft_proven: ${{ steps.stage.outputs.draft_proven }}
     steps:
