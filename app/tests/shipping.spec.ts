@@ -1127,7 +1127,8 @@ for (const width of [1440, 820]) {
       return Promise.all(still.map((one) => one.boundingBox()))
     }
     let held: Awaited<ReturnType<typeof boxes>> = []
-    /* Filled already, so the press keeps one label and the second fill moves nothing of its own. */
+    const standing = page.locator('.bn-toasts .bn-toast:not([data-leaving])')
+    /* Filled already, so the press keeps one label and no later fill moves anything of its own. */
     const first: ShippingBatch = {
       ...threeKinds(),
       name: HELD_HYPHENS,
@@ -1142,10 +1143,15 @@ for (const width of [1440, 820]) {
         await page.route(/\/shipping\/batches\/[^/]+\/stamps$/, async (route) => {
           await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(first) })
         })
-        const answered = page.waitForResponse(/\/stamps$/)
-        await page.getByRole('button', { name: 'Refill', exact: true }).click()
-        await answered
-        await expect(page.locator('a.shipping-download')).not.toHaveAttribute('aria-disabled', 'true')
+        /* Twice, so a toast that the first fill posted has the second to outlive it. */
+        for (let press = 0; press < 2; press += 1) {
+          const answered = page.waitForResponse(/\/stamps$/)
+          await page.getByRole('button', { name: 'Refill', exact: true }).click()
+          await answered
+          await expect(page.locator('a.shipping-download')).not.toHaveAttribute('aria-disabled', 'true')
+        }
+        /* Read at once, as below. */
+        expect.soft(await standing.count(), 'two fills do not leave one toast').toBe(1)
       },
       { first, name: WRONG_HYPHENS },
     )
@@ -1153,7 +1159,7 @@ for (const width of [1440, 820]) {
     await expect(page.getByText('did not load'), 'control: the refusal is said').toBeVisible()
     /* Read at once: a toast leaves by itself after five seconds, and a retry would wait it out. */
     expect
-      .soft(await page.locator('.bn-toasts .bn-toast:not([data-leaving])').count(), 'a toast about the older file still stands')
+      .soft(await standing.count(), 'a toast about the older file still stands')
       .toBe(0)
     await expect.soft(page.getByText(/kept \d+ min/), 'the refusal hides how long the file is kept').toBeVisible()
     expect.soft(await boxes(), 'Replace or Download moved').toEqual(held)
