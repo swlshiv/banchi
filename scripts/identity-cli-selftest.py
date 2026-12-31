@@ -705,6 +705,17 @@ def _case_10_an_older_run_does_not_bind_over_a_newer_read() -> None:
        "control: a newer read that corrects the run's slip to the row's name still binds",
        (card.sku, card.bound_by, output))
 
+    # GREEN CONTROL: the newer read has a number and no name. A blank name disputes nothing.
+    card, _, output = _join_older_run_after_reads([("", DUNSPARCE_NUMBER, "159", "normal")])
+    ok(card.sku == DUNSPARCE_SKU and card.bound_by == "join",
+       "control: a newer read with a blank name still binds", (card.sku, card.bound_by, output))
+
+    # GREEN CONTROL: the newer read repeats the run's slip. Both reads agree with each other.
+    card, _, output = _join_older_run_after_reads(
+        [("Dunsprace", DUNSPARCE_NUMBER, "159", "normal")], run_name="Dunsprace")
+    ok(card.sku == DUNSPARCE_SKU and card.bound_by == "join",
+       "control: the same slip read twice still binds", (card.sku, card.bound_by, output))
+
 
 # -------------------------------------------------------------------------------- case 11
 
