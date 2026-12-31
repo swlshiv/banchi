@@ -1092,8 +1092,8 @@ test('a card saved into an earlier section and removed again moves the next card
   await page.keyboard.press('Escape')
   await expect(next, 'control: the read shows the box with its 14 cards').toHaveText('15')
 
-  await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
-  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
+  await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
   await expect(page.locator('.capture-undo-row')).toHaveCount(0)
   await expect(next, 'the next card reads one too high after the remove').toHaveText('14')
 })
@@ -1161,8 +1161,8 @@ test('S in the middle inserts after the pick, renumbers later sections, and coun
   await expect(success.locator('svg'), 'control: the note of a landed S draws its check in the success style').toHaveCount(1)
 
   // A card removed from the closed section, which is what its count is there to prompt.
-  await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
-  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
+  await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
   await expect(page.locator('.capture-undo-row')).toHaveCount(0)
   await expect.soft(sectionNoteLine(page), 'the note still reads the count from the time of the S').toContainText('Section 2 has 6 cards.')
 
@@ -2395,11 +2395,11 @@ for (const dialog of ['Remove', 'Clear'] as const) {
   async function dialogUp(page: Page) {
     if (dialog === 'Remove') {
       await page.getByRole('button', { name: 'Capture', exact: true }).click()
-      await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
+      await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
     } else {
       await page.getByRole('button', { name: 'Clear', exact: true }).click()
     }
-    const up = page.getByRole('heading', { name: dialog === 'Remove' ? 'Remove just this card?' : 'Clear the setup?' })
+    const up = page.getByRole('heading', { name: dialog === 'Remove' ? /^Delete .*card\?/ : 'Clear the setup?' })
     await expect(up).toBeVisible()
     return up
   }
@@ -3176,8 +3176,8 @@ test('the cards set aside before a stopped S are asked for first, and one taken 
   await expect(line, 'U changed a count that no saved card had changed').toContainText(unfed)
   await captured(CARD - 40, sent + 3)
   await expect(note).toContainText(asksEither)
-  await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
-  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
+  await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
   await expect(note, 'Remove took the card back and the note does not ask for it').toContainText(asksEither)
 })
 

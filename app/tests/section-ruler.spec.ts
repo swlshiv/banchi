@@ -524,7 +524,7 @@ for (const [width, scheme] of PLACE_CASES) {
 const CENTER_SHAPE: PinnedShape = { ...OWNER_SHAPE, card: 29 }
 
 for (const [width, scheme] of CENTER_CASES) {
-  test(`the place bar crosses no other chip's number with the card near its chip's center, 13 sections, ${width}, ${scheme}`, async ({ page }) => {
+  test(`the place bar crosses no other chip's number with the card near its chip's center, and is drawn under its own, 13 sections, ${width}, ${scheme}`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
     await page.emulateMedia({ colorScheme: scheme })
     await open(page, CENTER_SHAPE.sizes.length, 0, undefined, CENTER_SHAPE)
@@ -536,5 +536,21 @@ for (const [width, scheme] of CENTER_CASES) {
     const geo = await stripGeometry(track)
     expectStandsOnOwnChip(geo)
     expect(crossedOtherNumbers(geo), "the place bar crosses no other chip's number").toEqual([])
+
+    /* Where the bar crosses its own chip's number, the number is what the eye gets. */
+    await settleMotion(page)
+    const onTop = await track.evaluate((el) => {
+      const number = el.querySelector('.position-bar-here .position-bar-segment-num')!
+      const range = document.createRange()
+      range.selectNodeContents(number)
+      const text = range.getBoundingClientRect()
+      const bar = el.querySelector('.position-bar-marker')!.getBoundingClientRect()
+      const left = Math.max(text.left, bar.left)
+      const right = Math.min(text.right, bar.right)
+      if (right <= left) return 'the bar does not cross the number'
+      const hit = document.elementFromPoint((left + right) / 2, text.top + text.height / 2)
+      return hit === number ? 'the number' : String(hit?.getAttribute('class'))
+    })
+    expect(onTop, 'what is drawn where the bar and the number meet').toBe('the number')
   })
 }
