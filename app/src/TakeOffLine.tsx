@@ -56,7 +56,7 @@ export function TakeOffSaid({ offers, children, kept }: { readonly offers: reado
   const answered = useTakeOffAnswered()(offers)
   return (
     <div className="bn-room">
-      <div className={answered ? 'bn-unseen' : undefined}>{children}</div>
+      <div>{children}</div>
       <div className={answered ? undefined : 'bn-unseen'}>
         {NOT_SAVED}
         {kept}
