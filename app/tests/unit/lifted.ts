@@ -4,11 +4,12 @@
 // strings, a multi-line template literal and a lone quote in JSX text.
 import ts from 'typescript'
 
-export function lifted(source: string, name: string, kind: 'function' | 'const'): string {
+export function lifted(source: string, name: string, kind: 'function' | 'const' | 'class'): string {
   const file = ts.createSourceFile('source.tsx', source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX)
-  const found = file.statements.filter((s): s is ts.FunctionDeclaration | ts.VariableStatement => kind === 'function'
-    ? ts.isFunctionDeclaration(s) && s.name?.text === name
-    : ts.isVariableStatement(s) && s.declarationList.declarations.some((d) => ts.isIdentifier(d.name) && d.name.text === name))
+  const found = file.statements.filter((s): s is ts.FunctionDeclaration | ts.ClassDeclaration | ts.VariableStatement => {
+    if (kind === 'const') return ts.isVariableStatement(s) && s.declarationList.declarations.some((d) => ts.isIdentifier(d.name) && d.name.text === name)
+    return (kind === 'class' ? ts.isClassDeclaration(s) : ts.isFunctionDeclaration(s)) && s.name?.text === name
+  })
   const [node] = found
   if (found.length !== 1 || node === undefined) throw new Error(`expected one top-level ${kind} ${name}, found ${found.length}`)
   const text = node.getText(file).replace(/^export\s+/, '')
