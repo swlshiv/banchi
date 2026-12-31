@@ -18,6 +18,7 @@ from __future__ import annotations
 import atexit
 import contextlib
 import functools
+import io
 import os
 import re
 import sys
@@ -253,7 +254,7 @@ def write_line(write: Callable[[str], object], line: str) -> None:
     file) is counted and not raised, and the first one that works again says how many lines were lost.
     For a log only: a command whose output is its answer must raise."""
     try:
-        write(line + "\n")
+        write(("\n" if _lost[0] else "") + line + "\n")  # a failed write may have left the start of a line
     except (OSError, ValueError) as exc:  # ValueError: a closed file
         _lost[:] = _lost[0] + 1, str(exc)
         return
@@ -261,6 +262,24 @@ def write_line(write: Callable[[str], object], line: str) -> None:
         with contextlib.suppress(OSError, ValueError):  # still owed: the next line says it
             write(entry(f"{_lost[0]} lines were not written: {_lost[1]}") + "\n")
             _lost[:] = 0, ""
+
+
+def stream_writer(stream) -> Callable[[str], None]:
+    """The `write` that `write_line` takes for a standard stream. A failed line leaves nothing in the stream's
+    buffer: Python would write it after a later good one, though it was counted as lost."""
+
+    def write(line: str) -> None:
+        if not isinstance(stream, io.TextIOWrapper):  # a stand-in for a stream is written through itself
+            if stream is not None:  # a process with no standard output, as `print` has it
+                stream.write(line)
+                stream.flush()
+            return
+        stream.flush()  # what was printed past this writer stays ahead of the line
+        data = line.encode(stream.encoding, stream.errors)
+        while data:
+            data = data[os.write(stream.fileno(), data):]
+
+    return write
 
 
 def append(path: Path, text: str) -> None:
@@ -409,9 +428,10 @@ class _Gate:
             self._put(stream, f'dropped dropped={dropped} like="{shape[:200]}"')
 
     def _put(self, stream, text: str) -> None:
+        into_stream = stream_writer(stream)
+
         def write(line: str) -> None:
-            stream.write(line)
-            stream.flush()
+            into_stream(line)
             if self._turnover is not None:
                 self._turnover.wrote(len(line.encode("utf-8", "replace")))
 
