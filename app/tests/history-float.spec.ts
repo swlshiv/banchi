@@ -1270,7 +1270,15 @@ test('"Last 90 days" draws nothing older than 90 days', async ({ page }) => {
   await expect(card(page).locator('.producthistory-chart')).not.toContainText('May')
 })
 
-/* A range longer than 90 days is cut to 90, so it may never be headed with its own window. */
+/* A screen reader hears the chart's own name, so it carries the span that the heading over it shows. */
+async function expectChartNamedByHeading(page: Page): Promise<void> {
+  const heading = (await card(page).locator('.hfloat-h').textContent())!.trim()
+  expect(heading, 'scope: the heading names a span').toMatch(/\d/)
+  const name = await card(page).locator('svg.producthistory-chart').getAttribute('aria-label')
+  expect.soft(name?.toLowerCase(), 'the chart’s name does not carry the span its heading shows').toContain(heading.toLowerCase())
+}
+
+/* A range longer than 90 days is cut to 90, so it may never be headed or named with its own window. */
 for (const own of ['semiannual', 'annual'] as const) {
   test(`a ${own} range cut to 90 days is never headed with the longer window`, async ({ page }) => {
     const history = quarterOf(['2026-03-01', '2026-06-10', '2026-07-20', '2026-09-01'])
@@ -1278,6 +1286,8 @@ for (const own of ['semiannual', 'annual'] as const) {
     await openOver(page, history, '2026-09-04T12:00:00Z')
     await expect(card(page).locator('.producthistory-spread'), 'the March bucket is cut').toHaveCount(3)
     await expect(card(page).locator('.hfloat-h')).toHaveText('Last 90 days')
+    await expectChartNamedByHeading(page)
+    await expect.soft(card(page).locator('svg.producthistory-chart'), 'the chart is named with the longer window').not.toHaveAttribute('aria-label', /1 year|6 months/i)
   })
 }
 
@@ -1296,6 +1306,7 @@ for (const [what, days, never, says, on, repriced] of [
     await expect(card(page).locator('.producthistory-spread'), 'every point is drawn').toHaveCount(days.length)
     await expect(card(page).locator('.hfloat-h'), "the heading does not end on the day the chart's right edge names").toContainText(says)
     await expect(card(page).locator('.hfloat-h'), 'the heading names a span that is not the one drawn').not.toContainText(never)
+    await expectChartNamedByHeading(page)
     if (repriced === null) return
     await expect(askingFigure(page), 'the end figure is not the price posted after the last bucket').toHaveText(`$${repriced.price}`)
     await expect(rightDateOf(page), "the chart's right edge does not name the posting's day").toHaveText(repriced.right)
