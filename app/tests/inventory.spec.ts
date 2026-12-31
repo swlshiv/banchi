@@ -12468,6 +12468,31 @@ test('a card with an open question in the queue says so, and says whether it can
   await expect(block.locator('.bn-notice-code')).toHaveText(
     'no_catalog_row, review, 0 candidates',
   )
+
+  /* THE SAME REASON WITH A ROW OFFERED: the card may be that row, so the label may not say that there is no listing. */
+  const row = { sku: '8608000', name: 'Volcanion', set: 'ME01', number: '025/132', condition: 'Near Mint', market: '1.00' }
+  await page.route(/\/queues$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        review: [
+          {
+            position: CARD_1, box: 2, index: 1, label: CARD_1, photo: null,
+            read: { name: 'Volcanion', number: '025', printed_total: '132', set_hint: 'ME01' },
+            confidence: null, reason: 'no_catalog_row', candidates: [row],
+            first_seen: centralDaysAgo(2), market: null, cleared_by_human: false,
+          },
+        ],
+        parked: [],
+      }),
+    }),
+  )
+  await page.reload()
+  await expandAll(page)
+  await expect(block).toContainText('1 candidate row on Review.')
+  await expect(block, 'the notice says there is no listing above an offered row').toContainText('Listing not matched')
+  await expect(block).not.toContainText('No listing on TCGplayer')
 })
 
 
