@@ -6042,7 +6042,7 @@ function ReasonLine({
     /* THE CUT SHOWS: words that run past the line's size end with an ellipsis at its last line. Only words that
        overflow by half a line or more are cut, so words that fit are never held to an old line count. */
     const text = line.current
-    if (text?.parentElement?.dataset['held'] !== undefined) {
+    if (text?.parentElement?.dataset['held'] !== undefined && text.dataset['cutAt'] !== words) { text.dataset['cutAt'] = words
       delete text.dataset['cut']
       text.style.webkitLineClamp = ''
       const height = parseFloat(getComputedStyle(text).lineHeight)

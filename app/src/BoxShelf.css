@@ -54,7 +54,7 @@
   margin: 0 0 0 var(--bn-2);
 }
 /* A press reached by the keyboard scrolls to below the bar, never under it. */
-.shelf-mode-bar[data-editing] ~ * button { scroll-margin-block-start: calc(var(--bn-topbar-h) + var(--bn-9) + var(--bn-2)); }
+
 /* The switch to the other views is out of reach while a draft is open, and keeps its room. */
 .shelf-view-switch { display: contents; }
 .shelf-view-switch[data-editing] { visibility: hidden; }
