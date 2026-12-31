@@ -2493,6 +2493,47 @@ def check_unjoined_count_is_only_missing_cards(checks: Checks) -> None:
             "UNJOINED: a listed run carries why its last match stopped, and only a run that has a stop",
         )
 
+    def read_causes(logged):
+        return [call.args[0] for call in logged.call_args_list if call.args[0] == "run cards"]
+
+    # A STORE-BACKED RUN (match sweep, `join --keys`) HAS NO ANSWERS FILE: its rows are the store's cards.
+    with send_markdown.synced_home() as home:
+        swept = send_markdown._store_backed_run(checks, home, [one, two])
+        swept.set(joined=False)
+        checks.equal(listed(), {swept.name: 2}, "(precondition) an unmatched run with no answers file is listed")
+        capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})
+        with mock.patch.object(files, "log_cause") as logged:
+            checks.equal(
+                listed(), {swept.name: 1},
+                "UNJOINED: a card removed from its box after a run with no answers file is not counted",
+            )
+        checks.equal(
+            read_causes(logged), [],
+            "UNJOINED: a run with no answers file is not logged as one that cannot be read",
+        )
+
+    # AN ANSWERS FILE THAT CANNOT BE READ HIDES NO CARD: the cards the manifest records are counted for it.
+    with isolated_home():
+        broken = unmatched([one, two, three])
+        with Store().write() as writable:
+            for key in ("3/1", "3/3"):
+                writable.inventory.record_identification(
+                    key, name="Articuno", number="161", printed_total="159", confidence="high", run=broken.name,
+                )
+        broken.set(sent_cards={f"3/{i}": {"cid": cid_at(3, i)} for i in (1, 2, 3)})
+        broken.path(runs.IDENTIFICATIONS).write_bytes(b"\xff\xfe not UTF-8")
+        with mock.patch.object(files, "log_cause") as logged:
+            checks.equal(
+                listed(), {broken.name: 2},
+                "UNJOINED: an unreadable answers file still lists the run's cards, and not one still `captured`",
+            )
+        checks.ok(bool(read_causes(logged)), "UNJOINED: the cause of an unreadable answers file is logged")
+        capture_server.do_retire(3, 3, {"cid": cid_at(3, 3), "reason": "damaged"})
+        checks.equal(
+            listed(), {broken.name: 1},
+            "UNJOINED: an unreadable answers file does not count a retired card",
+        )
+
 
 def check_unsent_copies_worklist(checks: Checks) -> None:
     """`GET /pipeline/pricing` counts every copy TCGplayer does not hold, against the live
