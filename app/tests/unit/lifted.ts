@@ -8,7 +8,8 @@ export function lifted(source: string, name: string, kind: 'function' | 'const' 
   const file = ts.createSourceFile('source.tsx', source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX)
   const found = file.statements.filter((s): s is ts.FunctionDeclaration | ts.ClassDeclaration | ts.VariableStatement => {
     if (kind === 'const') return ts.isVariableStatement(s) && s.declarationList.declarations.some((d) => ts.isIdentifier(d.name) && d.name.text === name)
-    return (kind === 'class' ? ts.isClassDeclaration(s) : ts.isFunctionDeclaration(s)) && s.name?.text === name
+    if (kind === 'class') return ts.isClassDeclaration(s) && s.name?.text === name
+    return ts.isFunctionDeclaration(s) && s.name?.text === name
   })
   const [node] = found
   if (found.length !== 1 || node === undefined) throw new Error(`expected one top-level ${kind} ${name}, found ${found.length}`)
