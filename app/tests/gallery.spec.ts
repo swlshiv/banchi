@@ -1440,8 +1440,9 @@ const AXE_KNOWN: readonly Known[] = [
   ),
 ]
 
-/** Part 0 is the page at rest. Parts 1 to `SHARES` each open one share of the layers. */
-const SHARES = 6
+/** Part 0 is the page at rest. Parts 1 to `SHARES` each open one share of the layers. More layers on the page
+ *  need more shares, so that each case ends well inside its timeout. */
+const SHARES = 12
 
 for (const { id: look } of THEMES) {
   for (const width of [1440, 820]) {
