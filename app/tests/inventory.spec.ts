@@ -17479,15 +17479,15 @@ for (const width of [1440, 820]) {
  * A refusal stays until it is closed, so a press of the rail under a message stays hidden. With the box list folded the
  * sold row stands higher and further left than the pane's foot: a narrow short window puts its Undo at the right
  * corner, and at 820 a refusal standing with the sale's message makes the stack tall enough to reach it.
- * `row` is whether the sold row is read too. At 820x800 the rail alone is read: the card panel there can be left
- * scrolled sideways by a sale, which moves the row whatever the message does. */
+ * The card panel clips what it holds, and a scroll to the sold row can still move a clipped box sideways, under the
+ * message. So the panel may hold nothing wider than itself. */
 for (const size of [
-  { width: 1440, height: 900, folded: false, refusal: false, row: true },
-  { width: 820, height: 900, folded: false, refusal: false, row: true },
-  { width: 820, height: 800, folded: false, refusal: false, row: false },
-  { width: 1023, height: 768, folded: false, refusal: false, row: true },
-  { width: 768, height: 700, folded: true, refusal: false, row: true },
-  { width: 820, height: 700, folded: true, refusal: true, row: true },
+  { width: 1440, height: 900, folded: false, refusal: false },
+  { width: 820, height: 900, folded: false, refusal: false },
+  { width: 820, height: 800, folded: false, refusal: false },
+  { width: 1023, height: 768, folded: false, refusal: false },
+  { width: 768, height: 700, folded: true, refusal: false },
+  { width: 820, height: 700, folded: true, refusal: true },
 ]) {
   const at = size.height === 900 ? `${size.width}` : `${size.width}x${size.height}`
   const state = `${size.folded ? ' with the box list folded' : ''}${size.refusal ? ' and a refusal standing' : ''}`
@@ -17513,9 +17513,9 @@ for (const size of [
     await settleAnimations(page)
     await afterPaint(page)
     await expect(undo, 'scope: the sold row’s Undo stands at the window’s foot').toBeInViewport({ ratio: 0.9 })
-    if (size.row) {
-      expect.soft(await covered(page, [['the row’s Undo', undo], ['the row’s ruler', row.locator('.position-bar')]]), 'the sale’s message covers these').toEqual([])
-    }
+    const sideways = await page.locator('.browse-card').evaluate((el) => el.scrollWidth - el.clientWidth)
+    expect.soft(sideways, 'pixels the card panel holds past its own width').toBeLessThanOrEqual(0)
+    expect.soft(await covered(page, [['the row’s Undo', undo], ['the row’s ruler', row.locator('.position-bar')]]), 'the sale’s message covers these').toEqual([])
     const presses = await page.locator('.bn-side :is(a, button):visible').all()
     const rail: Control[] = []
     for (const press of presses) rail.push([await press.evaluate((el) => el.getAttribute('aria-label') ?? el.textContent!.trim()), press])

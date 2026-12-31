@@ -1942,7 +1942,7 @@ img.bn-crop[data-cropped='true'] {
    list beside the rail leaves this much room, and a folded list draws the row beside the card picture, which the stack
    then stands over. An open dialog or sheet places the stack itself (`kit/toast.tsx` `standClear`). */
 @media (min-width: 640px) and (max-width: 1023px) {
-  body:has([data-toasts-left]):not(:has([role='dialog'])) .bn-toasts { right: auto; left: calc(var(--bn-rail-w) + var(--bn-1)); width: 340px; }
+  body:has([data-toasts-left]):not(:has([role='dialog'])) .bn-toasts { width: 340px; }
 }
 /* Under 768 the page's side space is narrower, and so is the room. A folded box list gives the row the whole pane
    there, so the stack stands at the window's top, above the row, and a newer message goes under the older one. */
