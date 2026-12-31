@@ -1,0 +1,1 @@
+- two-suggest-constants: `postings.SUGGESTED` and `suggest.SOURCE` are two constants for nearly one thing.
