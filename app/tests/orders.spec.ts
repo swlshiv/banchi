@@ -469,6 +469,9 @@ async function open(
     landing?: boolean
     /* Land with the "Hide unpullable" toggle on (`?pullable=1`), for a case about what that toggle holds. */
     hideUnpullable?: boolean
+    /* Land by a link that names the Open view (`?show=open`), which holds no buyer back: for a case about an open
+       buyer whose orders all shipped, which the rest view does not list. */
+    openByLink?: boolean
   } = {},
 ): Promise<Wire[]> {
   const wire: Wire[] = []
@@ -772,7 +775,7 @@ async function open(
 
   /* `landing` opens the bare route, the rest view. Every other case names "Hide unpullable" off, or on with
      `hideUnpullable`, so a fixture's buyer is never hidden by a toggle the case is not about. */
-  const toggled = `${VIEW_ROUTE}?pullable=${options.hideUnpullable === true ? '1' : '0'}`
+  const toggled = `${VIEW_ROUTE}?pullable=${options.hideUnpullable === true ? '1' : '0'}${options.openByLink === true ? '&show=open' : ''}`
   await page.goto(options.landing === true ? VIEW_ROUTE : toggled)
   await expect(page.locator(VIEW)).toBeVisible()
   return wire
@@ -2314,6 +2317,7 @@ for (const readFails of [false, true]) {
         [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }],
       ),
       ...(readFails ? sellable() : {}),
+      openByLink: true,
     })
     await answerWhen(page, wire, /\/orders\/close$/, (body) => body?.undo !== true, SERVER_500_ANSWER)
     if (readFails) await sellOneFirst(page)
@@ -7389,6 +7393,7 @@ test('a buyer whose open orders have all shipped reads Shipped in the buyer pane
         { key, number: OTHER_ORDER, complete: false, outstanding: 1, lines: [line({ order: OTHER_ORDER, order_key: key })] },
       ],
     ),
+    openByLink: true,
   })
   const pill = page.locator('.orders-panel-facts .bn-pill')
   const buyerRows = page.locator('.orders-index-row')
@@ -7489,8 +7494,9 @@ for (const { sold, figure, title } of [
           { key, number: OTHER_ORDER, complete: false, outstanding: 1, lines: [gone] },
         ],
       ),
+      openByLink: true,
     })
-    await expect(page.locator('.orders-index-row'), 'control: both buyers are listed at rest').toHaveCount(2)
+    await expect(page.locator('.orders-index-row'), 'control: both buyers are listed by the link').toHaveCount(2)
 
     await toggleShow(page, /^Partly picked/)
     await toggleShow(page, /^Open/)
