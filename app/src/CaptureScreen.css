@@ -1454,7 +1454,7 @@
 .capture-unsaved > .bn-btn { align-self: flex-start; }
 .capture-unsaved:not(:last-child) { margin-block-end: var(--bn-2); }
 /* The notice holds only its mark and its words, so the words wrap beside the mark in a narrow column. */
-.capture-unsaved > :first-child { flex-wrap: nowrap; }
+
 /* The section stop's "Keep" place once the read found nothing to keep, and Undo Move's once it is answered: each
  * holds the other button still (D313). */
 .capture-resume[data-none],
