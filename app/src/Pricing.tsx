@@ -34,6 +34,7 @@ import {
   getPricingCorpus,
   getPricingWorklist,
   gotNoAnswer,
+  failureGotNoAnswer,
   screenLine,
   UNCONFIRMED_SAVE_CODE,
   noAnswerFailure,
@@ -2655,6 +2656,26 @@ export function Pricing() {
     },
     [readView, shownOn, listed, liveBySku, offerPrice, shareOf, readsAsSuggestion],
   )
+
+  /* AN ANSWER THE STORE DOES NOT HOLD READS AS UNSAVED. While a failed save stands, a card whose answer differs from the
+     saved book draws no check and no "You", and its line says what to do. A refusal wrote nothing. A save with no answer
+     may have written, so an answer that such a save carried reads only as not confirmed, after a later refusal too. */
+  const unsavedSays = (sku: string): string | null => {
+    if (saveFailure === null) return null
+    const figure = (answer: { value?: unknown; source?: unknown } | undefined) => JSON.stringify([answer?.value, answer?.source])
+    const now = book?.skus?.[sku]
+    const saved = savedBook.current?.skus?.[sku]
+    if (figure(now) === figure(saved)) return null
+    if (saveFailure.code === 'demo_read_only') return 'Not saved.'
+    const mayHold = failureGotNoAnswer(saveFailure) || unanswered.current.some((one) => figure(one.book.skus?.[sku]) === figure(now))
+    const said = mayHold ? 'Not confirmed.' : 'Not saved.'
+    /* The file moved under this screen, so every save is refused again until the prices are read. */
+    if (saveFailure.code === 'corpus_moved') return `${said} Read prices again.`
+    /* Only a typed price can be typed again. An erase, a hold and a release have nothing to retype: a reload shows what
+       the store holds, and the press can be made again. */
+    const typed = typeof now?.value === 'string' && !isWithheld(now.value) && !isWithheld(saved?.value)
+    return `${said} ${typed ? 'Retype it.' : 'Reload the page.'}`
+  }
 
   /* THE ROWS WITH COPIES TO ADD AND NO PRICE, AS THE LOAD FOUND THEM. Each draws its reason line for the whole visit, so
      a rule press or a typed price adds no line and takes none away (D313). */
@@ -5600,6 +5621,8 @@ export function Pricing() {
                   const offer = offerRows.has(sku.sku) ? liveBySku.get(sku.sku) : undefined
                   const offered = offerPrice(sku)
                   const standing = offered === null ? shownOn(sku) : undefined
+                  const unsaved = unsavedSays(sku.sku)
+                  const from = fromWord(sku)
                   return (
                   <PricingRow
                     key={sku.sku}
@@ -5629,7 +5652,8 @@ export function Pricing() {
                     typed={typedHere.has(sku.sku) || typedMarks[sku.sku] !== undefined}
                     suggestion={offered ?? suggestionFor(sku)}
                     fieldKey={offered ?? 'own'}
-                    from={fromWord(sku)}
+                    unsaved={unsaved}
+                    from={unsaved !== null && from === 'You' ? null : from}
                     behind={behindLine(sku)}
                     /* The held rows' own heading already says it, so a row filed under it does not: its copies line counts them.
                        A row with no copy held back (TCGplayer holds them all) says its own line under any heading. */
@@ -6059,6 +6083,7 @@ function PricingRow({
   fieldKey,
   listed,
   fresh,
+  unsaved,
   from,
   behind,
   heldForRead,
@@ -6124,6 +6149,8 @@ function PricingRow({
   }
   /** Set on a new copy of the one list: the reason it waits for the owner, if it has one, and the tick that lets it go. */
   fresh?: { reason: ReactNode; tick: { on: boolean; onChange: (on: boolean) => void } | null }
+  /** What the row says of a price the store does not hold (`unsavedSays`), or null where it holds it. */
+  unsaved: string | null
   /** Where the price in the field comes from (Rule, Floor, You, Suggested, Last Sent, Live, or No price yet), or null. */
   from: string | null
   /** The reason line of a row the load found with no price, drawn in place of its other reason, or null. */
@@ -6426,7 +6453,8 @@ function PricingRow({
       <div
         className="pricing-price pricing-col-price"
         data-float-price=""
-        data-answer={lockedWhy !== null ? 'locked' : withheld ? 'held' : answered}
+        /* `unsaved` takes neither look below, so the check and the typed edge stand only for a price the store holds. */
+        data-answer={lockedWhy !== null ? 'locked' : withheld ? 'held' : unsaved !== null ? 'unsaved' : answered}
       >
         {lockedWhy !== null ? (
           <span className="pricing-locked" title={lockedWhy}>
@@ -6484,10 +6512,11 @@ function PricingRow({
         )}
         {note !== null ? (
           <span className="pricing-state pricing-state-warn pricing-refusal">{note}</span>
-        ) : notSent !== null ? (
-          /* THE TITLE IS THE LINE'S OWN WORDS, whole where two lines cut them. */
+        ) : unsaved !== null || notSent !== null ? (
+          /* THE TITLE IS THE LINE'S OWN WORDS, whole where two lines cut them. An answer that is not saved is said first,
+             on a held or locked row too: its hold or release may be what was refused. */
           <span className="pricing-state pricing-state-warn pricing-stayed" ref={(line) => { if (line !== null) line.title = line.textContent ?? '' }}>
-            Not sent: {notSent}
+            {unsaved ?? <>Not sent: {notSent}</>}
           </span>
         ) : state === null ? null : (
           <span className={`pricing-state pricing-state-${state.tone}`} title={state.title}>
