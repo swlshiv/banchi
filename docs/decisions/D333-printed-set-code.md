@@ -31,9 +31,9 @@ Plan: docs/specs/multi-game.md#12-the-printed-set-code (python)
 - A blank or unknown code, or a source that names no candidate set, settles nothing.
 - A set hint that names another set than the code or the free read sends the card to review. So do a code and a
   free read that name different sets.
-- A candidate set that the table does not name is a promo or bundle set. It can print the same code, and the free
-  reader cannot see its stamp. So neither source settles beside it. It only narrows the offer to the named set plus
-  those sets.
+- A candidate set that the table does not name counts as a promo or bundle set. It can print the same code, and the
+  free reader cannot see its stamp. So neither source settles beside it. It only narrows the offer to the named set
+  plus those sets. The order of a queued card's offer alone also reads `base_sets_without_code` (D23).
 - A card that the person answered, or that holds a product, keeps it.
 - A card that resolves to one set reads neither.
 - The store keeps the code as `read_set_code`, and it keeps the free read in its saved answers. So a join, a send

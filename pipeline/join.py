@@ -1454,22 +1454,31 @@ def claim_matches(row: tcgcsv.Row, card: Optional["IdentifiedCard"]) -> int:
     """
     if card is None:
         return 0
+    return _rarity_and_set_matches(row, card) + _in_claimed_finish(row, card)
+
+
+def _rarity_and_set_matches(row: tcgcsv.Row, card: "IdentifiedCard") -> int:
+    """How many of the rarity claim and the set hint this row agrees with. 0 to 2."""
     score = 0
     if card.rarity_claim and variant.rarity_filter((row,), card.rarity_claim):
         score += 1
-    if card.metadata_finish:
-        _stocked, condition_by_finish = variant.vocabulary(card.game)
-        claimed = (
-            (card.metadata_finish,)
-            if isinstance(card.metadata_finish, str)
-            else tuple(card.metadata_finish)
-        )
-        wanted = {condition_by_finish[f] for f in claimed if f in condition_by_finish}
-        if wanted and row.get(tcgcsv.CONDITION_COLUMN) in wanted:
-            score += 1
     if card.set_hint and set_matches(card.set_hint, row.get(tcgcsv.SET_COLUMN, "")):
         score += 1
     return score
+
+
+def _in_claimed_finish(row: tcgcsv.Row, card: "IdentifiedCard") -> bool:
+    """Is this row in a finish that the camera claims (`metadata_finish`)?"""
+    if not card.metadata_finish:
+        return False
+    _stocked, condition_by_finish = variant.vocabulary(card.game)
+    claimed = (
+        (card.metadata_finish,)
+        if isinstance(card.metadata_finish, str)
+        else tuple(card.metadata_finish)
+    )
+    wanted = {condition_by_finish[f] for f in claimed if f in condition_by_finish}
+    return row.get(tcgcsv.CONDITION_COLUMN) in wanted
 
 
 def rank_by_claims(
@@ -1491,6 +1500,38 @@ def rank_by_claims(
     rank, not because this function checks the stage.
     """
     return tuple(sorted(rows, key=lambda row: -claim_matches(row, card)))
+
+
+def offer_order(
+    rows: Sequence[tcgcsv.Row], card: "IdentifiedCard", name_matched: Sequence[str] = ()
+) -> Tuple[tcgcsv.Row, ...]:
+    """The order of the rows that a queued card offers. It drops no row and decides nothing.
+
+    The rows the name found lead the number's rows (D253). Inside each group: a row that agrees
+    with the rarity claim or the set hint, then a base card before a promo or bundle card, then
+    the claimed finish. Ties keep the export's order. Where the card carries a rarity claim, a row
+    that agrees with that claim or the set hint leads, whichever group holds it (D23).
+
+    For the queue's offer alone: the catalog search orders by `claim_matches`, and never by set."""
+    entry = games.get(card.game)
+    uncoded = entry.get("base_sets_without_code")
+    # Empty for a game whose set table is partial: nothing there says which set is a promo.
+    base = set() if uncoded is None else {
+        setnames.fold(name) for name in (*entry["set_aliases"].values(), *uncoded)
+    }
+    by_name = set(name_matched)
+
+    def key(row: tcgcsv.Row):
+        claimed = _rarity_and_set_matches(row, card)
+        return (
+            -claimed if card.rarity_claim else 0,
+            str(row[tcgcsv.SKU_COLUMN]) not in by_name,
+            -claimed,
+            bool(base) and setnames.fold(row.get(tcgcsv.SET_COLUMN, "")) not in base,
+            not _in_claimed_finish(row, card),
+        )
+
+    return tuple(sorted(rows, key=key))
 
 
 # A GENEROUS BACKSTOP ON THE NAME-WIDEN BELOW, NEVER EXPECTED TO BIND. The widest group
@@ -3595,7 +3636,8 @@ def join_batch(
         # ones already offered to the front. Where the evidence favours no set over
         # another (no set hint, or every candidate row scores the same), `rank_by_claims`
         # is stable and leaves them in the order the catalog already put them in — ranked
-        # equally, never chosen for the operator.
+        # equally, never chosen for the operator. A queued card's offer is ordered again where it
+        # is built, by `offer_order`.
         if resolution.needs_review and card.rarity_claim:
             found = replace(found, rows=rank_by_claims(found.rows, card))
 
@@ -3624,9 +3666,10 @@ def join_batch(
         if router is not None:
             destination = router(card, found, resolution)
             if destination.queue in (routing.MAIN, routing.PARKED):
-                offered = found.rows
+                offered = offer_order(found.rows, card, name_matched_skus)
                 if destination.reason == routing.READERS_DISAGREE:
-                    offered = offered + _pick_rows(catalog, card, offered)
+                    # The paid read's rows stay before the free reader's picks.
+                    offered += offer_order(_pick_rows(catalog, card, offered), card)
                 report.queued.append(
                     QueuedCard(
                         card=card,
