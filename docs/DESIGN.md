@@ -662,6 +662,9 @@ CONTAINER       widths measured against a COLUMN rather than the window, so they
                 and the count sentence takes what is left
   bn-page 879   Gallery — the section index becomes a strip over the specimens
   bn-page 999   Orders — walk mode folds the header, the filters and the card into one line each
+  bn-page 1100  Pricing — the copies orders have bought continue a row's facts line, except on a
+                list with the Range column, which keeps them in the cell before the price;
+                narrower, they stand in that cell, and under 560 they wrap with the facts
 
 COLUMN-BLIND    a sheet allowed to ask the VIEWPORT a question at or above 1024, with why.
   Fulfillment.css   `persona: 'fulfiller'` draws no shell (D5), so the viewport IS its column
@@ -694,13 +697,13 @@ walking to a box needs the first to get near it and the second to land on it.
 numbered section strip sits above the card ruler. The ruler marks the card with a filled cell, a
 centered pin, one number chip and ticks. The ruler's own bounds are written inside its two ends. The argument
 is resolution: across a whole box a card is a sliver, and across one section it can be landed on.
-The Fulfiller's bar draws the box strip alone.
+The Fulfiller's bar draws one strip and no ruler. The strip is the card's section. It is the box where the place names no section.
 
 Two cues separate the two scales, and neither is a new color. The ruler is taller than the strip
 (`app/src/PositionBar.css` holds the sizes). The ruler has graduations and one number chip at the
 pin. The strip has section chips. So the scales cannot be confused at
 any width. With the ruler, neither strip has a caption, and there is no caret. Without the ruler, the strip marks the server's
-`fraction`. With it, the strip's bar stands in the card's own section chip, and the ruler marks the
+`fraction`. The Fulfiller's section strip is the exception. It marks the card's place within its section, the count his caption says (`app/src/position.ts` `sectionMarkOf`). With the ruler, the strip's bar stands in the card's own section chip, and the ruler marks the
 center of the card's cell.
 
 **A section states its count in cards**, with no `slots` or `so far`.
@@ -1046,7 +1049,7 @@ Two things this does not cover. The requirement under the table rather than in i
 | Contrast | `>= 7:1` for body text (WCAG AAA — assume reading glasses and a bright room) |
 | Destructive actions | zero reachable from this view; assert no route to settings or import |
 | Undo | present on every mark-sold, `>= 10s` window |
-| Two-step pull | the sale control may occupy no part of the pull control's footprint on screen. It begins below where that control ended. Where the receipt sheet or a notice would cover it there, the page scrolls until it is wholly above that spot, or a little with it still below, or not at all where no clear spot is free |
+| Two-step pull | the sale control may occupy no part of the pull control's footprint on screen. It begins below where that control ended. Where it would fall below the window, or the receipt sheet or a notice would cover it there, the page scrolls until it is wholly above that spot, or a little with it still below, or not at all where no clear spot is free. A failed sale's receipt that would cover it scrolls the page the same way |
 | Jargon | copy passes a banned-word list: SKU, CSV, import, sync, batch, queue, staged |
 
 **Fulfillment (B23), built.** The count bar is sticky. It shows `N Left` beside the search, and it stays on screen. Each location card has a small round ordinal badge that numbers the copies, in place of the `Pick N` label. Each owed card's heading says how many of it to pull, as `2 of <name>`, one copy included (D279). The `Pick` heading is removed. The count slot is never blank (R18). With no orders it reads `0 Left`. A failed load keeps the last count it showed. A load still out shows the same loading count the screen starts with. A first orders read that failed, with no count known, reads `? Left`. The bar and the search keep one box across the loading, no-order, failed and loaded states. The stale notice is a floating banner over the bottom of the screen (R19). It takes no room in the page, is not drawn for a first orders read that failed (the list's own room says that, with Try Again), stays until it is dismissed or its cause clears, always shows `Try Again` at 40px or more, and moves nothing. The count slot shows the last known count on a return, and a skeleton only when none is known. It reads `0 Left` when orders wait but none of their cards are on hand.
