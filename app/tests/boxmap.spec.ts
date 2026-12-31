@@ -1540,6 +1540,9 @@ function inv(box: number, rows: Array<[index: number, name: string, section: num
   return { version: 2, cards: cardsOf }
 }
 
+/** A card name longer than one line of any column. */
+const LONG_NAME = 'Orianna, Mechanical Marvel of the Clockwork Court, Alternate Art Signature Showcase Printing'
+
 async function stubCards(page: Page): Promise<void> {
   await page.route(/\/inventory\/1$/, (route) =>
     route.fulfill({ json: inv(1, [[1, 'c1', 1, 1], [12, 'u1', 2, 12], [13, 'u2', 2, 13], [14, 'u3', 2, 14], [30, 's1', 3, 30]]) }),
@@ -1959,6 +1962,23 @@ for (const width of TWO_WIDTHS) {
     await expect(page.getByRole('button', { name: /just on the far side of Commons/ }), 'control: part of a box keeps a gap').toBeVisible()
     await down.click()
 
+    /* A press on the lit choice changes nothing: the picked card and the picked box stay. */
+    await page.getByRole('button', { name: 'Move section Uncommons of RB Origins' }).click()
+    const some = lift.getByRole('button', { name: 'Some Cards' })
+    await some.click()
+    await page.getByRole('list', { name: 'The cards in this section' }).getByRole('button', { name: /u2/ }).click()
+    await page.getByRole('button', { name: 'Mixed Singles', exact: true }).click()
+    const gap = page.getByRole('button', { name: /Put 1 card just on the far side of m2/ })
+    const counted = page.getByRole('region', { name: 'RB Origins', exact: true }).locator('.shelf-block', { hasText: 'Uncommons' })
+    await expect(gap, 'control: the picked box draws the gaps of one card').toBeVisible()
+    await expect(counted, 'control: the tile counts the picked card').toContainText('1 of 10')
+    await expect(some, 'control: the pressed choice is the lit one').toHaveAttribute('aria-pressed', 'true')
+    await some.click()
+    await afterPaint(page)
+    await expect.soft(gap, 'a press on the lit choice dropped the picked box').toBeVisible()
+    await expect.soft(counted, 'a press on the lit choice dropped the picked card').toContainText('1 of 10')
+    await down.click()
+
     await liftToMixed(page)
     const whole = page.getByRole('button', { name: 'The Whole Box' })
     await expect(whole, 'the choice of what moves went when the box was picked').toBeVisible()
@@ -1995,6 +2015,7 @@ for (const width of TWO_WIDTHS) {
   test(`the lifted section's cards stand apart, each with its number once (${width})`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
     await stubCards(page)
+    await page.route(/\/inventory\/1$/, (route) => route.fulfill({ json: inv(1, [[12, 'u1', 2, 12], [13, LONG_NAME, 2, 13], [14, 'u3', 2, 14]]) }))
     await openShelf(page)
     await page.getByRole('button', { name: 'Layout' }).click()
     await page.getByRole('button', { name: 'Move section Uncommons of RB Origins' }).click()
@@ -2011,7 +2032,25 @@ for (const width of TWO_WIDTHS) {
       return { touching, marked }
     })
     expect.soft(seen.marked, 'the list draws its own number beside the number of the card').toBe(0)
-    expect(seen.touching, 'card presses that touch the next one').toBe(0)
+    expect.soft(seen.touching, 'card presses that touch the next one').toBe(0)
+
+    /* A long name takes a second line inside its press and carries the whole name. */
+    const nameIn = async (card: string | RegExp) => {
+      const press = list.getByRole('button', { name: card })
+      const outer = (await press.boundingBox())!
+      const inner = (await press.locator('.shelf-card-name').boundingBox())!
+      return { outer, inner }
+    }
+    const short = await nameIn(/u1/)
+    const long = await nameIn(/Orianna/)
+    await expect
+      .soft(list.getByRole('button', { name: /Orianna/ }).locator('.shelf-card-name'), 'no title carries the whole of a long card name')
+      .toHaveAttribute('title', LONG_NAME)
+    expect.soft(long.inner.height, 'a long card name is cut at one line').toBeGreaterThan(short.inner.height * 1.5)
+    expect.soft(long.inner.height, 'a long card name takes more than two lines').toBeLessThan(short.inner.height * 2.5)
+    expect.soft(long.inner.x + long.inner.width, 'a long card name runs out of its press').toBeLessThanOrEqual(long.outer.x + long.outer.width + 0.5)
+    expect.soft(long.inner.y, 'a long card name stands above its press').toBeGreaterThanOrEqual(long.outer.y - 0.5)
+    expect(long.inner.y + long.inner.height, 'a long card name runs under its press').toBeLessThanOrEqual(long.outer.y + long.outer.height + 0.5)
   })
 
   test(`while some cards move, their section is not lit as if it moved whole (${width})`, async ({ page }) => {
@@ -2037,13 +2076,21 @@ for (const width of TWO_WIDTHS) {
     await expect(page.locator('.shelf-pair .shelf-box')).toHaveCount(2)
     expect(await tile('Signatures'), 'control: a section that stays is not lit').toBe(still)
     expect(await tile('Uncommons'), 'one card of three moves, and the whole section is lit').not.toBe(whole)
+
+    /* The picked count is as wide as its words, in the middle of its tile: a pill across the tile reads as a progress bar. */
+    const block = source.locator('.shelf-block', { hasText: 'Uncommons' })
+    const counted = block.locator('.bn-pill')
+    await expect(counted, 'control: the tile counts the picked card').toHaveText('1 of 10')
+    const outer = (await block.boundingBox())!
+    const inner = (await counted.boundingBox())!
+    expect.soft(inner.width, `the picked count is ${inner.width} px wide on a ${outer.width} px tile`).toBeLessThan(outer.width / 2)
+    expect(Math.abs(inner.x + inner.width / 2 - (outer.x + outer.width / 2)), 'the picked count stands off the middle of its tile').toBeLessThanOrEqual(1)
   })
 
   test(`in a move of cards each gap row shows the number of its card, and every row is one height (${width})`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
     await stubCards(page)
     /* A card's number counts within its section, so it is never its index here. */
-    const LONG_NAME = 'Orianna, Mechanical Marvel of the Clockwork Court, Alternate Art Signature Showcase Printing'
     /* Sections enough that the row draws each column at its narrowest, so the long name takes several lines. */
     const narrow = box(2, 'Mixed Singles', Array.from({ length: 24 }, (_, i) => section(i + 1, null, i === 0 ? 2 : 1)))
     await page.route(/\/inventory\/2$/, (route) =>

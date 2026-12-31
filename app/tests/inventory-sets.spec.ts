@@ -627,6 +627,18 @@ test.describe('the set view', () => {
       test(`each tile carries one mark in words: Last copy on one copy only, In master set when collected, and 0 copies on none, at ${width} in ${theme}`, async ({
         page,
       }) => {
+        // THE ORDERS ARE HELD: they are read apart from the sets, so Wanted can arrive after the tiles.
+        let release = (): void => {}
+        const held = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        const owed = ordersBody([
+          { number: '90201', buyer: 'Older Buyer', lines: ['8937100', '8937200', '8937370'].map((sku) => ({ sku, outstanding: 1 })) },
+        ])
+        await page.route(/\/orders$/, async (route) => {
+          await held
+          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(owed) })
+        })
         await openSetsAt(page, MASTER_PAYLOAD, width, theme)
         const tile = (name: string) => page.locator('.sets-tile', { hasText: name })
 
@@ -641,13 +653,30 @@ test.describe('the set view', () => {
         await expect(tile('Ditto').locator('.sets-tile-mark')).toBeEmpty()
         await expect(page.locator('.sets-tile-mark', { hasText: 'Last copy' })).toHaveCount(1)
 
-        // THE MARK HAS ITS OWN LINE, THE SAME HEIGHT ON EVERY TILE: a tile with no mark keeps the empty line.
-        const heights = await page
-          .locator('.sets-tile-mark')
-          .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
-        expect(new Set(heights).size, `mark line heights ${heights.join(', ')}`).toBe(1)
-        const pill = (await page.locator('.sets-tile-mark > .bn-pill').first().boundingBox())!.height
-        expect(heights[0]!, 'every tile keeps room for two rows of marks').toBeLessThanOrEqual(Math.round(pill * 1.5))
+        // THE MARKS HAVE THEIR OWN ROOM, THE SAME HEIGHT ON EVERY TILE: a tile with no mark keeps it empty.
+        const sameRoom = async (when: string) => {
+          const heights = await page
+            .locator('.sets-tile-mark')
+            .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
+          expect(new Set(heights).size, `mark heights ${when}: ${heights.join(', ')}`).toBe(1)
+        }
+        await sameRoom('before the orders')
+
+        // THE ORDERS ARRIVE LATE AND NO TILE MOVES: a tile with a mark takes Wanted too, into room already there.
+        const places = () =>
+          page.locator('.sets-tile').evaluateAll((els) =>
+            els.map((el) => {
+              const box = el.getBoundingClientRect()
+              return [box.x, box.y, box.width, box.height].map(Math.round).join(' ')
+            }),
+          )
+        await expect(page.locator('.sets-tile', { hasText: 'Wanted' }), 'control: the orders are still held').toHaveCount(0)
+        const before = await places()
+        release()
+        await expect(page.locator('.sets-tile', { hasText: 'Wanted' }), 'control: the late orders mark the owed tiles').toHaveCount(3)
+        await settleMotion(page)
+        expect(await places(), 'a tile moved or grew when the orders arrived (x y width height)').toEqual(before)
+        await sameRoom('after the orders')
       })
 
       test(`the set picker and the hide box are one width, at ${width} in ${theme}`, async ({ page }) => {
