@@ -116,7 +116,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D179`, `D157`, `D42`, `D18`, `D43`, `D127`, `D135`, `D171`, `D173`, `D305`
 - `scripts/full-run-proof-selftest.py` — `make full-run-proof-selftest` — proves that `scripts/full-run-proof.py` skips the heavy jobs of a run by hand only on proven work, and that `checks.yml` asks it, against throwaway repositories and a stand-in `gh`.
   - Decisions: `D136`
-- `scripts/full-run-proof.py` — Has this work a green full CI run already? `checks.yml` asks on a run started by hand, and the heavy jobs do not start on the same files, or on a commit that only joins proven work with main.
+- `scripts/full-run-proof.py` — Has this work a green full CI run already? `checks.yml` asks on a run started by hand, and the heavy jobs do not start on the same files, or on a commit that only joins proven work with main. A commit that main holds always runs.
   - Decisions: `D136`
 - `scripts/hand-search-selftest.py` — `make hand-search-selftest` — proves app/eslint.config.js's HAND_SEARCH_RULES sees the shape it is for, on fixtures over the real `npx eslint --stdin` (F11c, the reviewer's own finding: the round-one rule matched only `x.toLowerCase().includes(y)` and let `.startsWith`/`.endsWith`/`.indexOf`, `.toLocaleLowerCase()`, and a fold on the ARGUMENT instead of the receiver (`x.includes(y.toLowerCase())`) through silently).
   - Decisions: `D18`, `D247`, `D271`

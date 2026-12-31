@@ -7,7 +7,8 @@ run of `checks.yml` ran the whole suite green on:
 - the first parent of this commit, where the commit only joins that parent with main. The test: its tree is
   `git merge-tree --write-tree <parent> <M>` for a commit M of `origin/main`. M need not be main's tip.
 
-Anything else answers `false`: another event, `AGAIN=true`, no such run, or a question that cannot be answered.
+Anything else answers `false`: another event, `AGAIN=true`, a commit that `origin/main` holds, no such run, or a
+question that cannot be answered.
 
 It reads `GITHUB_EVENT_NAME`, `GITHUB_REPOSITORY`, `GITHUB_SHA`, `GITHUB_RUN_ID` and `AGAIN`, the git checkout of its
 working directory (full history and `refs/remotes/origin/main`), and GitHub through `gh api`. It writes nothing else.
@@ -58,6 +59,15 @@ def proof_of(tree: str, runs: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     return None
 
 
+def on_main(commit: str) -> bool:
+    """True when main already holds `commit`. Such a commit always runs in full. The merge of its parent with it is
+    itself, so the test of a join would accept it, and a run on its parent never tested it."""
+    held = subprocess.run(["git", "merge-base", "--is-ancestor", commit, "origin/main"], capture_output=True, text=True)
+    if held.returncode not in (0, 1):
+        raise RuntimeError(f"git merge-base failed: {held.stderr.strip()}")
+    return held.returncode == 0
+
+
 def only_joins_main(commit: str, parent: str) -> bool:
     """True when the tree of `commit` is the clean merge of `parent` with a commit of main, and so holds no change of
     its own. A merge with a conflict is never such a join: what settled it is a change."""
@@ -104,7 +114,9 @@ def main() -> int:
         say("This run asks for the whole suite again. It runs in full.")
     else:
         try:
-            proof = proven(os.environ["GITHUB_SHA"])
+            commit = os.environ["GITHUB_SHA"]
+            held = on_main(commit)
+            proof = None if held else proven(commit)
         # Any failure to answer is the same answer: run everything.
         except Exception as error:
             say(f"Whether this work has a green full run is not known, so the run goes on in full: {error}")
@@ -113,6 +125,8 @@ def main() -> int:
                 skip = True
                 say(f"{proof}\nThe heavy jobs do not start. The merge queue proves the join with main. "
                     "Start the run with `again: true` to run the whole suite anyway.")
+            elif held:
+                say("Main holds this commit. A run on main's own commit goes on in full.")
             else:
                 say("No full run started by hand has proven this work. The run goes on in full.")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
