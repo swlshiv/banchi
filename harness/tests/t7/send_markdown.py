@@ -4065,8 +4065,20 @@ def check_send_review_r5(checks: Checks) -> None:
     with _case(checks, "M1: a mixed send"), send_portal() as portal, synced_home():
         run_dir, _ = seam_run(checks, cards)
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
-        send_routes.do_send(
-            {"runs": [run_dir.name], "quantities": {DUNSPARCE_SKU: 0}, "confirm": True}
+        # THE SCREEN NAMES A 0 FOR EVERY ROW IT HOLDS OUT, one that waits for a tick or a price, so a long list sends
+        # thousands beside the cards that go. Each pair reaches the real `emit` child as arguments.
+        held_out = {str(700000 + number): 0 for number in range(6000)}
+        checks.equal(
+            _route_refusal(lambda: send_routes.do_send(
+                {"runs": [run_dir.name], "quantities": {DUNSPARCE_SKU: 0, **held_out}, "confirm": True}
+            )),
+            None,
+            "M1: a send that holds out 6,001 rows at 0 is not refused for their number",
+        )
+        checks.equal(
+            (pushed(ARTICUNO_SKU), pushed(DUNSPARCE_SKU)),
+            (3, 0),
+            "M1: and it sends the three Articuno copies and none of a row held at 0",
         )
         # THE ARTICUNO WENT LIVE AT 22.03. The owner now types 30.00 for it, and the Dunsparce
         # is still unsent.
