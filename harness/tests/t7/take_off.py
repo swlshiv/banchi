@@ -647,6 +647,110 @@ def check_correction_take_off(checks: Checks) -> None:
             f"said: {said!r}",
         )
 
+    # A send raises `pushed` and never `live`, so until what is live is read past the send's wait,
+    # each copy it carried counts as live (D252).
+    @contextmanager
+    def just_sent(label: str, download: bool = False):
+        """Three copies on hand, sent while none was live, with no check run since."""
+        with _case(checks, label), send_portal() as portal, synced_home():
+            run_dir, _ = seam_run(checks, _articuno_cards(range(1, 4)))
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0})
+            how = {"download": True} if download else {"confirm": True}
+            yield portal, send_routes.do_send({"runs": [run_dir.name], **how})["send"]["stamp"]
+
+    def sku_now():
+        return Store().read().inventory.cards[master.position_key(3, 1)].sku
+
+    def check_live(portal, live: int) -> None:
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: live})
+        send_routes.do_live_check({})
+
+    with just_sent("a correction just after a send") as (portal, stamp):
+        before = (sku_now(), _listing_counts())
+        with mock.patch.object(send_routes, "_has_session", return_value=True):
+            code, said = _refusal_text(correct) or ("", "")
+            data = _refusal_data(correct)
+        checks.equal(
+            (code, (sku_now(), _listing_counts())),
+            ("old_sku_still_live", before),
+            "3 sent and not checked: the correction waits and writes nothing",
+        )
+        checks.ok(
+            "has not been checked since" in said
+            and re.search(r"Open Pricing after \d{1,2}:\d\d [AP]M and press Refresh", said) is not None
+            and "correct again" in said,
+            "the refusal says the send is not checked, and when to open Pricing and press Refresh",
+            f"said: {said!r}",
+        )
+        checks.ok(
+            said != "" and "take_offs" not in data and re.search(r"\bTake \d|\d (more )?cop(y|ies)\b", said) is None,
+            "and it offers no take-off and names no number of copies",
+            f"said: {said!r}, data: {data!r}",
+        )
+        with mock.patch.object(send_routes, "_has_session", return_value=False):
+            _code, said = _refusal_text(correct) or ("", "")
+        checks.ok(
+            "on the Runs screen press Refresh" in said and "Match the store" in said and "Pricing" not in said,
+            "with no sign-in the refusal gives the Runs screen steps",
+            f"said: {said!r}",
+        )
+        _age_receipt(stamp)
+        check_live(portal, 2)
+        checks.equal(
+            (_refusal_text(correct), sku_now()),
+            (None, DUNSPARCE_SKU),
+            "once a check past the wait reads 2 live and 2 copies stay, the correction goes through",
+        )
+
+    with just_sent("a downloaded file", download=True) as (portal, stamp):
+        _age_receipt(stamp)
+        check_live(portal, 0)
+        directory = send_routes.sends_dir() / stamp
+        record = send_routes._read(directory)
+        checks.ok(bool(record.get("check")), "scope: one check has read the downloaded file")
+        code, said = _refusal_text(correct) or ("", "")
+        checks.equal(
+            (code, sku_now()),
+            ("old_sku_still_live", ARTICUNO_SKU),
+            "one check that finds none does not free a downloaded file's copies",
+        )
+        checks.ok(
+            "file you downloaded" in said and "Upload the file" in said and "Open Pricing after" in said,
+            "and the refusal says to upload the file, then when to open Pricing",
+            f"said: {said!r}",
+        )
+        record["first_checked_at"] = record["checked_at"] = "2000-01-01T00:00:00+00:00"
+        send_routes._write(directory, record)
+        check_live(portal, 0)
+        checks.equal(
+            (_refusal_text(correct), sku_now()),
+            (None, DUNSPARCE_SKU),
+            "after the second check that finds none, the correction goes through",
+        )
+
+    with just_sent("copies a check already found", download=True) as (portal, stamp):
+        # A fourth copy that was not in the file, so 3 stay once the wrong card leaves.
+        seam_run(checks, _articuno_cards([4]))
+        with Store().write() as snapshot:
+            snapshot.inventory.cards[master.position_key(3, 4)].sku = ARTICUNO_SKU
+        _age_receipt(stamp)
+        check_live(portal, 3)
+        checks.equal(
+            (_refusal_text(correct), sku_now()),
+            (None, DUNSPARCE_SKU),
+            "the 3 copies the first check found count once: 3 live and 3 stay, so it goes through",
+        )
+
+    with just_sent("the take-off over an unchecked file", download=True) as (portal, stamp):
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+        portal["rows"].clear()
+        answer = press()
+        checks.equal(
+            (answer.get("refused"), (answer.get("take_off") or {}).get("state"), _portal_rows(portal)),
+            ("take_off_uncounted", None, {}),
+            "1 live read and 3 unchecked copies: the take-off does not answer matches, and sends nothing",
+        )
+
 
 def check_master_owed(checks: Checks) -> None:
     """The owed list on the send card (`docs/specs/master-set.md` section 5).
