@@ -25,9 +25,9 @@ const COMPLETE: Pair = ['MOTOR:COMPLETE', 420]
 // RECORDED: paced_loop_10_of_10.json (10 x START, COMPLETE after 420 ms)
 const PACED_10: Pair[] = Array.from({ length: 10 }, () => COMPLETE)
 // RECORDED: empty_hopper.json (3 cards, then the 4th START gets END after 540 ms). An empty hopper
-// says END to each of the two pushes that follow too.
+// says END to each of the five pushes that follow too.
 const END: Pair = ['MOTOR:END', 540]
-const EMPTY_HOPPER: Pair[] = [COMPLETE, COMPLETE, COMPLETE, END, END, END]
+const EMPTY_HOPPER: Pair[] = [COMPLETE, COMPLETE, COMPLETE, END, END, END, END, END, END]
 
 /* ---- a controllable clock: setTimeout, clearTimeout and Date.now only ---- */
 type Timer = { at: number; fn: () => void; id: number }
@@ -199,7 +199,7 @@ async function connected(pairs: Pair[], latency = 0, autoSave = true): Promise<D
   return dealer
 }
 
-test.describe.configure({ mode: 'serial' })
+test.describe.configure({ mode: 'default' })
 test.beforeEach(installClock)
 test.afterEach(() => {
   restoreClock()
@@ -271,13 +271,13 @@ test('paced loop, 10 of 10: START, wait for COMPLETE, gap, repeat, with the gap 
 test('empty hopper: 3 cards, then END is a stop and not an error', async () => {
   const dealer = await connected(EMPTY_HOPPER)
   void dealer.start()
-  await advance(12_000)
+  await advance(20_000)
   expect(read(dealer).cards).toBe(3)
   expect(read(dealer).state).toBe('stopped')
   expect(read(dealer).said).toBe('Out of cards after 3')
-  expect(rig.writes.filter((w) => w === 'MOTOR:START'), 'three pushes in a row moved nothing').toHaveLength(6)
+  expect(rig.writes.filter((w) => w === 'MOTOR:START'), 'the run did not end at the sixth push that moved nothing').toHaveLength(9)
   await advance(10_000)
-  expect(rig.writes.filter((w) => w === 'MOTOR:START')).toHaveLength(6)
+  expect(rig.writes.filter((w) => w === 'MOTOR:START')).toHaveLength(9)
 })
 
 for (const word of ['MOTOR:ERROR', 'MOTOR:BOGUS']) {
@@ -889,9 +889,9 @@ test('the log starts at Connect and holds every write and reply, and the stop re
   const dealer = await connected(EMPTY_HOPPER)
   expect(lines(dealer)).toEqual(['connect', 'connected'])
   void dealer.start()
-  await advance(12_000)
+  await advance(20_000)
   const got = lines(dealer)
-  expect(got.filter((l) => l === 'sent MOTOR:START')).toHaveLength(6)
+  expect(got.filter((l) => l === 'sent MOTOR:START')).toHaveLength(9)
   expect(got.filter((l) => l === 'reply MOTOR:COMPLETE')).toHaveLength(3)
   expect(got.slice(-2)).toEqual(['reply MOTOR:END', 'stop end'])
 })
@@ -1075,11 +1075,11 @@ test('CLEARED is not a fault: the push stays unanswered, no photo before COMPLET
   await dealer.stop()
 })
 
-test('END is not proof of an empty hopper: a card sets the count back, and three in a row end the run', async () => {
+test('END is not proof of an empty hopper: a card sets the count back, and six in a row end the run', async () => {
   const marks: Marks = []
   const dealer = await byHand(marks)
   let n = 0
-  for (const word of ['END', 'END', 'card', 'END', 'END', 'END']) {
+  for (const word of ['END', 'END', 'card', 'END', 'END', 'END', 'END', 'END', 'END']) {
     n += 1
     expect(await pushed(n), `push ${n} never went out`).toBe(true)
     if (word === 'END') await say('MOTOR:END', 540)
@@ -1089,7 +1089,7 @@ test('END is not proof of an empty hopper: a card sets the count back, and three
     }
   }
   await advance(10_000)
-  expect(starts(), 'a push after three in a row moved nothing').toBe(6)
+  expect(starts(), 'a push after six in a row moved nothing').toBe(9)
   expect(read(dealer).state).toBe('stopped')
   expect(read(dealer).said).toBe('Out of cards after 1')
   expect(heard(dealer, marks), 'the trace holds no word of a repeated push').toMatch(/repeat|retry|again/i)
@@ -1103,13 +1103,35 @@ test('Stop after an END ends it at once: the pushes the dealer makes by itself s
   await advance(10_000)
   expect(starts()).toBe(1)
   expect(read(dealer).state).toBe('stopped')
+
+  // Stop between the later tries, before the next of them has gone: nothing is pressed on, then or later
+  const late = await byHand()
+  await say('MOTOR:COMPLETE', 415)
+  expect(await lands(late)).toBe(true)
+  for (let n = 2; n <= 5; n += 1) {
+    expect(await pushed(n), `push ${n} never went out`).toBe(true)
+    await say('MOTOR:END', 540)
+  }
+  await advance(10)
+  await late.stop()
+  await advance(10_000)
+  expect(starts(), 'a push after the Stop by hand').toBe(5)
+  expect(read(late).state).toBe('stopped')
+  expect(read(late).said).toBe('Stopped after 1 card')
+  // a Start by hand then pushes once, and its tries begin again
+  void late.start()
+  await advance(40)
+  expect(starts(), 'a try left over from before the Stop went out too').toBe(6)
+  await say('MOTOR:END', 500)
+  expect(await pushed(7), 'the new run did not try again after its first END').toBe(true)
+  await late.stop()
 })
 
-test('a COMPLETE with no landing is an empty push: it counts no card, and three end the run', async () => {
+test('a COMPLETE with no landing is an empty push: it counts no card, and six end the run', async () => {
   const marks: Marks = []
   const dealer = await byHand(marks)
   let n = 0
-  for (const ms of [793, 937, 1_222]) { // the three COMPLETEs of the sitting that brought no card
+  for (const ms of [793, 937, 1_222, 793, 937, 1_222]) { // the three COMPLETEs of the sitting that brought no card, twice
     n += 1
     expect(await pushed(n), `push ${n} never went out`).toBe(true)
     await say('MOTOR:COMPLETE', ms)
@@ -1117,7 +1139,7 @@ test('a COMPLETE with no landing is an empty push: it counts no card, and three 
     expect(starts(), 'pushed before the camera had its time').toBe(n)
   }
   await advance(10_000)
-  expect(starts()).toBe(3)
+  expect(starts()).toBe(6)
   expect(read(dealer).said).toBe('Out of cards after 0')
   expect(marks, 'a photo of a card that never landed').not.toContain('photo-taken')
   expect(heard(dealer, marks), 'the trace holds no word of an empty push').toMatch(/empty/i)
@@ -1210,12 +1232,12 @@ test('a fire the dealer refuses is no landing: END after it counts no card', asy
   const dealer = await byHand()
   await advance(100)
   expect(dealer.mayPhotograph?.()).toBe(false) // a fire before COMPLETE
-  for (let n = 1; n <= 3; n += 1) {
+  for (let n = 1; n <= 6; n += 1) {
     expect(await pushed(n), `push ${n} never went out after the refused fire`).toBe(true)
     await say('MOTOR:END', 540)
   }
   await advance(10_000)
-  expect(`${starts()} pushes, ${read(dealer).said}`).toBe('3 pushes, Out of cards after 0')
+  expect(`${starts()} pushes, ${read(dealer).said}`).toBe('6 pushes, Out of cards after 0')
 })
 
 /* A push that was out at Stop owes a photo to a later run only for a card. The later run's asks are presses. */
@@ -1265,9 +1287,9 @@ test('a card the camera sees land for a stopped run is owed its photo from that 
   await early.stop()
 })
 
-/* EVERY ORDER, THREE PUSHES DEEP. One word per push. A landed card is photographed once; a push that moved none
- * saves nothing; never two pushes unanswered; three empty in a row end the run. The words of `OVER` end a run, so
- * they come last in an order. */
+/* EVERY ORDER, THREE PUSHES DEEP, and every run of empty pushes again behind three ENDs, so the sixth is reached.
+ * One word per push. A landed card is photographed once; a push that moved none saves nothing; never two pushes
+ * unanswered; six empty in a row end the run. The words of `OVER` end a run, so they come last in an order. */
 const ON = ['card', 'cleared', 'end', 'empty', 'late', 'seen-end', 'end-fire', 'restart'] as const
 const OVER = ['fault', 'early', 'maybe', 'stop', 'silence', 'lost', 'unsaved'] as const
 type Word = (typeof ON)[number] | (typeof OVER)[number]
@@ -1275,9 +1297,15 @@ type Word = (typeof ON)[number] | (typeof OVER)[number]
 const streakAfter = (streak: number, word: Word) =>
   word === 'end' || word === 'empty' ? streak + 1 : word === 'card' || word === 'cleared' || word === 'late' || word === 'seen-end' || word === 'end-fire' || word === 'restart' ? 0 : streak
 const BEFORE: Word[][] = [[], ...ON.map((a) => [a]), ...ON.flatMap((a) => ON.map((b) => [a, b]))]
-// a `late` or `end-fire` card comes after its push was read as empty: as the third empty one in a row the run is over first
-const ORDERS: Word[][] = BEFORE.flatMap((head) => [...ON, ...OVER].map((last) => [...head, last]))
-  .filter((order) => !(order.length === 3 && (order[2] === 'late' || order[2] === 'end-fire') && order.slice(0, 2).reduce(streakAfter, 0) === 2))
+const SHORT: Word[][] = BEFORE.flatMap((head) => [...ON, ...OVER].map((last) => [...head, last]))
+// a `late` or `end-fire` card comes after its push was read as empty: as the sixth empty one in a row the run is over first
+const LONG: Word[][] = SHORT.filter((order) => order.slice(0, -1).every((w) => w === 'end' || w === 'empty'))
+  .map((order): Word[] => ['end', 'end', 'end', ...order])
+  .filter((order) => {
+    const last = order.at(-1)
+    return !((last === 'late' || last === 'end-fire') && order.slice(0, -1).reduce(streakAfter, 0) === 5)
+  })
+const ORDERS: Word[][] = [...SHORT, ...LONG]
 
 /** Plays one order and names what went wrong, or null. */
 async function play(order: Word[]): Promise<string | null> {
@@ -1366,7 +1394,7 @@ async function play(order: Word[]): Promise<string | null> {
     }
     streak = streakAfter(streak, word)
     if ((OVER as readonly string[]).includes(word)) over = word
-    else if (streak === 3) over = 'out'
+    else if (streak === 6) over = 'out'
     if (over !== null) break
   }
   if (over === null) {
@@ -1391,6 +1419,86 @@ test('every order of the dispenser\'s words, the camera\'s and the owner\'s, thr
     const said = await play(order)
     if (said !== null) wrong.push(`${order.join(', ')}: ${said}`)
   }
-  expect(ORDERS).toHaveLength(1087)
+  expect(ORDERS).toHaveLength(1192)
   expect(wrong).toEqual([])
+})
+
+/* HIS OWN RUNS OF PUSHES THAT BROUGHT NO CARD, from the three traces: the two of December 28 (UTC) and the one of
+ * December 29. Each push is its replies, with their recorded delays. A run that a card ended is pushed through to
+ * that card; a run that gave none for longer stops at its sixth push. */
+type Said = ReadonlyArray<readonly [word: string, afterMs: number]>
+const gaveEnd = (ms: number): Said => [['MOTOR:END', ms]]
+const noCard = (ms: number): Said => [['MOTOR:COMPLETE', ms]]
+const HIS_RUNS: ReadonlyArray<{ at: string; failed: Said[]; then: 'card' | 'stop' }> = [
+  { at: 'Dec 28, one', failed: [gaveEnd(540)], then: 'card' },
+  { at: 'Dec 29 21:17:15, two after a refill', failed: [gaveEnd(1_171), [['MOTOR:CLEARED', 577], ['MOTOR:COMPLETE', 571]]], then: 'card' },
+  { at: 'Dec 29 21:25:25, three', failed: [gaveEnd(601), gaveEnd(596), gaveEnd(577)], then: 'card' },
+  { at: 'Dec 29 21:25:33, two', failed: [gaveEnd(580), gaveEnd(573)], then: 'card' },
+  {
+    at: 'Dec 29 21:25:45, five',
+    failed: [gaveEnd(578), gaveEnd(592), gaveEnd(593), gaveEnd(1_337), [['MOTOR:CLEARED', 1_107], ['MOTOR:END', 4]]],
+    then: 'card',
+  },
+  { at: 'Dec 29 21:31:13, one', failed: [gaveEnd(1_138)], then: 'card' },
+  { at: 'Dec 29 21:26:00, six', failed: [gaveEnd(617), gaveEnd(582), noCard(952), gaveEnd(633), gaveEnd(608), gaveEnd(590)], then: 'stop' },
+  { at: 'Dec 29 21:35:14, ten', failed: [594, 586, 590, 601, 590, 577].map(gaveEnd), then: 'stop' },
+]
+
+test('his recorded runs of pushes with no card: the card after one to five is dealt, and six stop the run', async () => {
+  const got: string[] = []
+  const want: string[] = []
+  for (const { at, failed, then } of HIS_RUNS) {
+    const dealer = await byHand()
+    await say('MOTOR:COMPLETE', 415)
+    expect(await lands(dealer), `${at}: the first card was refused`).toBe(true)
+    let went = 0
+    for (const replies of failed) {
+      if (!(await pushed(went + 2))) break
+      went += 1
+      for (const [word, ms] of replies) await say(word, ms)
+    }
+    if (then === 'card') {
+      want.push(`${at}: 2 cards, dealing`)
+      if (went === failed.length && (await pushed(went + 2))) {
+        await say('MOTOR:COMPLETE', 440)
+        await lands(dealer)
+      }
+      got.push(`${at}: ${read(dealer).cards} cards, ${read(dealer).state}`)
+      await dealer.stop()
+    } else {
+      want.push(`${at}: 7 pushes, Out of cards after 1`)
+      await advance(10_000)
+      got.push(`${at}: ${starts()} pushes, ${read(dealer).said}`)
+    }
+  }
+  expect(got).toEqual(want)
+})
+
+/* HOW LONG THE DEALER WAITS BEFORE IT TRIES AGAIN. The first tries go at once, as after a card. The last ones wait
+ * 1 s, on weak evidence: a later trace measures both. */
+test('the last tries after an empty push wait 1 s, the first ones and the push after a card do not', async () => {
+  const dealer = await byHand()
+  /** Milliseconds until the next START, or null when none goes. */
+  const next = async (): Promise<number | null> => {
+    const before = starts()
+    for (let waited = 10; waited <= 3_000; waited += 10) {
+      await advance(10)
+      if (starts() > before) return waited
+    }
+    return null
+  }
+  await say('MOTOR:COMPLETE', 415)
+  expect(await lands(dealer)).toBe(true)
+  expect(await next(), 'the push after the first card').toBe(DEAL_GAP_MS)
+  const tries: string[] = []
+  for (let n = 1; n <= 5; n += 1) {
+    await say('MOTOR:END', 540)
+    const ms = await next()
+    tries.push(ms === null ? 'none' : ms === DEAL_GAP_MS ? 'at-once' : ms >= 1_000 && ms <= 1_100 ? 'paused' : `${ms}ms`)
+  }
+  expect(tries.join(' '), 'the five tries are not at once first and after a 1 s pause last').toMatch(/^at-once( at-once)*( paused)+$/)
+  await say('MOTOR:COMPLETE', 415)
+  expect(await lands(dealer)).toBe(true)
+  expect(await next(), 'the push after a card kept the pause').toBe(DEAL_GAP_MS)
+  await dealer.stop()
 })
