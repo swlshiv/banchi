@@ -78,6 +78,31 @@ Phases: watching, moving, settling, then a verdict, then watching again, with a 
 | `stillFractionMin` | 0.30 | the ratchet's escape trigger (D131, §4) |
 | `restQuantile` | 0.25 | the quantile the escape takes the still level from (D131, §4) |
 | `uniformMinShare`, `uniformToe`, `uniformShoulder` | 0.25, 8, 247 | the uniformity test's comparable-cell rules (D184, §4) |
+| `landK` | 1.4 | a landing is movement with one frame of this x the presence floor or more (below) |
+| `shakeSame` | 0.075 | under this x the frame's mean level, a picture is still the last photographed one |
+
+### A shake is not a card
+
+A dispenser push that moves no card shakes the card on the stand. The settle that follows would
+photograph that card again, so it is refused as `suppressed:shake`. The rule holds with the dispenser
+and without it, and it needs both halves:
+
+- **Less movement than a landing.** No frame since the last verdict has a `d` of `landK` x the presence
+  floor, 22 on that rig. In the two traces with a dispenser log every real card moved 26 or more in one
+  frame, and no shake moved more than 18. The largest frame and not the sum: two shakes close together
+  add up to most of a landing's sum. A frame that is the one before it times one number (the
+  uniformity test of §4, "the gain step") is no landing, however far its `d` moved.
+- **The picture is still the last one.** The scaled novelty against the last fired frame is under
+  `shakeSame` x the frame's mean level. The three traced shakes read 0.030 to 0.054 of it. It is a share
+  and not a level: on a dim rig two different dark cards differ by only 9 to 11 levels.
+
+A second copy of the same card looks the same but lands with a card's movement, so it is photographed.
+A different card fires however gently it lands. A landing is also what tells the dispenser that a card
+arrived, whatever the settle then says. A settle read as unchanged, no card or stalled tells it that a
+card may be there (`docs/specs/dispenser.md`).
+
+`scripts/score-trace.py summary` applies the rule to every recorded fire. On the twelve traces it
+refuses the three shakes, and one frame of the bare stand in the 03:25 session. It refuses no card.
 
 ### The measurement only admits frames it already called still
 

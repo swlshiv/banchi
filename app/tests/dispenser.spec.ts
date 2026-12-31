@@ -6,7 +6,9 @@ import { pageLoads, sealEveryTest, unloadPrevented } from './shell'
 import { afterPaint } from './motionSettled'
 import { setViewport } from './phoneSwitch'
 import type { Page } from '@playwright/test'
-import { CARD, armMotion, cardLanded, control, crossLens, failedSave, fakeBluetooth, injectScene, slowCapture, throttleCpu, writes } from './dispenserRig'
+import { CARD, armMotion, cardLanded, control, crossLens, failedSave, fakeBluetooth, injectScene, slowCapture, stretchWaits, throttleCpu, writes } from './dispenserRig'
+import type { Reply } from './dispenserRig'
+import { LANDING_WAIT_MS, SAVE_WAIT_MS } from '../src/dealer'
 
 /* THE DISPENSER'S BROWSER HALF, in a real browser against the real capture screen. The unit tier
  * (`unit/dispenser.unit.ts`) holds the loop against tcg-dealer's recorded sequences; this file
@@ -73,9 +75,9 @@ async function stubWire(page: Page): Promise<void> {
 }
 
 /** Camera picked, optionally a box picked, motion armed, scene injected, dispenser connected. */
-async function ready(page: Page, withBox: boolean, manual = false): Promise<void> {
+async function ready(page: Page, withBox: boolean, manual = false, script?: Reply[][]): Promise<void> {
   await throttleCpu(page)
-  await fakeBluetooth(page)
+  await fakeBluetooth(page, script)
   await stubWire(page)
   await page.goto('/#/capture')
   await expect(page.getByLabel('Rig')).toBeVisible()
@@ -158,6 +160,80 @@ test('a fire while the previous save is still out is photographed, not swallowed
   await expect(page.locator('.capture-controls').getByText(/not photographed|Resume captures first/)).toHaveCount(0)
   await expect(control(page, 'Stop dispenser')).toBeVisible()
   await control(page, 'Stop dispenser').click()
+})
+
+/* A WAITING START COUNTS AS DEALING FOR THE SHUTTER. Stop then Start with card 2 in the air while card 1 is still
+ * saving: card 2 was dealt, so its photo is taken, and nothing is pushed on it first. Every press and the device's
+ * word come in one turn of the page, well inside the 1 s that a stopped push is waited for. */
+test('Stop then Start with a card in the air and a save still out: that card is photographed before the next push', async ({ page }) => {
+  await ready(page, true, false, [[done(CARD)], []])
+  const wire = await slowCapture(page, 0)
+  wire.hold()
+  const start = control(page, 'Start dispenser')
+  await expect(start).toBeEnabled({ timeout: 5_000 })
+  await start.click()
+  await expect.poll(wire.posts, { timeout: 8_000 }).toBe(1) // card 1 is photographed and its save is out
+  await expect.poll(async () => (await writes(page)).filter((w) => w === 'MOTOR:START').length).toBe(2)
+  const button = await control(page, 'Stop dispenser').elementHandle()
+  const pushes = await page.evaluate(
+    async ([toggle, level]) => {
+      const drawn = () => new Promise((done) => window.requestAnimationFrame(() => window.requestAnimationFrame(done)))
+      const press = toggle as HTMLElement
+      press.click() // Stop
+      await drawn()
+      press.click() // Start
+      await drawn()
+      const w = window as unknown as { __say: (word: string) => void; __writes: string[]; __scene: { path: number[] } }
+      w.__say('MOTOR:COMPLETE')
+      await drawn()
+      const sent = w.__writes.filter((x) => x === 'MOTOR:START').length
+      w.__scene.path = [...Array.from({ length: 10 }, (_, i) => 60 + i * 16), level as number] // card 2 lands
+      return sent
+    },
+    [button, CARD - 60] as const,
+  )
+  expect.soft(pushes, 'the next card was pushed before card 2 was photographed').toBe(2)
+  await expect.poll(() => keptIds(page), { message: 'card 2 is photographed behind save 1', timeout: 8_000 }).toBe(2)
+  await expect.poll(async () => (await writes(page)).filter((w) => w === 'MOTOR:START').length, { message: 'the waiting Start never went' }).toBe(3)
+  wire.release()
+  await control(page, 'Stop dispenser').click()
+})
+
+/* A START THAT WAITS SHOWS IT, AND CAN BE TAKEN BACK. The waits are stretched, so the stopped card is still owed its
+ * photo at each press. The first Start is left alone and goes at the photo, which proves that the photo releases a
+ * waiting Start. The second is pressed again, and the same kind of photo then pushes nothing. */
+test('a Start that waits for the stopped card shows busy, goes at the photo, and a second press takes it back', async ({ page }) => {
+  await stretchWaits(page, LANDING_WAIT_MS, SAVE_WAIT_MS)
+  await ready(page, true)
+  const wire = await slowCapture(page, 0)
+  const starts = async () => (await writes(page)).filter((w) => w === 'MOTOR:START').length
+  const start = control(page, 'Start dispenser')
+  const stop = control(page, 'Stop dispenser')
+  await expect(start).toBeEnabled({ timeout: 5_000 })
+  await start.click()
+  await cardLanded(page, 1) // the device's COMPLETE: card 1 is owed a photo from the Stop on
+  await stop.click()
+  await start.click()
+  // read well inside the stretched debt, so a button that shows nothing is still 'Start dispenser' when this fails
+  await expect(start, 'the wait does not show on the button').toHaveAttribute('data-busy', 'waiting', { timeout: 5_000 })
+  await expect(start, 'the wait is not announced').toHaveAttribute('aria-busy', 'true')
+  await sceneTo(page, CARD)
+  await expect.poll(wire.answered, { timeout: 8_000 }).toBe(1)
+  await expect(stop, 'the waiting Start never went').toBeVisible()
+  await expect.poll(starts).toBe(2)
+
+  await cardLanded(page, 2)
+  await stop.click()
+  await start.click()
+  await expect(start).toHaveAttribute('data-busy', 'waiting')
+  await start.click()
+  await expect(start, 'the second press did not take the Start back').not.toHaveAttribute('data-busy', { timeout: 5_000 })
+  await expect(start).not.toHaveAttribute('aria-busy')
+  await sceneTo(page, CARD - 40)
+  await expect.poll(wire.answered, { timeout: 8_000 }).toBe(2)
+  await afterPaint(page) // a released Start writes before the next frame
+  expect(await starts(), 'a Start that was taken back still pushed a card after the photo').toBe(2)
+  await expect(start).toBeVisible()
 })
 
 test('saves reach the server in capture order: card 2 is sent only after card 1 has answered', async ({ page }) => {
@@ -774,13 +850,15 @@ test('a dealing stop after one empty-stand settle offers Re-baseline, and gives 
 })
 
 /* The false alarm the test above must not buy: arming on an empty stand books one empty-stand
-   verdict, so a stop where nothing reached the lens (a jammed tray) must not blame the baseline. */
-test('a dealing stop with nothing past the lens says check the tray and offers no Re-baseline', async ({ page }) => {
+   verdict, so a stop where nothing reached the lens (an empty tray) must not blame the baseline.
+   Every push completes with no landing, so the run ends as an empty hopper. */
+test('a dealing stop with nothing past the lens runs out of cards and offers no Re-baseline', async ({ page }) => {
   await ready(page, true)
   const start = control(page, 'Start dispenser')
   await expect(start).toBeEnabled({ timeout: 5_000 })
   await start.click()
-  await expect(page.locator('.capture-controls').getByText(/no photo came/)).toBeVisible({ timeout: 10_000 })
+  // three empty pushes, each a COMPLETE and then the wait for a landing; the cap is well above that
+  await expect(page.locator('.capture-controls').getByText('Out of cards after 0', { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('.capture-stage-warn[role="alert"]').filter({ hasText: 'empty stand' })).toHaveCount(0)
 })
 
@@ -1205,5 +1283,93 @@ for (const behind of [true, false]) {
     await expect(warn, 'the card can be fed before the lost one').not.toContainText('Press Section again first')
     expect(wire.posts(), 'card 2 was sent').toBe(2)
     expect(writesMade.opened()).toBe(0)
+  })
+}
+
+/* ONE DEALT CARD, ONE ROW, through every small fault of the owner's two dispenser sittings. The fake device moves the
+ * drawn stand itself as it replies, so no step here races the dealer's clock. */
+const done = (lands?: number, at = 420): Reply => ({ word: 'MOTOR:COMPLETE', at, lands })
+const gaveUp: Reply[] = [{ word: 'MOTOR:END', at: 500 }]
+const SITTING: Reply[][] = [
+  [done(170)],
+  // CLEARED: the push that moved no card shakes the one on the stand, and the dispenser tries again by itself
+  [{ word: 'MOTOR:CLEARED', at: 400, shakes: true }, done(110, 1_600)],
+  gaveUp, // END in mid-stack
+  [done(200)],
+  [{ word: 'MOTOR:COMPLETE', at: 900, shakes: true }], // a COMPLETE with no card, and the stand shaken
+  [done(130)],
+  gaveUp,
+  gaveUp,
+  gaveUp,
+]
+
+test('a run that meets CLEARED, an END in mid-stack, a COMPLETE with no card and a shake ends with one row a card', async ({ page }) => {
+  await ready(page, true, false, SITTING)
+  const wire = await slowCapture(page, 0) // registered after `stubWire`, so it answers: every save succeeds
+  const start = control(page, 'Start dispenser')
+  await expect(start).toBeEnabled({ timeout: 5_000 })
+  await start.click()
+  const said = page.locator('.capture-dealer-said')
+  await expect(said).toHaveText(/^Dealing/)
+  await expect(said).not.toHaveText(/^Dealing/, { timeout: 45_000 }) // the run is over, however it ended
+  const pushes = (await writes(page)).filter((w) => w === 'MOTOR:START').length
+  // one string, so a red names all three
+  expect(`${await said.textContent()} | pushes ${pushes} | rows ${wire.posts()}`, 'the run did not end with one row a card')
+    .toBe(`Out of cards after 4 | pushes ${SITTING.length} | rows 4`)
+})
+
+/* A PRESS IS NO SIGNAL FROM THE CAMERA. The press and the device's END come in one turn of the page, right after
+ * Stop, so both are well inside the time the stopped push is still waited for. */
+test('a Capture press after Stop with a push out counts no card when the device says END', async ({ page }) => {
+  await ready(page, true, false, [[]])
+  const start = control(page, 'Start dispenser')
+  await expect(start).toBeEnabled({ timeout: 5_000 })
+  await start.click()
+  const stop = await control(page, 'Stop dispenser').elementHandle()
+  const shutter = await page.locator('.capture-shutter').elementHandle()
+  await page.evaluate(
+    async ([halt, press]) => {
+      ;(halt as HTMLElement).click()
+      await new Promise((drawn) => window.requestAnimationFrame(() => window.requestAnimationFrame(drawn)))
+      ;(press as HTMLElement).click()
+      ;(window as unknown as { __say: (word: string) => void }).__say('MOTOR:END')
+    },
+    [stop, shutter],
+  )
+  await expect(page.locator('.capture-dealer-said')).toHaveText('Stopped after 0 cards')
+  expect(capturePosts).toBe(0)
+})
+
+/* MOVEMENT TOO SMALL TO BE A LANDING, ONTO THE SAME PICTURE, proves no card only when nothing was pushed. After a
+ * push's COMPLETE it may be a card, so nothing is pushed on it. */
+test('a push that only jolts the card on the stand ends in the no-photo stop, not in another push', async ({ page }) => {
+  await ready(page, true, false, [[done(170)], [{ word: 'MOTOR:COMPLETE', at: 420, jolts: true }], gaveUp, gaveUp, gaveUp])
+  const wire = await slowCapture(page, 0)
+  const start = control(page, 'Start dispenser')
+  await expect(start).toBeEnabled({ timeout: 5_000 })
+  await start.click()
+  const said = page.locator('.capture-dealer-said')
+  await expect(said).toHaveText(/^Dealing/)
+  await expect(said).not.toHaveText(/^Dealing/, { timeout: 30_000 }) // the run is over, however it ended
+  const pushes = (await writes(page)).filter((w) => w === 'MOTOR:START').length
+  expect(`${await said.textContent()} | pushes ${pushes} | rows ${wire.posts()}`, 'a card was pushed on top of what may be a card')
+    .toBe('Stopped: no photo came after the last card. Check the tray. | pushes 2 | rows 1')
+})
+
+/* THE CAMERA'S EXPOSURE IS NO CARD. It steps 1.4x over the card on the stand as a push that moved none is answered.
+ * The card stays at 110, so the step clips no band. */
+for (const word of ['MOTOR:END', 'MOTOR:COMPLETE']) {
+  test(`an exposure step during an empty push that ends in ${word} counts no card`, async ({ page }) => {
+    await ready(page, true, false, [[done(110)], [{ word, at: 500, exposes: 1.4 }], gaveUp, gaveUp, gaveUp])
+    const wire = await slowCapture(page, 0)
+    const start = control(page, 'Start dispenser')
+    await expect(start).toBeEnabled({ timeout: 5_000 })
+    await start.click()
+    const said = page.locator('.capture-dealer-said')
+    await expect(said).toHaveText(/^Dealing/)
+    await expect(said).not.toHaveText(/^Dealing/, { timeout: 30_000 }) // the run is over, however it ended
+    const pushes = (await writes(page)).filter((w) => w === 'MOTOR:START').length
+    expect(`${await said.textContent()} | pushes ${pushes} | rows ${wire.posts()}`, 'the exposure step was taken for a card')
+      .toBe('Out of cards after 1 | pushes 4 | rows 1')
   })
 }
