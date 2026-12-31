@@ -1297,8 +1297,13 @@ class Market:
         stale = self._cached(slug, float("inf")) if catalog else None
         if stale is not None and slug in self._attempted and not self._stale_retry_due(slug):
             return stale
+        # A NEW `Market` OWES THE HOST'S `Retry-After` TOO: the next press builds one, and the host asked
+        # to be left alone. It owes no courtesy gap before its first call.
+        gap = net.retry_after(url)
         if self.requests and self._courtesy_delay and not net.unanswered(url):
-            time.sleep(max(self._courtesy_delay, net.retry_after(url)))
+            gap = max(self._courtesy_delay, gap)
+        if gap > 0:
+            time.sleep(gap)
         self._attempted[slug] = self._now()
         self.requests += 1
         try:

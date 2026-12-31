@@ -252,6 +252,19 @@ def known_sets(game: str) -> Tuple[str, ...]:
     return tuple(names)
 
 
+def read_every_export() -> None:
+    """Read every game's set names once. The server does it at start, on its own thread, so no
+    set-hinted capture waits for the first read of a whole export folder."""
+    from store import files
+
+    try:
+        games_held = [path.name for path in (files.inventory_dir() / files.EXPORTS_DIRNAME).iterdir()]
+    except OSError:
+        return  # nothing was ever fetched
+    for game in sorted(games_held):
+        known_sets(game)
+
+
 # EACH EXPORT'S SET NAMES, ONCE PER FILE VERSION. Every set-hinted capture asks `known_sets`.
 # Without this, a folder of 76 Riftbound exports was parsed whole on every such save, about
 # 3.4 s each. The names are small, so they are kept for every file (`store/files.py`'s `FileMemo`).

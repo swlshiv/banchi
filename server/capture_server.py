@@ -960,7 +960,7 @@ CONFIRM_FIELDS = ("undo", "cid")
 # second `/unsold` path, because the two are one control on screen with one undo window
 # (docs/DESIGN.md: undo present on every mark-sold, at least 10 seconds), and splitting them
 # would let a client reach the reversal without ever having been told what it reverses.
-SOLD_FIELDS = ("undo", "still_here", "cid", "state_at")
+SOLD_FIELDS = ("undo", "still_here", "cid", "state_at", "press_id")
 
 # The retirement's whole body (D26). The recording direction carries `reason` — required,
 # one of `master.RETIRE_REASONS` — and `{"undo": true}` reverses. One route rather than a
@@ -1241,7 +1241,7 @@ ORDER_WALK_PLAN_FIELDS = ("keys", "cost")
 # It is optional in both directions, because an undo has to put the same facts back.
 # It has no length limit: a list that only redraws rows never refuses a sale or its undo, and a
 # cut list would leave wrong card numbers on the rows past the cut.
-ORDER_PULL_FIELDS = ("source", "number", "sku", "targets", "undo", "refresh")
+ORDER_PULL_FIELDS = ("source", "number", "sku", "targets", "undo", "refresh", "press_id")
 ORDER_PULL_UNDO_FIELDS = ("undo", "targets", "refresh")
 ORDER_PULL_TARGET_FIELDS = ("box", "index", "cid", "state_at")
 ORDER_PULL_REFRESH_FIELDS = ("box", "index")
@@ -1478,6 +1478,9 @@ SKU_BOUND = "sku_bound"
 SKU_UNBOUND = "sku_unbound"
 IDENTITY_CONFIRMED = queues.IDENTITY_CONFIRMED
 IDENTITY_CONFIRM_UNDONE = "identity_confirm_undone"
+# `via` ON THOSE LINES AND ON `sku_corrected` SAYS REVIEW'S ANSWER ROUTE WROTE THEM, so its Undo takes
+# back its own write and never one pressed on Inventory (`_reverse_disputed_answer`).
+VIA_REVIEW = "review"
 # `Inventory.restore_identity`'s OWN default-shaped event name — `bind_sku`'s `sku_bound`,
 # mirrored for the reversal direction: `_reverse_answer` and `_reverse_correction` each
 # call `restore_identity` with this generic name, then write their OWN richer event
@@ -9890,6 +9893,7 @@ def _answer_listing_disputed(
             snapshot.inventory, IDENTITY_CONFIRMED, key, sku=sku,
             restores_to=full_snapshot,
             queues_closed=[name for name, done in cleared.items() if done],
+            via=VIA_REVIEW,
         )
         held = _listing_hold(snapshot, card)
         return {
@@ -9928,6 +9932,7 @@ def _answer_listing_disputed(
         old_sku=result["previous_sku"],
         stamps=result["stamps_before"],
         queues_closed=[name for name, done in cleared.items() if done],
+        via=VIA_REVIEW,
     )
     held = _listing_hold(snapshot, card)
     return {
@@ -9945,6 +9950,37 @@ def _answer_listing_disputed(
         "review_cleared": cleared[queues.MAIN],
         "parked_cleared": cleared[queues.PARKED],
         "card": _card_row(snapshot.inventory, box, index, card, snapshot.skus),
+    }
+
+
+def _reverse_disputed_answer(box: int, index: int, cid) -> Optional[dict]:
+    """Take back a `listing_disputed` answer through the reversal of the write it made: a confirm
+    (`_reverse_confirm`) or a correction (`_reverse_correction`), each of which reopens its
+    question. None where the card does not stand as such an answer left it: the ordinary reversal
+    then judges it. Only a line this route wrote counts (`via`), so it never takes back a confirm
+    or a correction pressed on Inventory."""
+    key = master.position_key(box, index)
+    store = Store()
+    card = store.read().inventory.cards.get(key)
+    if card is None or card.state in master.TERMINAL_STATES or card.bound_by not in ("confirm", "correction"):
+        return None
+    try:
+        events = store.history_at(key)
+    except (files.StoreError, OSError, ValueError):
+        return None  # `_reverse_answer` reads it again and says why it will not read
+    if card.bound_by == "confirm":
+        reverse, event = _reverse_confirm, _confirm_event(events, key)
+    else:
+        reverse, event = _reverse_correction, _correction_event(events, key)
+    if event is None or event.get("via") != VIA_REVIEW or str(event.get("sku") or "") != str(card.sku or ""):
+        return None
+    body = reverse(box, index, cid)
+    reopened = event.get("queues_closed") or ()
+    return {
+        **body,
+        "restores_to": None,
+        "review_reopened": queues.MAIN in reopened,
+        "parked_reopened": queues.PARKED in reopened,
     }
 
 
@@ -10065,7 +10101,8 @@ def do_review_answer(box: int, index: int, payload: dict) -> dict:
     undo = _optional_flag(payload, "undo", "undo_invalid")
     if undo:
         _reject_unknown(payload, UNDO_FIELDS)
-        return _reverse_answer(box, index, payload.get("cid"))
+        disputed = _reverse_disputed_answer(box, index, payload.get("cid"))
+        return disputed if disputed is not None else _reverse_answer(box, index, payload.get("cid"))
 
     _reject_unknown(payload, ANSWER_FIELDS)
     # D77. Opt-in, per request, and only this route ever passes it.
@@ -11202,7 +11239,7 @@ def _reverse_correction(box: int, index: int, cid) -> dict:
             key,
             withdrew=withdrawn,
             restored=pair,
-            reclaimed=reclaimed,
+            reclaimed=reclaimed or None,
         )
 
         body = {
@@ -12214,9 +12251,13 @@ def _order_built_on(snapshot, held_key: str, position_key: Optional[str] = None)
 
 
 def _sell(
-    snapshot, box: int, index: int, undo: bool, still_here: bool = False, sold_at: Optional[str] = None
+    snapshot, box: int, index: int, undo: bool, still_here: bool = False, sold_at: Optional[str] = None,
+    press_id: Optional[str] = None,
 ) -> dict:
     """`do_mark_sold`'s whole body against an ALREADY-OPEN snapshot.
+
+    `press_id` is the id the screen gave the press that sells. The card keeps it until the sale is
+    reversed.
 
     `sold_at` is when the sale happened, the order's `placed_at`, for a copy an order holds. With
     none, a sale is this press and an undo reads the time the card was marked (`Listing.sale`).
@@ -12315,6 +12356,8 @@ def _sell(
             f"{join.said_place(snapshot.inventory, box, index)} changed while it was being saved. Try again, "
             "and if it repeats, make sure no other job is using the inventory.",
         )
+    # WHOSE SALE THIS IS. A screen whose reply was lost knows its own sale by the id it sent.
+    card.press_id = None if undo else press_id
 
     # THE SALE MOVES THE SKU'S `live` COUNT, WHICH IS THE HALF OF A SALE THAT USED TO BE
     # FREE. Until v2 a sold copy simply stopped wearing `live`, so the number of live
@@ -12497,7 +12540,10 @@ def do_mark_sold(box: int, index: int, payload: dict, *, wire: bool = False) -> 
             raise BadRequest(HTTPStatus.CONFLICT, "sale_built_on", built_on)
 
         # A COPY AN ORDER HOLDS SOLD WHEN THE ORDER WAS PLACED, so its undo names that time.
-        body = _sell(snapshot, box, index, undo, still_here, _order_sold_at(snapshot.ledger, holder))
+        body = _sell(
+            snapshot, box, index, undo, still_here, _order_sold_at(snapshot.ledger, holder),
+            press_id=_optional_text(payload, "press_id"),
+        )
 
         released = None
         # THE OPUS REVIEW ROUND, FINDING #4: `order_released` alone answers `null` for TWO
@@ -17199,7 +17245,11 @@ def do_order_pull(payload: dict, *, wire: bool = False) -> dict:
         order = snapshot.ledger.get(key)
         sold_at = order.placed_at if order is not None else None
         sales = [
-            _sell(snapshot, entry["box"], entry["index"], undo, sold_at=sold_at) for entry in prepared
+            _sell(
+                snapshot, entry["box"], entry["index"], undo, sold_at=sold_at,
+                press_id=_optional_text(payload, "press_id"),
+            )
+            for entry in prepared
         ]
 
         # ------------------------------------------------------------- phase three
@@ -20331,6 +20381,8 @@ def serve(host: str = HOST, port: int = PORT) -> None:
         pipeline_routes.stock_setup_loop()
 
     threading.Thread(target=_stock_setup, daemon=True, name="stock-setup").start()
+    # THE SET NAMES OF EVERY EXPORT, read now so the first set-hinted capture does not wait for them.
+    threading.Thread(target=setnames.read_every_export, daemon=True, name="set-names").start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

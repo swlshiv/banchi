@@ -1,1 +1,0 @@
-- disputed-answer-no-undo: `server/capture_server.py` `_answer_listing_disputed` writes a `sku_corrected` or `identity_confirmed` line and no `answered` line, but offers `restores_to`. The review Undo then refuses, with `answer_origin_unknown` or `not_answered`, so the Undo the screen offered never works.

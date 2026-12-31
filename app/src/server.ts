@@ -2023,8 +2023,11 @@ export async function answerReviewGroup(
 /** The sale an undo takes back, as its wire field. A card with no `state_at` names none. */
 const saleNamed = (at: SaleAim) => (typeof at.state_at === 'string' ? { state_at: at.state_at } : {})
 
-async function sale(at: SaleAim, undo: boolean, stillHere = false): Promise<SaleResult> {
-  const body = stillHere ? { still_here: true, ...saleNamed(at) } : undo ? { undo: true, ...saleNamed(at) } : {}
+/* The press that sells names itself, and the sold card keeps the name. */
+const pressNamed = (pressId?: string) => (pressId === undefined ? {} : { press_id: pressId })
+
+async function sale(at: SaleAim, undo: boolean, stillHere = false, pressId?: string): Promise<SaleResult> {
+  const body = stillHere ? { still_here: true, ...saleNamed(at) } : undo ? { undo: true, ...saleNamed(at) } : pressNamed(pressId)
   return (await cardWrite('inventory', at, '/sold', body)) as SaleResult
 }
 
@@ -2039,9 +2042,12 @@ async function sale(at: SaleAim, undo: boolean, stillHere = false): Promise<Sale
  * READ `restores_to` ON THE ANSWER BEFORE DRAWING AN UNDO. It is null when the store's history
  * cannot say what state this card was in before the sale, and a null there is the server
  * telling the caller in advance that the reversal below will refuse.
+ *
+ * `pressId`, where given, is kept on the sold card (`InventoryCard.press_id`): a caller whose reply
+ * is lost reads it back and knows the sale is its own.
  */
-export function markSold(at: CardAim): Promise<SaleResult> {
-  return sale(at, false)
+export function markSold(at: CardAim, pressId?: string): Promise<SaleResult> {
+  return sale(at, false, false, pressId)
 }
 
 /**
@@ -3087,15 +3093,21 @@ const pricingTables = new Map<string, { at: number; table: PricingPayload }>()
 
 /* THE STORE'S HELD MARKET FOR CARDS WITH NO RUN, which have no run table. One read answers every SKU asked with it,
  * kept until a write and for as long as a run table is. */
-const heldPrices = new Map<string, { at: number; price: string | null }>()
+const heldPrices = new Map<string, { at: number; price: HeldPrice | null }>()
+
+/** A held market figure and the UNIX second it was read, or null where the answer carries no time for it. */
+export type HeldPrice = { market: string; readAt: number | null }
 
 /** The reading the store holds for a SKU, never an archive figure: the band draws the same figure for a card with a run.
  *  A `live` answer with no `reading` of its own is that reading. */
-const readingOf = (entry: SoldPriceEntry | undefined): string | null =>
-  entry === undefined ? null : (entry.reading ?? (entry.source === 'live' ? entry.market : null))
+const readingOf = (entry: SoldPriceEntry | undefined): HeldPrice | null => {
+  if (entry === undefined) return null
+  if (entry.reading !== undefined) return { market: entry.reading, readAt: entry.reading_at ?? null }
+  return entry.source === 'live' ? { market: entry.market, readAt: entry.at } : null
+}
 
 /** `sku`'s held market. When it is not kept yet, the one read asks for it and every SKU in `alongside` not kept either. */
-export async function getHeldPrice(sku: string, alongside: readonly string[]): Promise<string | null> {
+export async function getHeldPrice(sku: string, alongside: readonly string[]): Promise<HeldPrice | null> {
   const fresh = (one: string): boolean => {
     const held = heldPrices.get(one)
     return held !== undefined && Date.now() - held.at < PRICING_TABLE_TTL_MS
@@ -3929,7 +3941,7 @@ export async function getPriceTrends(run: string, skus: string[] = []): Promise<
  *  bucket (D219), its own calendar day as `at`; `source: 'live'` is a
  *  `readings` (D189) row, its own fetch/join moment as `at`. The two ages mean different
  *  things and neither is converted into the other. */
-export type SoldPriceEntry = { market: string; at: number; source: 'archive' | 'live'; reading?: string }
+export type SoldPriceEntry = { market: string; at: number; source: 'archive' | 'live'; reading?: string; reading_at?: number }
 
 /** `sku -> SoldPriceEntry`, for exactly the SKUs asked. A SKU neither table has ever priced
  *  is simply ABSENT, never a `null` — `do_pipeline_price_now`'s own contract, D277's
@@ -4912,8 +4924,10 @@ export async function pullCopy(
   line: { source: string; number: string; sku: string },
   targets: readonly PullTarget[],
   refresh: readonly PullRefresh[] = [],
+  pressId?: string,
 ): Promise<PullResult> {
   return pull({
+    ...pressNamed(pressId),
     /* camelCase in the argument, snake_case on the wire, HERE AND ONLY HERE — this module's
      * standing rule. The line is named field by field so a caller's wider row cannot put an
      * extra key on the wire, where `_reject_unknown` refuses the whole request. */

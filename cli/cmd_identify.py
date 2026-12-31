@@ -1507,15 +1507,32 @@ def _nothing_to_join(run_dir) -> bool:
         return False
 
 
-def _held_now(snapshot, items) -> str:
+def _unpriced_places(run_dir) -> frozenset:
+    """The places the join matched to a row with no market price, off the pricing table it wrote.
+    A table that will not read names none."""
+    from pipeline import pricing, tcgcsv
+
+    try:
+        rows = json.loads(run_dir.path(runs.PRICING).read_text("utf-8"))["skus"]
+    except (OSError, ValueError, KeyError):
+        return frozenset()
+    return frozenset(
+        master.position_key(at["box"], at["index"])
+        for row in rows if not pricing.has_market_data(tcgcsv.parse_price(row["snap"]["market"]))
+        for at in row["positions"]
+    )
+
+
+def _held_now(snapshot, items, unpriced=frozenset()) -> str:
     """Where the store holds these cards now, read back from the queues: "9 held for review, 2 in the
     main queue, 13 settled". The review queue IS the main queue, so the split is by reason: the two
     second-look reasons are "held for review", every other open entry is "in the main queue". Parked is
-    named only when a card is there. Settled is a card with no open entry in either queue.
+    named only when a card is there. Settled is a card with no open entry in either queue, unless it
+    is in `unpriced`: that one still needs a hand price, and is named as having no market price.
     A card with no position is looked up by its file key, which is how the join files it (no_position)."""
     from pipeline import routing
 
-    held = main = parked = 0
+    held = main = parked = no_price = 0
     for item in items:
         entry = snapshot.review.entries.get(item.key)
         away = snapshot.parked.entries.get(item.key)
@@ -1526,10 +1543,14 @@ def _held_now(snapshot, items) -> str:
                 main += 1
         elif away is not None and not away.cleared_by_human:
             parked += 1
+        elif item.key in unpriced:
+            no_price += 1
     parts = [f"{held} held for review", f"{main} in the main queue"]
     if parked:
         parts.append(f"{parked} parked")
-    parts.append(f"{len(items) - held - main - parked} settled")
+    parts.append(f"{len(items) - held - main - parked - no_price} settled")
+    if no_price:
+        parts.append(f"{no_price} with no market price")
     return ", ".join(parts)
 
 
@@ -3351,9 +3372,10 @@ def _run(args, say) -> int:
     elsewhere = not_joined in (NOT_WAITING, JOINING_ELSEWHERE)
     joined_already = not_joined == NOT_WAITING
     after_join = None if (nothing or (not_joined and not joined_already)) else store.read()
+    unpriced = frozenset() if after_join is None else _unpriced_places(run_dir)
 
     def held_card_where(cards) -> str:
-        return "held until join" if after_join is None else _held_now(after_join, cards)
+        return "held until join" if after_join is None else _held_now(after_join, cards, unpriced)
 
     reported = [i for i in banked if i.stage != STAGE_HELD]  # a held card is neither read nor failed
     answered = [i for i in reported if i.identification is not None]

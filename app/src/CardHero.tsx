@@ -164,7 +164,7 @@ export function finishWords(card: InventoryCard, finish: string | null | undefin
 /* ------------------------------------------------------------------------------ the market */
 
 export type MarketRead =
-  | { kind: 'table'; at: number | null; rows: Record<string, string | null>; cutoff: string | null; readings: Record<string, string> }
+  | { kind: 'table'; at: number | null; rows: Record<string, string | null>; cutoff: string | null; readings: Record<string, string>; readAt: Record<string, number> }
   | { kind: 'absent'; why: string }
 
 export function marketTable(payload: PricingPayload): MarketRead {
@@ -174,7 +174,7 @@ export function marketTable(payload: PricingPayload): MarketRead {
       rows[`${at.box}/${at.index}`] = priced.snap?.market ?? null
     }
   }
-  return { kind: 'table', at: payload.written_at ?? null, rows, cutoff: payload.held_market_cutoff ?? null, readings: payload.held_market_readings ?? {} }
+  return { kind: 'table', at: payload.written_at ?? null, rows, cutoff: payload.held_market_cutoff ?? null, readings: payload.held_market_readings ?? {}, readAt: payload.held_market_read_at ?? {} }
 }
 
 function marketText(card: InventoryCard, read: MarketRead | undefined): string {
@@ -395,15 +395,18 @@ export type UnreadFigure = { readonly retry: () => void; readonly busy: boolean 
  *  `#/inventory` and the `#/orders` walk draw the same figure from the same read. `price` is null while
  *  it loads and where neither a reading nor a run row exists for this card: the band draws a quiet dash
  *  and never a made-up figure. A failed read is not "no price": it comes back as `unread`. A pane that
- *  draws no band figures passes `drawn` false, and nothing is read. */
-export function useMarketPrice(card: InventoryCard, boxRows: readonly Row[], drawn: boolean): { price: number | null; unread: UnreadFigure | null; out: boolean } {
+ *  draws no band figures passes `drawn` false, and nothing is read. `at` is the UNIX second the drawn
+ *  price was read: the reading's own, or the run table's for its snapshot. */
+export function useMarketPrice(card: InventoryCard, boxRows: readonly Row[], drawn: boolean): { price: number | null; at: number | null; unread: UnreadFigure | null; out: boolean } {
   const { table, unread, out } = useMarketTable(card, boxRows, drawn)
-  if (table === null) return { price: null, unread, out }
+  if (table === null) return { price: null, at: null, unread, out }
   const latest = card.sku ? table.readings[card.sku] : undefined
   // A reading that is not a positive number (a fixture's 0, a blank) is no reading: the snapshot is drawn instead.
-  const raw = latest !== undefined && latest !== '' && Number(latest) > 0 ? latest : table.rows[`${card.box}/${card.index}`]
+  const read = latest !== undefined && latest !== '' && Number(latest) > 0
+  const raw = read ? latest : table.rows[`${card.box}/${card.index}`]
   const price = raw === null || raw === undefined ? NaN : Number(raw)
-  return { price: Number.isNaN(price) ? null : price, unread, out }
+  const at = read ? (table.readAt[card.sku!] ?? null) : table.at
+  return { price: Number.isNaN(price) ? null : price, at, unread, out }
 }
 
 /** THE GLINT'S TWO FIGURES, BOTH OUT OF THE READINGS TABLE: the card's price by `card.sku` and the
@@ -441,7 +444,8 @@ function useMarketTable(card: InventoryCard, boxRows: readonly Row[] | null, dra
             at: null,
             rows: {},
             cutoff: null,
-            readings: price ? { [sku!]: price } : {},
+            readings: price ? { [sku!]: price.market } : {},
+            readAt: price?.readAt ? { [sku!]: price.readAt } : {},
           })),
     key ?? '',
     drawn && key !== null,
@@ -464,7 +468,7 @@ export function inTopTenth({ price, cutoff }: { price: number | null; cutoff: nu
 
 /** On Hand and Live, the two lead figures. A group with no SKU has no listing, so it draws no Live
  *  figure and no ceiling: the store has nothing to report and the band must not invent it (D119). */
-function HeroLead({ figures, market, marketUnread }: { readonly figures: HeroFigures; readonly market: number | null; readonly marketUnread: UnreadFigure | null }) {
+function HeroLead({ figures, market, marketAt, marketUnread }: { readonly figures: HeroFigures; readonly market: number | null; readonly marketAt: number | null; readonly marketUnread: UnreadFigure | null }) {
   const { group, listedAt, cap } = figures
   const listing = group.sku !== null
   const live = forSale(group.listed.live, group.sold_here)
@@ -515,12 +519,16 @@ function HeroLead({ figures, market, marketUnread }: { readonly figures: HeroFig
           )}
         </div>
       ) : null}
-      {/* MARKET, beside Live: the price this card last read at, opening the product by SKU. A dash
-          where nothing has read one. A failed read says so in the figure's place and offers it again. */}
+      {/* MARKET, beside Live: the price this card last read at, with its age, opening the product by
+          SKU. A dash where nothing has read one. A failed read says so in the figure's place and offers
+          it again. */}
       {listing && group.sku !== null ? (
         <div className="browse-hero-fig">
           <span className="browse-hero-fig-label">
             <span className="bn-label">Market</span>
+            {marketUnread === null && market !== null && marketAt !== null ? (
+              <span className="browse-hero-age">{relativeDateShort(marketAt * 1000)}</span>
+            ) : null}
           </span>
           <span className="browse-hero-fig-value">
             {marketUnread !== null ? (
@@ -615,6 +623,7 @@ export function CardHeroHead({
   figuresEmpty = false,
   figuresNote = null,
   market = null,
+  marketAt = null,
   marketUnread = null,
   standDown,
   finish,
@@ -639,6 +648,8 @@ export function CardHeroHead({
   readonly figuresNote?: ReactNode
   /** The Market figure's price (`useMarketPrice`). */
   readonly market?: number | null
+  /** The UNIX second that price was read (`useMarketPrice`). */
+  readonly marketAt?: number | null
   /** Set when that price's read failed (`useMarketPrice`). */
   readonly marketUnread?: UnreadFigure | null
 }) {
@@ -733,7 +744,7 @@ export function CardHeroHead({
         )}
       </div>
       {figures != null ? (
-        <HeroLead figures={figures} market={market} marketUnread={marketUnread} />
+        <HeroLead figures={figures} market={market} marketAt={marketAt} marketUnread={marketUnread} />
       ) : figuresPending || figuresEmpty ? (
         <HeroLeadPending listing={card.sku !== null} empty={figuresEmpty && !figuresPending} note={figuresNote} />
       ) : null}
@@ -783,7 +794,7 @@ export function CardPane({ row, boxRows = [], game, dimmed = false, preChips, po
   /* A PANE THAT DRAWS NO BAND FIGURES READS NO PRICE: its caller passes neither `figures` nor `figuresPending`
      (the deleted boxes). Inventory passes `figures` from the first paint, null until its search lands, so the
      read starts with the card. */
-  const { price: market, unread, out } = useMarketPrice(row.card, boxRows, figures !== undefined || figuresPending === true)
+  const { price: market, at: marketAt, unread, out } = useMarketPrice(row.card, boxRows, figures !== undefined || figuresPending === true)
   const marketUnread: UnreadFigure | null =
     unread === null
       ? null
@@ -810,7 +821,7 @@ export function CardPane({ row, boxRows = [], game, dimmed = false, preChips, po
       data-dimmed={dimmed ? 'true' : undefined}
       inert={dimmed}
     >
-      <CardHeroHead card={row.card} game={game} preChips={preChips} postChips={postChips} actions={actions} figures={figures} figuresPending={figuresPending} figuresEmpty={figuresEmpty} figuresNote={figuresNote} market={market} marketUnread={marketUnread} standDown={standDown} finish={finish} />
+      <CardHeroHead card={row.card} game={game} preChips={preChips} postChips={postChips} actions={actions} figures={figures} figuresPending={figuresPending} figuresEmpty={figuresEmpty} figuresNote={figuresNote} market={market} marketAt={marketAt} marketUnread={marketUnread} standDown={standDown} finish={finish} />
       {queued}
       {/* `detail` IS THE COPIES COLUMN. `#/inventory` and the `#/orders` walk both pass it (the walk
           hands in its copy rows). A caller that omits it gets the head, the band and the photograph

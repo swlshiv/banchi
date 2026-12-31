@@ -1271,9 +1271,12 @@ def _send_keys(captures: Sequence["sidecar.Capture"]) -> List[str]:
 
 
 UNREADABLE_CLAIM_SENTENCE = "Sending stopped because one saved record cannot be read. Nothing was sent."
-# A count and a cost check were asked for, not a send, so each says what it could not do.
+# A count, a cost check and a paid read are not sends, so each says what it could not do.
 UNCOUNTED_CLAIM_SENTENCE = "The waiting cards were not counted because one saved record cannot be read."
-UNCOSTED_CLAIM_SENTENCE = "The cost was not checked because one saved record cannot be read."
+UNCOSTED_CLAIM_SENTENCE = "The cost was not checked because one saved record cannot be read. Release the record on Runs."
+UNSTARTED_CLAIM_SENTENCE = (
+    "The read did not start because one saved record cannot be read. Nothing was paid. Release the record on Runs."
+)
 
 
 def _unreadable_claim_sentence(exc: Exception, sentence: str = UNREADABLE_CLAIM_SENTENCE) -> str:
@@ -2832,7 +2835,7 @@ def do_pipeline_identify(payload: dict) -> Tuple[HTTPStatus, dict]:
     # spawn, and its job is to answer the ordinary double-click AT THE PRESS with a sentence
     # instead of with a dead run on the screen.
     with _PRESS_LOCK:
-        conflict = _claim_conflict(captures)
+        conflict = _claim_conflict(captures, unreadable=UNSTARTED_CLAIM_SENTENCE)
         if conflict is not None:
             # A claim names its unlock, on the condition that its holder is gone. A send being collected does not,
             # since its release is refused, and a starting read holds no claim to unlock.
@@ -3819,7 +3822,7 @@ def do_pipeline_pricing(name: str, reads: Optional[_PricingReads] = None) -> dic
         answers = None
     _floor_presets(pricing.get("skus") or [], floor)
     _rule_prices(pricing.get("skus") or [], book, directory.name)
-    held_cutoff, held_readings = _held_market(
+    held_cutoff, held_readings, held_read_at = _held_market(
         (str(row.get("sku")) for row in pricing.get("skus") or [] if row.get("sku")),
         reads if reads is not None and reads.snapshot is not None else None,
     )
@@ -3832,6 +3835,8 @@ def do_pipeline_pricing(name: str, reads: Optional[_PricingReads] = None) -> dic
         # never pulls every price to rank them (`pipeline/holdings.py:held_market_cutoff`).
         "held_market_cutoff": held_cutoff,
         "held_market_readings": held_readings,
+        # THE SECOND EACH OF THOSE FIGURES WAS READ: a screen never draws a market price with no age.
+        "held_market_read_at": held_read_at,
         # WHEN THIS TABLE WAS WRITTEN, WHICH IS THE ONLY AGE THIS SERVER CAN HONESTLY GIVE A
         # PRICE. `cli/cmd_join.py` rewrites `pricing.json` on every join, so its mtime is the
         # moment a join last read an export — and every figure under `snap` came out of that
@@ -3876,13 +3881,14 @@ def _row_snap_at(fetched_at: Dict[str, int], row: dict) -> Optional[int]:
 
 def _held_market(
     skus: Iterable[str], reads: Optional[_PricingReads] = None
-) -> Tuple[Optional[str], Dict[str, str]]:
-    """`(held_market_cutoff, held_market_readings)` from ONE lock-free read of the store.
+) -> Tuple[Optional[str], Dict[str, str], Dict[str, int]]:
+    """`(held_market_cutoff, held_market_readings, held_market_read_at)` from ONE lock-free read of
+    the store.
 
     The cutoff is `holdings.held_market_cutoff` as a string, or None. The readings are
     `{sku: market}` for the SKUs asked about that the readings table holds a figure for, so the
     screen compares a card's price to the cutoff out of the SAME table that built it, never out
-    of a run's snapshot. NEVER RAISES: a store that cannot be read costs the glint and not the
+    of a run's snapshot. `read_at` is `{sku: unix second}` of each of those figures. NEVER RAISES: a store that cannot be read costs the glint and not the
     table, the same posture as `_relabel_positions`. Figures are `str()` of what the table holds,
     exact like every price on this wire."""
     try:
@@ -3894,13 +3900,17 @@ def _held_market(
             raw = holdings.held_market_cutoff(snapshot.inventory, entries)
             cutoff = None if raw is None else str(raw)
     except (files.StoreError, OSError, ValueError, TypeError):
-        return None, {}
+        return None, {}, {}
     found = {
-        str(sku): str(entries[str(sku)].market)
+        str(sku): entries[str(sku)]
         for sku in skus
         if str(sku) in entries and entries[str(sku)].market not in (None, "")
     }
-    return cutoff, found
+    return (
+        cutoff,
+        {sku: str(reading.market) for sku, reading in found.items()},
+        {sku: int(reading.at) for sku, reading in found.items()},
+    )
 
 
 # ----------------------------------------------------------- the cross-run worklist (D86)
@@ -5886,7 +5896,8 @@ def do_pipeline_price_now(skus: Sequence[str]) -> dict:
     archived bucket's `at` is the last calendar day the bucket covers, and a `readings` row's `at`
     is the moment something last fetched or joined it. `reading` is the `readings` row's own
     figure wherever one is held, whichever table answered: the inventory band draws that one
-    for a card with no run, as it does for a card with one.
+    for a card with no run, as it does for a card with one. `reading_at` is that figure's own
+    second, so a screen never gives it the archive's.
 
     A STORE THAT CANNOT BE READ REFUSES THE REQUEST, NEVER ANSWERS NO PRICE: the store is read once
     and nothing here catches, so the server answers with the store's own refusal and the page keeps
@@ -5905,7 +5916,7 @@ def do_pipeline_price_now(skus: Sequence[str]) -> dict:
         said = _market_now(held, snapshot.archive.for_sku(sku))
         if said is not None:
             if held is not None and held.market:
-                said["reading"] = held.market
+                said.update(reading=held.market, reading_at=held.at)
             out[sku] = said
     return {"prices": out}
 
@@ -10008,7 +10019,10 @@ def _game_catalog(group: List[str], game: str) -> Tuple[Optional[str], str]:
     lacks its cards. Each run's scope is the one `_scope_for_run` already decides from its claims
     (D65, D76, D170): equal scopes ask as the first run would; a run that needs the whole category
     makes the request the category (a width its own claims already earned); otherwise the request
-    names the union of the set ids. Nothing here widens past what a run's own scope asked for."""
+    names the union of the set ids. Nothing here widens past what a run's own scope asked for.
+
+    RAISES the one refusal that is a wait and not a failure: a card with no set hint where the whole
+    category is too wide to ask for (D170). The owner's set hint ends it."""
     try:
         sets = {tuple(_scope_for_run(_open_run(name), {"game": game})[0].set_ids) for name in group}  # type: ignore[attr-defined]
         payload = _union_payload(sets)
@@ -10016,9 +10030,20 @@ def _game_catalog(group: List[str], game: str) -> Tuple[Optional[str], str]:
         many = len(_run_games(group[0])) > 1
         return do_pipeline_export(group[0], {**payload, "game": game, "refresh": True, **({"partial": True} if many else {})})["file"], ""
     except PipelineRefusal as refusal:
+        if refusal.code == "export_needs_set_hint":
+            raise
         return None, str(refusal)
     except tcg_export.FetchRefusal as refusal:
         return None, str(refusal)
+
+
+def _step_note(failures: Sequence[str], waits: Sequence[str] = ()) -> str:
+    """A refresh step's one message: the first failure and how many others failed, else the first wait."""
+    if len(failures) < 2:
+        return next(iter((*failures, *waits)), "")
+    first, more = failures[0], len(failures) - 1
+    stop = "" if first.endswith((".", "!", "?")) else "."
+    return f"{first}{stop} {more} more {'failure' if more == 1 else 'failures'} in this step."
 
 
 def do_prices_refresh(
@@ -10092,6 +10117,7 @@ def _prices_refresh_steps(
     runs += [name for name in also if name not in runs]
     fetched: Dict[str, List[str]] = {}
     problems: List[str] = []
+    waits: List[str] = []
     by_game: Dict[str, List[str]] = {}
     wanted: Dict[str, int] = {}
     for name in runs:
@@ -10103,7 +10129,11 @@ def _prices_refresh_steps(
     # contributes its sets to each game's request, and every run is joined against the files of
     # all its games.
     for game, group in by_game.items():
-        file, problem = _game_catalog(group, game)
+        try:
+            file, problem = _game_catalog(group, game)
+        except PipelineRefusal as refusal:  # a card waits for its set hint (D170): the step stays good
+            waits.append(str(refusal))
+            continue
         if file is None:
             problems.append(problem)
         else:
@@ -10112,7 +10142,7 @@ def _prices_refresh_steps(
     fetched = {name: found for name, found in fetched.items() if len(found) == wanted[name]}
     pricerefresh.note_step(
         "catalog", not problems and not unreadable, runs=len(runs), fetched=len(fetched),
-        message=unreadable or (problems[0] if problems else ""),
+        message=unreadable or _step_note(problems, waits),
     )
 
     # 3. join every run whose catalog arrived. A re-join is free and re-runnable, and a typed
@@ -10146,7 +10176,7 @@ def _prices_refresh_steps(
             said = ((_read_match(_open_run(name)) or {}).get("problem") or {}).get("message") or "its last match left a problem."
             held.append(f"A match waits on its own problem until it is retried: {said}")
     pricerefresh.note_step(
-        "join", not trouble, runs=len(fetched) + len(waiting), joined=joined, message=(trouble + held)[0] if trouble or held else ""
+        "join", not trouble, runs=len(fetched) + len(waiting), joined=joined, message=_step_note(trouble, held)
     )
 
     # 4. the sales history, last, because it is the slow one.

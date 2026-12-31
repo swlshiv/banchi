@@ -30,6 +30,7 @@ import {
   getInventoryBox,
   getOrders,
   markSold,
+  newCaptureId,
   previewUrl,
   placeSentence,
   positionLabel,
@@ -231,6 +232,9 @@ type Sellable = {
   order: OrderRef | null
   /** Set on a card this screen sold: the time of that sale (`state_at`), which its Undo names. */
   stateAt?: string | null
+  /** The id of the press that sent this card's sale. The sold card keeps it, so a sale with no answer that is read
+   *  back as sold is known as his, or not. */
+  pressId?: string
 }
 
 /** A sale this session recorded, and what can still be done about it.
@@ -1183,8 +1187,8 @@ function underWords(sale: Sale, offer: Offer): string {
   return why === 'unconfirmed' ? alsoUnconfirmed(sale.card) : sheetWords(why, named(sale.card), searching, offer)
 }
 
-/** His press got no answer, and the card now shows sold. Nothing says whose press sold it: no Undo, which could
- *  reverse another person's sale, and no order number, which that sale may not have filled. One read can settle more
+/** His press got no answer, and the card now shows sold without the id that press sent. Nothing says his press sold
+ *  it: no Undo, which could reverse another person's sale, and no order number, which that sale may not have filled. One read can settle more
  *  than one press and one receipt stands at a time, so this one names them all: `also` sold too, and `open` got no
  *  answer and are not sold. */
 function unprovenSale(card: Sellable, also: readonly Sellable[] = [], open: readonly Sellable[] = []): Omit<Sale, 'day'> {
@@ -1518,6 +1522,17 @@ export function Fulfillment() {
   }, [])
 
   const reread = useCallback(() => setReads((n) => n + 1), [])
+
+  /* A new try at a card leaves its last one nothing to say. What a receipt says of other cards stays. */
+  const forgetLastTry = useCallback((card: Sellable) => {
+    const another = (spoken: Sellable) => spoken.key !== card.key
+    setSales((held) =>
+      held.flatMap((standing) => {
+        if (standing.speaksOf !== undefined) return respoken(standing, standing.speaksOf, another, another)
+        return standing.receiptOnly === true && !another(standing.card) ? [] : [standing]
+      }),
+    )
+  }, [])
   /* EVERY WRITE'S RE-READ (`afterWrite`, D73): a sale or an undo re-reads the cards and the orders whatever it came to,
    * a refusal and a 5xx included, because a write that got no answer may still have committed. The counter bump is
    * the whole re-read: both reads below depend on `reads`. */
@@ -1583,6 +1598,8 @@ export function Fulfillment() {
         /* The sales with no answer: a card that now shows sold has left, by his press or another's. A read that shows it
            on hand ends the watch. After a reload one more read is allowed, as the request it cut may still be running. */
         const sold: Sellable[] = []
+        /* The sales that are his: the sold card keeps the id his press sent. */
+        const mine: Sellable[] = []
         /* The presses this read does not find sold, and whether any of them is still to be said. */
         const open: Sellable[] = []
         let unsaid = false
@@ -1596,7 +1613,8 @@ export function Fulfillment() {
           }
           const row = inventory.cards[card.key]
           if (row?.state === 'sold' && (card.cid === null || row.cid === card.cid)) {
-            sold.push(card)
+            if (card.pressId !== undefined && row.press_id === card.pressId) mine.push({ ...card, stateAt: row.state_at })
+            else sold.push(card)
             continue
           }
           open.push(card)
@@ -1604,6 +1622,13 @@ export function Fulfillment() {
           kept.push({ card, watch: watch === 'unsaid' ? 'said' : 'over' })
         }
         lost.current = kept
+        /* Said as a sale that was answered is, with its Undo. */
+        setTrouble((held) => (mine.some((card) => card.key === held?.card.key) ? null : held))
+        for (const card of mine) {
+          drop(card)
+          forgetLastTry(card)
+          remember({ card, said: 'Marked sold.', canUndo: true, note: null })
+        }
         const last = sold.pop()
         if (last !== undefined) {
           const gone = [...sold, last]
@@ -1628,7 +1653,7 @@ export function Fulfillment() {
     return () => {
       livePage = false
     }
-  }, [reads, reread, remember, drop])
+  }, [reads, reread, remember, drop, forgetLastTry])
 
   /* The orders, read beside the cards and from the same trigger, so a sale re-reads both.
    * TWO CALLS, ONE EFFECT: `GET /orders` answers no picks at all any more (2026-09-16, its own
@@ -1819,19 +1844,9 @@ export function Fulfillment() {
     setPlan(noted)
   }, [])
 
-  /* A new try at a card leaves its last one nothing to say. What a receipt says of other cards stays. */
-  const forgetLastTry = useCallback((card: Sellable) => {
-    const another = (spoken: Sellable) => spoken.key !== card.key
-    setSales((held) =>
-      held.flatMap((standing) => {
-        if (standing.speaksOf !== undefined) return respoken(standing, standing.speaksOf, another, another)
-        return standing.receiptOnly === true && !another(standing.card) ? [] : [standing]
-      }),
-    )
-  }, [])
-
   const runSell = useCallback(
-    async (card: Sellable) => {
+    async (pressed: Sellable) => {
+      const card: Sellable = { ...pressed, pressId: newCaptureId() }
       setBusyKey(card.key)
       /* A press of his on this very card got no answer, so an "already sold" now may be that press. */
       const again = lost.current.some((press) => press.card.key === card.key && press.card.cid === card.cid)
@@ -1846,10 +1861,10 @@ export function Fulfillment() {
       try {
         const answer = await afterWrite(async () => {
           if (card.order === null) {
-            const sold = await markSold(cardAim(card))
+            const sold = await markSold(cardAim(card), card.pressId)
             return { pulled: null, reversible: canTakeBack(sold), stateAt: sold.card?.state_at }
           }
-          const pulled = await pullCopy(card.order, [cardAim(card)])
+          const pulled = await pullCopy(card.order, [cardAim(card)], [], card.pressId)
           return { pulled, reversible: pulled.sales.every(canTakeBack), stateAt: pulled.sales[0]?.card?.state_at }
         })
           .then((saved): SaleAnswer => ({ saved: true, ...saved }))

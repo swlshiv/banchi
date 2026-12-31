@@ -591,7 +591,8 @@ function freeMatched(detail: RunDetail): number {
  *  `record_join`). Before the join they wait to be matched. After it, "to review" is held and main together, the queue
  *  the "To review" figure counts, and the low-value queue takes Review's own words for it. A run joined before the
  *  record carried these counts says nothing about where. A clause at 0 is left out. A match of an open read names
- *  the cards with no paid answer (`counts.paid_read_out`). Settled is the rest.
+ *  the cards with no paid answer (`counts.paid_read_out`). A card whose row has no market price still needs a hand
+ *  price, so it is named apart (`counts.second_look_no_price`). Settled is the rest.
  *
  *  THE SECOND LOOK IS ONLY WHAT WAS SENT AND ANSWERED. `manifest.second_look` is written before the send, so it can
  *  name a card that no batch took (`not_sent`), that a collect gave back (`left_waiting`), or whose read came back
@@ -616,7 +617,7 @@ function matchReceipt(detail: RunDetail): string {
   const rest = without === 0 ? '' : ` ${without} more ${without === 1 ? 'has' : 'have'} no second look yet.`
   const base = `Matched ${cards(matched)} free. ${cards(second)} got a second look from the paid read`
   if (!detail.joined) return `${base}, waiting to be matched.${rest}`
-  const { second_look_held: held, second_look_main: main, second_look_parked: under = 0, paid_read_out: unread = 0 } = detail.counts
+  const { second_look_held: held, second_look_main: main, second_look_parked: under = 0, paid_read_out: unread = 0, second_look_no_price: unpriced = 0 } = detail.counts
   if (held === undefined || main === undefined) return `${base}.${rest}`
   const review = held + Math.max(0, main - failed)
   const out = Math.max(0, unread - neverSent)
@@ -624,7 +625,8 @@ function matchReceipt(detail: RunDetail): string {
     [
       [review, 'to review'],
       [under, 'under the threshold'],
-      [Math.max(0, second - review - under - out), 'settled'],
+      [unpriced, 'with no market price'],
+      [Math.max(0, second - review - under - out - unpriced), 'settled'],
       [out, 'with no answer yet'],
     ] as const
   )

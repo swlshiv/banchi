@@ -301,7 +301,8 @@ def snapshot(source_root, dest_root, last_good=None):
         if due and last_good:
             shrunk = ["%s %d to %d" % (t, last_good[t], counts[t]) for t in COUNTED if counts[t] * 2 < last_good[t]]
             if shrunk:
-                raise RuntimeError("the store shrank by more than half (%s); neither snapshot replaced" % ", ".join(shrunk))
+                raise RuntimeError("the store shrank by more than half (%s); neither snapshot replaced. If the shrink is "
+                                   "real, delete %s and run again" % (", ".join(shrunk), sidecar_file()))
         move_in(local, dest_root / SNAPSHOT)
         move_in(local, dest_root / (DATED_SNAPSHOT % time.strftime("%Y-%m-%d")), replace=False)
         if due:

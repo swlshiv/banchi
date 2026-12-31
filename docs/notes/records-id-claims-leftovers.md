@@ -1,1 +1,0 @@
-- records-id-claims-leftovers: `scripts/docs_audit/records.py` `code_files` globs `C*.md`, and the stamp tool's own `*.md` glob is not in this checkout, so that half of the comparison is unread. The `pipeline/pirateship.py` comment cites `docs/specs/code-cards.md` as the code-card shelf, which holds no C-number heading; the records sit in `docs/specs/code-cards/`.

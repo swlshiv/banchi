@@ -6,8 +6,7 @@
 - A run whose last join failed waits for its own retry. The refresh does not try it again (one fetch a day, D104).
 - A run that holds several games is dropped when one game's catalog fetch fails. It joins against all its games' files or not at all.
 - If the open runs cannot be read, nothing is joined that day.
-- An unhinted Pokemon run is refused (D170), so it is not priced.
-- The note shows only the first problem of a step, not every run that failed.
+- An unhinted Pokemon run is refused (D170), so it is not priced. The refresh counts that as a wait and names it in no screen.
 
 **Not this debt.** An automatic push of new live prices needs its own decision entry. It takes the shape of a free preflight that shows each change, then a confirm that is not a default. An unattended loop that moves live prices is the one thing here that can lose money unseen.
 

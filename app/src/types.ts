@@ -621,6 +621,9 @@ export type InventoryCard = {
 
   state: string
   state_at: string | null
+  /** The id of the press that sold the card (`store/master.py:Card.press_id`). Null or absent on a card no
+   *  press that named one has sold. */
+  press_id?: string | null
 
   /** Why a retired copy left — one of the five the server validates (`pulled`, `damaged`,
    *  `lost`, `given_away`, `master_set`) — and null on a card in any other state. Written only by
@@ -2667,8 +2670,10 @@ export type PricingPayload = {
   /** `{sku: market}` out of the same readings table the cutoff ranks, for this run's SKUs that it
    *  holds a figure for. The glint compares THIS to the cutoff, never the run's `snap`. The band's Market figure
    *  (`useMarketPrice`) draws THIS first and falls back to `snap`; Details' At last match row stays the
-   *  run's `snap` with `written_at`. It carries no age: the reading's own write time is not on the wire. */
+   *  run's `snap` with `written_at`. */
   held_market_readings?: Record<string, string>
+  /** `{sku: unix second}` each figure of `held_market_readings` was read. Optional for an older server. */
+  held_market_read_at?: Record<string, number>
 }
 
 /* ------------------------------------------------- the cross-run pricing worklist (D86) */

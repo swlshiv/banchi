@@ -6,4 +6,4 @@
 
 **Closes when.** Neither known limit below holds.
 
-**Two known limits.** A pass whose host answers a plain 500, even to most requests, ends ok unless a batch of three products or more is refused whole (`pipeline/net.py` `PAUSE_AFTER_FAILURES`). The day's sweep is then spent, and the saved delay can come down. A failed refresh repeats all four refresh steps at every start of the job and skips the sweep until the refresh succeeds.
+**Two known limits.** A pass whose host answers a plain 500, even to most requests, ends ok unless a batch of three products or more is refused whole (`pipeline/net.py` `PAUSE_AFTER_FAILURES`). The day's sweep is then spent, and the saved delay can come down. A failed refresh repeats all four refresh steps at every start of the job and skips the sweep until the refresh succeeds. A card with no set hint (D170) is a wait and not a failure.

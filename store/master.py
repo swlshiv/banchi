@@ -789,6 +789,9 @@ class Card:
     read_disputes: bool = False
     state: str = CAPTURED
     state_at: Optional[str] = None
+    # The id of the press that sold the card, so a screen whose reply was lost knows its own sale. Set
+    # by a sale that names one and cleared by its reversal. NOT a capture claim.
+    press_id: Optional[str] = None
     # Why a retired card left — one of `RETIRE_REASONS` (or `EMPTY_SLOT`, set by `retire_empty_slot()`), set by `retire()` and cleared by
     # the route that reverses one; None on every card in any other state. NOT a capture
     # claim, and deliberately absent from `CAPTURE_CLAIM_FIELDS` below: a claim survives a

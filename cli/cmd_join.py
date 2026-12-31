@@ -270,6 +270,9 @@ def _bind_matched(writable, resolved) -> list:
                     number_strategy=entry["join_key"],
                     expected_product_line=entry.get("product_line") or None,
                 )
+                # A CARD WITH A PRODUCT IS IDENTIFIED. A run can hold a read the card's record never took.
+                if card.state == master.CAPTURED:
+                    writable.inventory.set_state(key, master.IDENTIFIED)
     return disputed
 
 
@@ -337,8 +340,16 @@ def apply_join(writable, resolved, fold_rows: Dict[Path, list], path_source: Dic
     it, inside a `Store.write` they own. Returns `(added_main, added_parked, released, moved_live,
     kept_live)`.
     """
-    main, parked = resolve.entries_for(resolved)
-    freed = resolved.processed_positions - resolved.queued_positions
+    # The store can have changed since the join read it: a mid-box delete slides the cards behind it
+    # down a place. A place that no longer holds the card the join read gets no question and loses none.
+    def moved(key: str) -> bool:
+        read, card = resolved.claims_read.get(key), writable.inventory.cards.get(key)
+        return read is not None and (card is None or resolve.claims_of(card)[0] != read[0])
+
+    main, parked = (
+        [queued for queued in entries if not moved(queued.position)] for entries in resolve.entries_for(resolved)
+    )
+    freed = {key for key in resolved.processed_positions - resolved.queued_positions if not moved(key)}
     for path, rows in fold_rows.items():
         at, source_name = _skus_stamp(path_source[path])
         skus_walk.apply_rows(
@@ -497,7 +508,8 @@ def record_readings(writable, run_dir, table, at) -> None:
 def _second_look_where(run_dir, resolved) -> Optional[dict]:
     """Where this run's own second-look cards went at this join: held for review (`routing.READERS_DISAGREE`
     or `routing.SECOND_LOOK_UNSURE`), in the main queue for any other reason, or parked. A card in none
-    of them is settled. None when the run had no second look. Read by the run panel's receipt, so the
+    of them is settled, unless its row has no market price: that one still needs a hand price, and is
+    counted in `no_price`, which is left out when none is. None when the run had no second look. Read by the run panel's receipt, so the
     panel and the counts beside it have one source. A queued card is matched by the second look it
     carries, not by its slot, so a card `resolve.realign` moved is still counted where it went. A
     pre-join failure carries no card, so it is matched by its record key, which realign does not move."""
@@ -516,7 +528,12 @@ def _second_look_where(run_dir, resolved) -> Optional[dict]:
             elif q.queue == routing.MAIN:
                 main += 1
     main += sum(1 for f in resolved.failures if f.key in keys)
-    return {"held": held, "main": main, "parked": parked}
+    unpriced = {
+        master.position_key(at.box, at.index)
+        for g in resolved.joins.values() for match in g.report.no_market_data for at in match.uncommitted_positions
+    }
+    no_price = len(unpriced & {resolved.realigned.get(key, key) for key in keys})
+    return {"held": held, "main": main, "parked": parked, **({"no_price": no_price} if no_price else {})}
 
 
 def read_cids(manifest) -> Optional[frozenset]:
