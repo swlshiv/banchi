@@ -4881,7 +4881,7 @@ def _unreachable(
             rows = run.read_identifications().get("cards") or {}
             since: List[dict] = []
             # A store-backed run's rows are the store's cards where they stand now: no removal is left to follow.
-            if not run.store_backed and any(_answered(r) and not r.get("cid") for r in rows.values()):
+            if any(_answered(r) and not r.get("cid") for r in rows.values()):
                 since = _removals_since(removal_lines, run.path(run_files.IDENTIFICATIONS).stat().st_mtime)
             for key, record in rows.items():
                 if not _answered(record):
