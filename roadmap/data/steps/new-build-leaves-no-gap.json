@@ -1,0 +1,10 @@
+{
+  "title": "A new app build is swapped in with no moment without an app",
+  "status": "doing",
+  "phase": "Audit: to do",
+  "why": "A merge queue run on 2026-12-30 went red on the case that holds this, and the code has a gap between its two renames.",
+  "note": "At work. A failed second rename also removes the last build that worked.",
+  "ask": null,
+  "order": 36,
+  "updatedAt": "2026-12-30T22:43:19-06:00"
+}
