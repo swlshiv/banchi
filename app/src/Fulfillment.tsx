@@ -1451,7 +1451,7 @@ export function Fulfillment() {
      said by them. */
   const [unsent] = useState(() => {
     const held = [...saleLine.keys(), ...unheardCards(false).map((card) => card.key)]
-    return restored.waiting.filter((card) => !held.includes(card.key)).reverse()
+    return [...restored.waiting].reverse()
   })
   /* THE ONE LIST (finding #1): the newest open receipt is the sheet's, and every
      other sale is a "Pulled today" row below, a receipt for no sale of his excepted — no second, parallel
@@ -1460,7 +1460,7 @@ export function Fulfillment() {
     /* An earlier press of the card may still have no answer, and then the words cannot say nothing was saved. */
     const said = unsent.map((card) => {
       const unanswered = restored.out.some((press) => press.key === card.key)
-      return { ...missedSale(card, unanswered ? 'unconfirmed' : 'unsaved'), day: localDay() }
+      return { ...missedSale(card, 'unconfirmed'), day: localDay() }
     })
     return [...said, ...restored.sales.filter((sale) => !unsent.some((card) => card.key === sale.card.key))]
   })
@@ -1874,7 +1874,7 @@ export function Fulfillment() {
         drop(card)
         remember({
           card: { ...card, stateAt },
-          said: 'Marked sold.',
+          said: 'Marked sold. Sale not confirmed.',
           canUndo: reversible,
           note: reversible
             ? null
