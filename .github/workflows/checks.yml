@@ -191,7 +191,7 @@ jobs:
       contents: read
       actions: read   # `draft_proven` reads the earlier run of this head, `proven` the earlier runs of checks.yml
     outputs:
-      pr_full: ${{ steps.proven.outputs.skip == 'true' && 'false' || steps.stage.outputs.pr_full }}
+      pr_full: ${{ steps.proven.outputs.skip == 'true' && 'true' || steps.stage.outputs.pr_full }}
       draft_unqueued: ${{ steps.stage.outputs.draft_unqueued }}
       draft_proven: ${{ steps.stage.outputs.draft_proven }}
     steps:

@@ -101,8 +101,14 @@ if found:
 elif jobs:
     run = next((r for r in runs if str(r["id"]) == jobs.group(1)), None) or die("Not Found (HTTP 404)")
     names = ["ci-check (ci-check-product)", "design-check (1)", "mutation-report", "all-jobs-passed"]
-    reply = {"total_count": len(names),
-             "jobs": [{"name": n, "status": run["status"], "conclusion": run["conclusion"]} for n in names]}
+    rows = []
+    for name in names:
+        heavy = name.split(" (")[0]
+        skipped = heavy in run.get("skipped", [])
+        # A matrix job that its job-level if skips is listed under its bare name.
+        rows.append({"name": heavy if skipped else name, "status": run["status"],
+                     "conclusion": "skipped" if skipped else run["conclusion"]})
+    reply = {"total_count": len(rows), "jobs": rows}
 elif one_commit:
     sha = one_commit.group(2)
     tree = state["trees"].get(sha) or die("Not Found (HTTP 404)")
@@ -186,7 +192,7 @@ class Repo:
         return self.commit_tree(tree, head, *([main] if two_parents else []), message=message)
 
     def run(self, sha: str, conclusion: Optional[str] = "success", *, event: str = "workflow_dispatch",
-            workflow: str = "checks.yml", status: str = "completed") -> int:
+            workflow: str = "checks.yml", status: str = "completed", skipped: Tuple[str, ...] = ()) -> int:
         """A run GitHub holds, newest first, as its list route answers."""
         number = 7700001 + len(self.runs)
         tree = self.tree(sha)
@@ -194,7 +200,7 @@ class Repo:
         self.runs.insert(0, {
             "id": number, "run_number": len(self.runs) + 1, "run_attempt": 1, "path": f".github/workflows/{workflow}",
             "name": workflow.split(".")[0], "event": event, "status": status, "conclusion": conclusion,
-            "head_sha": sha, "head_branch": f"tmp-run-{sha[:9]}", "head_commit": {"id": sha, "tree_id": tree},
+            "skipped": list(skipped), "head_sha": sha, "head_branch": f"tmp-run-{sha[:9]}", "head_commit": {"id": sha, "tree_id": tree},
             "created_at": "2001-01-01T00:00:00Z", "html_url": f"https://github.com/o/r/actions/runs/{number}"})
         return number
 
@@ -282,10 +288,26 @@ def join_of_red_head(repo: Repo) -> None:
     runs_in_full(repo, repo.join(head), "a throwaway join of a head whose run was red")
 
 
-def proven_run_cancelled(repo: Repo) -> None:
+def proven_run_canceled(repo: Repo) -> None:
     head = repo.head()
     repo.run(head, "cancelled")
     runs_in_full(repo, head, "a commit whose run was cancelled")
+
+
+def green_run_that_skipped_a_heavy_job(repo: Repo) -> None:
+    head = repo.head()
+    for heavy in HEAVY_JOBS:
+        repo.runs.clear()
+        repo.run(head, skipped=(heavy,))
+        runs_in_full(repo, head, f"a green run that skipped `{heavy}`")
+
+
+def commit_that_main_holds(repo: Repo) -> None:
+    repo.run(repo.base)
+    tip = repo.move_main("merged.txt")
+    runs_in_full(repo, tip, "main's own commit on a proven parent")
+    repo.run(tip)
+    runs_in_full(repo, tip, "main's own commit that a run has proven")
 
 
 def change_of_its_own(repo: Repo) -> None:
@@ -371,6 +393,13 @@ def workflow_asks_before_the_heavy_jobs() -> None:
     ok("actions: read" in body and "fetch-depth: 0" in body,
        "its job may read runs and checks out the full history, or the answer is always to run in full",
        f"job `{asking}`" if asking else "no asking job")
+    # The whole value: another operator or word turns an unasked or unproven run into a skip of the heavy jobs.
+    value = re.search(r"^      pr_full:[ \t]*(.*)$", body, re.MULTILINE)
+    wanted = (f"${{{{ steps.{step_id.group(1) if step_id else '?'}.outputs.skip == 'true' && 'false' "
+              "|| steps.stage.outputs.pr_full }}")
+    ok(bool(value) and value.group(1).strip() == wanted,
+       "scope's `pr_full` is false only when the answer is `skip=true`, and the stage's own answer otherwise",
+       value.group(1) if value else "no `pr_full` output")
     for heavy in HEAVY_JOBS:
         ok(bool(step_id) and reads_the_answer(heavy, jobs, asking, step_id.group(1)),
            f"the job `{heavy}` does not start on a proven tree: its job-level if reads the answer",
@@ -378,8 +407,9 @@ def workflow_asks_before_the_heavy_jobs() -> None:
 
 
 CASES = (same_commit_again, same_tree_other_commit, throwaway_join_of_proven_head, join_made_before_main_moved_again,
-         merge_commit_join, join_of_red_head, proven_run_cancelled, change_of_its_own, asked_again, failed_read,
-         only_a_full_run_by_hand_proves, other_events_stay)
+         merge_commit_join, join_of_red_head, proven_run_canceled, change_of_its_own, asked_again, failed_read,
+         only_a_full_run_by_hand_proves, other_events_stay, green_run_that_skipped_a_heavy_job,
+         commit_that_main_holds)
 
 
 def main() -> int:
