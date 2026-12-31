@@ -23,7 +23,7 @@ import type {
 } from '../src/types'
 import { setViewport } from './phoneSwitch'
 import { expectPressesReach, expectPressesUnder } from './noticePresses'
-import { sendSummary, stubHistoryCard } from './routeFixtures'
+import { order, payloadOf, sendSummary, stubHistoryCard } from './routeFixtures'
 import { HEAD_CENTER_PX, headOffsets, refsBesideItem, valueMeasures, VALUE_CENTER_PX, KEPT_LEFT_PX, KEPT_RIGHT_ZERO } from './shell'
 
 /* THE PRICING SCREEN, ASSERTED WHERE NOTHING ELSE CAN SEE IT.
@@ -279,6 +279,9 @@ async function open(
       box_names?: string[]
       /** The batch's cards still waiting in Review, on the run list. Default: none. */
       queued?: number
+      /** The run's box is deleted, and `followed`: the run still finds its cards. */
+      box_former?: boolean
+      followed?: boolean
     }[]
     /** Land with NO run selected, which is the only state the picker is drawn in. The default
      *  route carries `?run=` and goes straight to the table. */
@@ -870,12 +873,15 @@ async function open(
       created_at?: string | null
       boxes?: number
       box_names?: string[]
+      box_former?: boolean
+      followed?: boolean
     }) => ({
       run: row.run,
       path: `/tmp/runs/${row.run}`,
       box: row.box,
       box_name: row.box_name,
       ...(row.boxes === undefined ? {} : { boxes: row.boxes, box_names: row.box_names }),
+      ...(row.box_former === undefined ? {} : { box_former: row.box_former, followed: row.followed }),
       created_at: row.created_at ?? null,
       live: false,
       phase: options.emitted === true ? 'reconcile' : 'emit',
@@ -1330,7 +1336,10 @@ test('an emitted run with copies still unsent stays open, and the chip counts th
     inReview: 3,
     runs: [
       { run: '2026-08-24-box2-01', box: 2, box_name: 'Pokemon bulk', skus: 148, created_at: '2026-08-24T18:00:00+00:00' },
-      { run: '2026-09-02-box6-01', box: 6, box_name: 'Riftbound rares', skus: 40, created_at: '2026-09-02T18:00:00+00:00' },
+      /* Its box is deleted and it still follows its cards, so it reads like any sent run. */
+      { run: '2026-09-02-box6-01', box: 6, box_name: 'Riftbound rares', skus: 40, created_at: '2026-09-02T18:00:00+00:00', box_former: true, followed: true },
+      /* The control: a deleted box whose run does not follow. */
+      { run: '2026-08-20-box9-01', box: 9, box_name: 'Old foils', skus: 3, created_at: '2026-08-20T18:00:00+00:00', box_former: true },
     ],
     unsent: { '2026-08-24-box2-01': 148 },
     /* THE OWNER'S OWN FOUR ROWS, 2026-09-12, AND THREE OF THEM ARE A FALSE ALARM. Two
@@ -1354,9 +1363,10 @@ test('an emitted run with copies still unsent stays open, and the chip counts th
 
   await page.getByRole('button', { name: /^(All|\d+ runs?)$/ }).click()
   const chips = page.locator('.pricing-run')
-  await expect(chips).toHaveCount(2)
+  await expect(chips).toHaveCount(3)
   await expect(chips.nth(1).locator('.pricing-run-owes')).toHaveText('148 unsent')
-  await expect(chips.nth(0).locator('.pricing-run-owes')).toHaveText('All sent')
+  await expect(chips.nth(2).locator('.pricing-run-owes')).toHaveText('Box deleted')
+  await expect(chips.nth(0).locator('.pricing-run-owes'), 'a followed run reads Box deleted').toHaveText('All sent')
   await expect(page.locator('.pricing-runs-count')).toHaveText('Showing all 1 with work left')
 
   /* WHAT THE LIST CANNOT SEND IS NAMED ON THE DECK, each figure a door — AND THE FIGURE IS
@@ -1440,6 +1450,68 @@ test('an unknown card count is still warned about, and a known zero is not', asy
   await expect(line).not.toContainText('in 1 reading waits on a re-link')
   await expect(line).not.toContainText('2 readings')
 })
+
+/* THE COUNT IS CARDS NO MATCHED RUN HOLDS, so the line speaks of cards and its press lands on the run that
+   holds them, where Match stands. `match_problem` is the stop `match.json` records, as a run's summary sends it. */
+for (const { name, unjoined, says, reason } of [
+  {
+    name: 'one card left unmatched by an expired sign-in',
+    unjoined: [
+      {
+        run: '2026-12-16-match-sweep-01',
+        cards: 1,
+        match_problem: {
+          code: 'tcg_session_expired',
+          message: 'TCGplayer redirected to a sign-in page. The session has expired.',
+          step: 'fetch',
+        },
+      },
+    ],
+    says: /\b1 card\b/,
+    reason: 'because the TCGplayer sign-in has expired',
+  },
+  {
+    /* A sign-in is saved and is not a whole one, so the words may not say that none was saved. */
+    name: 'two cards left unmatched by a sign-in that is not a whole one',
+    unjoined: [
+      {
+        run: '2026-12-16-match-sweep-01',
+        cards: 2,
+        match_problem: {
+          code: 'tcg_cookie_malformed',
+          message: 'The saved TCGplayer sign-in on this Mac is not a whole one.',
+          step: 'fetch',
+        },
+      },
+    ],
+    says: /\b2 cards\b/,
+    reason: 'because no usable TCGplayer sign-in is saved',
+  },
+  {
+    name: 'cards in two runs that no match ran on',
+    unjoined: [
+      { run: '2026-09-11-box4-01', cards: 2 },
+      { run: '2026-09-11-box4-02', cards: 1 },
+    ],
+    says: /\b3 cards\b/,
+    reason: null,
+  },
+]) {
+  test(`the excluded line counts ${name}, by the card, and opens its first run`, async ({ page }) => {
+    await open(page, { noRun: true, emitted: true, unreachable: { captured: 0, in_review: 0, unjoined: unjoined as Unreachable['unjoined'], reallocated: [] } })
+
+    const line = page.getByTestId('pricing-unreachable')
+    await expect(line).toContainText(says)
+    await expect(line).not.toContainText(/\breadings?\b/i)
+    await expect(line).not.toContainText(/\bruns?\b/i)
+    if (reason) await expect(line).toContainText(reason)
+    else await expect(line).not.toContainText(/sign[- ]?in|expired/i)
+    await expect(line.getByRole('link')).toHaveAttribute(
+      'href',
+      new RegExp(`^#/(runs|review)\\?run=${unjoined[0]?.run}(&step=join)?$`),
+    )
+  })
+}
 
 // -------------------------------------------------- the suggestion writes nothing
 
@@ -1659,7 +1731,7 @@ const OWED_CARDS = 'Box 7, section 1, card 2; Box 7, section 1, card 5; and 3 mo
 /** Refuses the send with `join_first`, and answers each join press in turn: 'lost' drops the request. A join the
  *  server answers prints three lines: the cause stands above the closing line. A join that works puts the named
  *  card in Review, so the worklist read after it holds one SKU of the two. -> the joins posted. */
-async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'joined')[], owed: Record<string, unknown> = {}, queuedBefore = 0, next: Record<string, unknown> = {}, press: 'send' | 'file' = 'send') {
+async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'unrecorded' | 'joined')[], owed: Record<string, unknown> = {}, queuedBefore = 0, next: Record<string, unknown> = {}, press: 'send' | 'file' = 'send') {
   let joined = false
   const wire = await open(page, {
     send: () => ({ status: 409, code: 'join_first', data: { join: { ...JOIN_OWED, ...owed } } }),
@@ -1674,7 +1746,9 @@ async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'joined')[]
     const answer = joins[posted.length - 1]
     if (answer === 'lost') return route.abort()
     joined = answer === 'joined'
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: joined, console: 'Joining the batch.\nNo export is saved for Pokemon.\nNothing was written.\n', ...next }) })
+    /* 'unrecorded' is a join that ran and recorded nothing: `ok`, with the server's own `sentence`. */
+    const said = answer === 'unrecorded' ? { sentence: 'Cards were added while this matched.' } : {}
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: joined || answer === 'unrecorded', console: 'Joining the batch.\nNo export is saved for Pokemon.\nNothing was written.\n', ...said, ...next }) })
   })
   if (press === 'file') {
     await page.getByRole('button', { name: 'Download' }).click()
@@ -1883,18 +1957,25 @@ test('a send whose cards already wait in Review says so, and still offers the jo
   await expect(refusal.getByRole('button', { name: 'Join Again', exact: true })).toBeVisible()
 })
 
-test('a join the server turns down offers the batch itself', async ({ page }) => {
-  await openJoinOwed(page, ['refused'])
+for (const [how, answer] of [
+  ['turns down', 'refused'],
+  ['does not record', 'unrecorded'],
+] as const) {
+test(`a join the server ${how} offers the batch itself`, async ({ page }) => {
+  await openJoinOwed(page, [answer])
   const refusal = page.locator('.send-failure')
   const again = refusal.getByRole('button', { name: 'Join Again', exact: true })
   await expect(again, 'the send refusal offers the join').toBeVisible()
   await again.click()
   await expect(refusal.getByText(`Nothing was sent, and Banchi could not join the batch from Aug 30, 2026 for ${OWED_CARDS}.`, { exact: true })).toBeVisible()
+  /* A join that recorded nothing answers its own sentence, and it is read with nothing opened. */
+  if (answer === 'unrecorded') await expect(refusal.getByText('Cards were added while this matched.'), 'the join does not say why it was not recorded').toBeVisible()
   await refusal.getByText('What the server said', { exact: true }).click()
   await expect(refusal.getByText('No export is saved for Pokemon.', { exact: true }), 'what the server said holds the cause, above the closing line').toBeVisible()
   await expect(refusal.getByText('join_first'), 'and not the send refusal that came before it').toHaveCount(0)
   await expect(refusal.getByRole('link', { name: 'Open the Batch', exact: true })).toHaveAttribute('href', `#/runs?run=${RUN}`)
 })
+}
 
 test('a Send the server fails with a 5xx re-reads the prices worklist', async ({ page }) => {
   await open(page, { send: () => ({ status: 503, code: 'store_unavailable' }) })
@@ -3147,6 +3228,20 @@ test('an empty send titles every reason it had, never only the price', async ({ 
   )
 })
 
+test('a send emptied by orders titles that the orders bought the copies', async ({ page }) => {
+  await open(page, {
+    send: () => ({
+      status: 409,
+      code: 'nothing_to_send',
+      data: { empty: { needs_price: 0, under_cut_off: 0, live: 0, live_names: [], bought: 1, bought_names: ['Articuno'] } },
+    }),
+  })
+  await sendPress(page).click()
+  await expect(page.locator('.send-failure .bn-notice-title')).toHaveText(
+    'Nothing was sent. Orders have bought the copies that could be sent of 1 card (Articuno).',
+  )
+})
+
 for (const failed of [
   { what: 'gets a 503', answer: { status: 503, code: 'server_error' }, says: 'The store did not confirm the file. Nothing was sent to TCGplayer.' },
   { what: 'is refused with a code nobody named', answer: { status: 409, code: 'zz_not_a_code' }, says: 'The file was not written. Try again.' },
@@ -3613,6 +3708,8 @@ const unpulledOrder = (number: string, buyer: string | null, names: string[], co
 const orderLink = (number: string) => `#/orders?order=TCGplayer%3A${number}`
 const LONG_CARD_TITLE = 'Riftbound League of Legends Trading Card Game: Origins - Gardevoir ex (Alternate Art Showcase)'
 /* The receipt's orders line that says `n` copies left unpulled. */
+/** The words a stand-down's line says before the press: it is safe only while the cards have not left. */
+const ONLY_IF_BOXED = /only if the cards? (is|are) still in the box/i
 const unpulledLine = (page: Page, n: number) =>
   page.locator('.send-orders.send-moves').filter({ hasText: `${n} copies were sold and shipped, and are not marked pulled here.` })
 
@@ -3647,6 +3744,9 @@ for (const [state, takeable, orders] of [
     const card = page.locator('.send-standing')
     const line = unpulledLine(page, copies)
     await expect(line, 'the card says how many copies were sold and are not pulled').toBeVisible()
+    /* The send counts these copies as sold, so a stand-down frees none of them and the line says no hold ends. */
+    await expect.soft(line, 'and when a stand-down is safe').toContainText(ONLY_IF_BOXED)
+    await expect.soft(line, 'a stand-down frees no sent copy').not.toContainText(/ends the hold|no longer held/i)
     await expect(card.getByRole('button', { name: /^Take .* back$/i }), 'only the missing copies can come back').toHaveCount(
       takeable === 0 ? 0 : 1,
     )
@@ -3681,6 +3781,235 @@ for (const [state, takeable, orders] of [
     await page.route(/\/boxes$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) }))
     await way.click()
     await expect(page).toHaveURL(/#\/orders/)
+  })
+}
+
+/* A STAND-DOWN'S UNDO PRESSED ON PRICING. The order goes back to holding its copies, so the row's figures and the send
+ * card's line of shipped orders are read again with no reload. */
+for (const { left, held, title } of [
+  { left: 1, held: 2, title: 'an order Undo pressed on Pricing reads the row’s copies and the shipped orders line again' },
+  { left: 0, held: 3, title: 'an order Undo that leaves no copy to send takes the row’s Qty field away' },
+])
+test(title, async ({ page }) => {
+  let stoodDown = false
+  const row = () => ({
+    ...sku({ add_to_quantity: stoodDown ? 3 : left, copies: 3 }),
+    on_hand: 3,
+    bought: stoodDown ? 0 : held,
+    bought_orders: stoodDown ? [] : [unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], held)],
+  })
+  const send = () =>
+    sendSummary({
+      state: 'checked',
+      checked_at: new Date().toISOString(),
+      check: { export: 'live.csv', found: 3, expected: 3, missing: [] },
+      ...(stoodDown ? {} : { sold_unpulled: held, sold_unpulled_orders: [unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], held)] }),
+    })
+  /* The size the Orders specs use: the buyer's panel is in view there. */
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, { skus: () => [row()], sends: () => ({ ...SENDS_NONE, sends: [send()] }) })
+  const shipped = order({ status: 'Shipped - In Transit', open: true, terminal: false })
+  await page.route(/\/orders$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payloadOf([shipped], [])) }),
+  )
+  /* The buyer's walk, which the Orders screen asks for before it draws that buyer's panel. */
+  const counts = { stops: 0, boxes: 0, copies: 0, sections_considered: 0, sections_candidate: 0, exact: true, solve_ms: 0 }
+  await page.route(/\/orders\/walk-plan$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ cost: 'default', stops: [], shortfall: [], counts }) }),
+  )
+  await page.route(/\/inventory\/copies$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"cards": {}, "listings": {}}' }))
+  await page.route(/\/orders\/picks$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"orders": []}' }))
+  await page.route(/\/boxes(\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"boxes": [], "facet_cells": []}' }))
+  await page.route(/\/orders\/close$/, async (route) => {
+    stoodDown = (route.request().postDataJSON() as { undo?: boolean }).undo !== true
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ closed: 1, still_open: 0, moved: 1 }) })
+  })
+  const facts = page.locator('.pricing-row .pricing-where')
+  await expect(facts, 'precondition: the order holds two copies').toContainText(`${held} bought, not pulled`)
+
+  await page.evaluate(() => void (window.location.hash = '#/orders?pullable=0'))
+  await page.locator('.orders-index-row').first().click()
+  await page.locator('main.orders .orders-manage').first().click()
+  await page.locator('.orders-manage-sheet .bn-set-op').first().click()
+  await page.getByRole('button', { name: 'Stand down this order: already shipped' }).click()
+  await expect(page.locator('.bn-toast-receipt')).toBeVisible()
+  await page.evaluate((run) => void (window.location.hash = `#/pricing?run=${run}`), RUN)
+  await expect(facts, 'precondition: Pricing loaded after the stand-down').toContainText('3 can be sent')
+  await expect(unpulledLine(page, held), 'precondition: no shipped orders line after the stand-down').toHaveCount(0)
+
+  /* A FIGURE TYPED WHILE ALL THREE CAN GO. The Undo then leaves fewer than it asks for. */
+  const quantity = page.locator('.pricing-row input[aria-label^="How many of the 3 copies"]')
+  await quantity.fill('3')
+  await expect(quantity, 'precondition: the typed figure stands').toHaveValue('3')
+
+  await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+  await expect.soft(facts, 'the row reads the bought copies again').toContainText(`${held} bought, not pulled`)
+  await expect.soft(unpulledLine(page, held), 'the shipped orders line is read again').toBeVisible()
+  if (left > 0) {
+    await expect.soft(facts, 'the row reads the copies to send again').toContainText('1 can be sent')
+    await expect.soft(quantity, 'a typed figure never stands above what can go').toHaveValue('1')
+  } else {
+    await expect.soft(quantity, 'a row with no copy to send draws no Qty field').toHaveCount(0)
+  }
+})
+
+/* A ROW LOADED AS BOUGHT KEEPS ITS HEADING AND ITS FIGURE UNTIL THE NEXT LOAD (D313), while the orders may stop holding
+ * its copies. So the room of the bought part says what is so, and what to do. A stand-down leaves the cards in the box. A
+ * pull made on another device takes them out, and this screen reads that with the next write it cannot vouch for. A pull
+ * of every copy moves no row: the default order sinks a row by its count at the load, and its count line stays. */
+for (const { pulled, held, onHand, words, never, title } of [
+  {
+    pulled: false,
+    held: 2,
+    onHand: 2,
+    words: /no longer bought/i,
+    never: /none left to pull/i,
+    title: 'a stand-down leaves a bought row where it stands, and the row says the copies are no longer bought and to reload',
+  },
+  {
+    pulled: true,
+    held: 1,
+    onHand: 3,
+    words: /none left to pull/i,
+    never: /no longer bought/i,
+    title: 'a pull made elsewhere leaves a bought row where it stands, and the row says none is left to pull, not that it is no longer bought',
+  },
+  {
+    pulled: true,
+    held: 1,
+    onHand: 1,
+    words: /none left to pull/i,
+    never: /no longer bought/i,
+    title: 'a pull of every copy leaves a bought row above the next row of its group, as tall as before, with a count of none',
+  },
+])
+test(title, async ({ page }) => {
+  const heading = 'Every copy that could be sent is bought by an order'
+  let moved = false
+  const row = () => {
+    const boxed = pulled && moved ? onHand - held : onHand
+    return {
+      ...sku({
+        add_to_quantity: moved && !pulled ? held : 0,
+        copies: boxed,
+        committed: moved ? 0 : held,
+        at_cap: pulled || !moved,
+        nothing_to_add: moved ? null : heading,
+        listing: { pushed: 0, staged: 0, live: onHand - held, sold_here: 0 },
+      }),
+      on_hand: boxed,
+      bought: moved ? 0 : held,
+      bought_orders: moved ? [] : [unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], held)],
+    }
+  }
+  const send = () =>
+    checkedReceipt(moved ? {} : { sold_unpulled: held, sold_unpulled_orders: [unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], held)] })
+  /* A SECOND ROW OF THE SAME GROUP, drawn below the first: nothing about it changes. */
+  const next = {
+    ...sku({ sku: '8608460', name: 'Zapdos', add_to_quantity: 0, copies: 2, committed: 1, at_cap: true, nothing_to_add: heading }),
+    on_hand: 2,
+    bought: 1,
+    bought_orders: [unpulledOrder('ORDER-2', 'Bo Li', ['Zapdos'], 1)],
+  }
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, {
+    skus: () => [row(), next],
+    sends: () => ({ ...SENDS_NONE, sends: [send()] }),
+    /* A save the store did not confirm reads everything again, the bought count included. */
+    ...(pulled ? { corpusSave: { status: 500, code: 'server_error' } } : {}),
+  })
+  await page.route(/\/orders\/close$/, async (route) => {
+    moved = true
+    const closed = [{ source: 'TCGplayer', number: 'ORDER-1', sku: '8608459' }]
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ undone: false, scope: 'orders', orders: 1, lines: 1, moved: 1, not_reopened: [], reason: 'shipped_elsewhere', still_open: 0, closed }),
+    })
+  })
+  const drawn = page.locator('.pricing-row', { hasText: 'Articuno' })
+  const below = page.locator('.pricing-row', { hasText: 'Zapdos' })
+  const names = page.locator('.pricing-row .pricing-name')
+  await expect(names, 'precondition: the second row stands below the first').toHaveText([/Articuno/, /Zapdos/])
+  await expect(drawn, 'precondition: the row says its copies are bought').toContainText(`${held} bought, not pulled`)
+  await expect(drawn, 'control: a bought row says nothing of a reload').not.toContainText(/no longer bought|none left to pull|reload/i)
+  await expect(page.getByText(heading, { exact: true }).first(), 'precondition: the row stands under the bought heading').toBeVisible()
+  await settleFonts(page)
+  /* The row's place is read from its own heading: a pull also takes the send card's line of shipped orders away, above
+   * the whole list. */
+  const place = async () => {
+    const box = await settledBox(drawn)
+    const head = await page.getByText(heading, { exact: true }).first().boundingBox()
+    const next = await settledBox(below)
+    return [box!.y - head!.y, box!.height, next!.y - head!.y]
+  }
+  const before = await place()
+
+  if (pulled) {
+    moved = true
+    const price = page.getByRole('textbox', { name: /^Price for Articuno/ })
+    await price.fill('19.99')
+    await price.press('Tab')
+  } else {
+    await unpulledLine(page, held).getByRole('button', { name: 'Stand Down 1 Order', exact: true }).click()
+  }
+  await expect(drawn, 'the row reads the orders again').not.toContainText(`${held} bought, not pulled`)
+  await expect.soft(drawn, 'the row says what became of the bought copies').toContainText(words)
+  await expect.soft(drawn, 'and not the other thing').not.toContainText(never)
+  await expect.soft(drawn, 'and what to do').toContainText(/reload/i)
+  await expect.soft(page.getByText(heading, { exact: true }).first(), 'the row keeps its heading').toBeVisible()
+  if (pulled && onHand === held) {
+    await expect.soft(drawn.locator('.pricing-copies'), 'the count line stays and counts none').toHaveText('0 on hand, 0 can be sent', { timeout: 2000 })
+  }
+  await expect.soft(names, 'no row changes its place in the order').toHaveText([/Articuno/, /Zapdos/], { timeout: 2000 })
+  expect.soft(await place(), 'the row and the row below neither move under the heading nor change height').toEqual(before)
+})
+
+/* A BOUGHT ROW THAT IS NOT AT ITS LIMIT reads its figures again in place. Once orders hold none of its copies it says
+ * nothing of them, and keeps the room it drew: the row's own height, and the track before the price. With a live listing
+ * at 820 the bought part stands with the facts. With none at 1440 it stands in the Now track. */
+for (const { width, live, title } of [
+  { width: 820, live: true, title: 'at 820 a bought row under its limit keeps its height and says nothing once no order holds a copy of it' },
+  { width: 1440, live: false, title: 'at 1440 the last bought copy going leaves the columns where they stand' },
+]) {
+  test(title, async ({ page }) => {
+    let gone = false
+    const row = () => ({
+      ...sku({ sku: '111', name: 'Articuno', add_to_quantity: gone ? 2 : 1, copies: 3, committed: gone ? 1 : 2 }),
+      on_hand: 3,
+      bought: gone ? 0 : 1,
+      bought_orders: gone ? [] : [unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], 1)],
+    })
+    const next = { ...sku({ sku: '222', name: 'Zapdos' }), on_hand: 3 }
+    await setViewport(page, { width, height: 900 })
+    await open(page, {
+      skus: () => [row(), next],
+      ...(live ? { live: [listing('111', 'Articuno', 'at_rule', '22.03', '22.03')] } : {}),
+      /* A save the store did not confirm reads everything again, the bought count included. */
+      corpusSave: { status: 500, code: 'server_error' },
+    })
+    const drawn = page.locator('.pricing-row', { hasText: 'Articuno' })
+    const below = page.locator('.pricing-row', { hasText: 'Zapdos' })
+    const part = drawn.locator('.pricing-bought')
+    await expect(part, 'precondition: the row says a copy is bought').toContainText('1 bought, not pulled')
+    await settleFonts(page)
+    /* The height, the distance to the row below, and where the Market figure starts. All read from the row itself. */
+    const place = async () => {
+      const box = (await settledBox(drawn))!
+      const under = (await settledBox(below))!
+      const market = (await drawn.locator('.pricing-col-market').boundingBox())!
+      return { height: box.height, below: under.y - box.y, market: market.x }
+    }
+    const before = await place()
+
+    gone = true
+    const price = page.getByRole('textbox', { name: /^Price for Articuno/ })
+    await price.fill('19.99')
+    await price.press('Tab')
+    await expect(drawn.locator('.pricing-copies'), 'precondition: the row read its figures again').toContainText('2 can be sent')
+    await expect.soft(part, 'the bought part keeps its room').toHaveCount(1, { timeout: 2000 })
+    await expect.soft(drawn, 'and says nothing of a bought copy or a reload').not.toContainText(/bought|none left to pull|reload/i, { timeout: 2000 })
+    expect.soft(await place(), 'nothing of the two rows moves').toEqual(before)
   })
 }
 
@@ -4030,6 +4359,7 @@ test('send card: Stand Down 2 Orders closes both orders as already shipped, and 
   })
   const toast = page.locator('.bn-toast', { hasText: 'Stood down 2 orders' })
   await expect(toast, 'the receipt says that nothing was sold').toContainText('Nothing was marked sold.')
+  await expect(toast, 'the receipt says that no hold ended').not.toContainText(/ends the hold|no longer held/i)
   await toast.getByRole('button', { name: 'Undo' }).click()
   await expect.poll(() => bodies().length, { message: 'the Undo reached the server' }).toBe(2)
   expect(bodies()[1], 'the Undo sends back the lines the press closed').toEqual({ lines: closed, undo: true })
@@ -4045,7 +4375,7 @@ for (const [what, answered, title, body, undo] of [
   ['both already closed', { moved: 0 }, 'Nothing to stand down', 'Those orders are already closed.', null],
   ['both pulled', { moved: 0, pulled: [PULLED_1, { ...PULLED_1, ...LINE_2 }], said: [LINE_1, LINE_2] }, 'Nothing to stand down', 'Those orders are already pulled or closed. The orders are noted as already shipped.', [LINE_1, LINE_2]],
   ['one marked as sent, one closed', { moved: 0, filled: [SENT_2] }, 'Nothing to stand down', 'Those orders are already pulled, sent or closed.', null],
-  ['one stood down, one pulled', { moved: 1, closed: [LINE_2], pulled: [PULLED_1], said: [LINE_1] }, 'Stood down 1 order', 'Nothing was marked sold. 1 order was already pulled or closed, and was left as it is.', [LINE_2, LINE_1]],
+  ['one stood down, one pulled', { moved: 1, closed: [LINE_2], pulled: [PULLED_1], said: [LINE_1] }, 'Stood down 1 order', '1 order was already pulled or closed, and was left as it is.', [LINE_2, LINE_1]],
   ['its one order already closed', { moved: 0 }, 'Nothing to stand down', 'That order is already closed.', null],
   ['its one order already pulled', { moved: 0, pulled: [PULLED_1] }, 'Nothing to stand down', 'That order is already pulled or closed.', null],
 ] as const) {
@@ -4055,6 +4385,7 @@ for (const [what, answered, title, body, undo] of [
     await unpulledLine(page, 2).getByRole('button', { name: alone ? 'Stand Down 1 Order' : 'Stand Down 2 Orders', exact: true }).click()
     const toast = page.locator('.bn-toast', { hasText: title })
     await expect(toast, 'the toast says what is so now').toContainText(body)
+    await expect(toast, 'no toast says that a hold ended').not.toContainText(/ends the hold|no longer held/i)
     if (undo === null) {
       await expect(toast.getByRole('button', { name: 'Undo' }), 'nothing was written, so no Undo').toHaveCount(0)
       return
@@ -9629,35 +9960,216 @@ test('every pricing row waits min(i, cap) * the one shared stagger', async ({ pa
   await expectOneStagger(page, '.pricing-row', 15)
 })
 
-/* THE OWNER'S RULING: the first number is copies ON HAND (in a box: not sold, not departed), the
- * second is how many MORE can be sent (on hand and not at TCGplayer). Both show on every row
- * with a copy on hand, a single copy included, and nothing sendable says "0 can be sent".
- * The server's `copies` still counts every position drawn (5 here); the screen reads `on_hand`. */
-test('a row reads copies on hand and copies that can be sent, on every row', async ({ page }) => {
+/** The count, the bought part and its pieces whose box shares a pixel with the box of the row's Market price. */
+const printedOverMarket = (row: Locator): Promise<string[]> =>
+  row.evaluate((el) => {
+    const market = el.querySelector('.pricing-col-market')!.getBoundingClientRect()
+    return [...el.querySelectorAll('.pricing-copies, .pricing-bought, .pricing-bought > *')]
+      .filter((fact) => {
+        const box = fact.getBoundingClientRect()
+        return Math.min(box.right, market.right) - Math.max(box.left, market.left) > 0.5 && Math.min(box.bottom, market.bottom) - Math.max(box.top, market.top) > 0.5
+      })
+      .map((fact) => fact.textContent ?? '')
+  })
+
+/* SEVEN ROWS OF COPIES, three of them with a copy an order has bought. `Partly` also has two copies the owner
+ * took down by hand, so its row says "removed by you" beside the bought part. `Ticked` waits under Needs you, so
+ * the list has its Send ticks, as a list with live listings does, and no Range 7d column. */
+async function openBoughtRows(page: Page, size: { width: number; height: number }, more: { saved?: ReturnType<typeof savedWithFacts>; short?: boolean } = {}): Promise<{ longBuyer: string }> {
   const row = (name: string, skuId: string, over: Partial<PricingSku>, onHand: number) => ({
     ...sku({ sku: skuId, name, ...over }),
+    /* A SHORT ROW: one line each for the name, the set and the facts, then a reason line (a copy held for a disputed read). */
+    ...(more.short === true ? { condition: 'Near Mint', set_name: 'SFD', row: { ...sku().row, Number: '9', Rarity: 'Rare' }, listing: null, held_for_read: 'One copy waits for a read in Review.' } : {}),
     on_hand: onHand,
     in: [{ run: RUN, add_to_quantity: over.add_to_quantity ?? 0 }],
     claimed_add: over.add_to_quantity ?? 0,
     over_cap: false,
   })
-  await setViewport(page, { width: 1440, height: 900 })
+  /* AN ORDER HAS BOUGHT ONE COPY THAT IS STILL ON THE SHELF, five are at TCGplayer: the server
+   * sends `bought` and the orders that hold it, as `GET /pipeline/pricing` does. */
+  const listing = { pushed: 0, staged: 0, live: 5, sold_here: 0 }
+  const held = {
+    bought: 1,
+    bought_orders: [{ key: 'TCGplayer:ORDER-1', buyer: 'Ada Birch', names: ['Some'], copies: 1 }],
+    listing,
+    copies_out: 5,
+  }
+  /* TWO ORDERS OPEN A LIST over the rows. One buyer's name is longer than its line, and the two
+   * copy figures differ in width. */
+  const longBuyer = 'Maximiliana Featherstonehaugh-Worthington of the Northern Birchwood Orchard Society'
+  const twice = [
+    { key: 'TCGplayer:ORDER-2', buyer: 'Bo Li', names: ['Some'], copies: 1 },
+    { key: 'TCGplayer:ORDER-3', buyer: longBuyer, names: ['Some'], copies: 12 },
+  ]
+  await setViewport(page, size)
   await open(page, {
+    ...(more.saved === undefined ? {} : { saved: more.saved }),
     worklist: {
-      runs: [{ run: RUN, box: 7, box_name: 'Box 7', skus: 3 }],
+      runs: [{ run: RUN, box: 7, box_name: 'Box 7', skus: 7 }],
       skus: [
         /* five drawn, two sold, one live: three on hand, two can go */
         row('Mixed', '1001', { copies: 5, add_to_quantity: 2, committed: 1 }, 3),
         row('Single', '1002', { copies: 1, add_to_quantity: 1, positions: [{ box: 7, index: 9, label: 'Box 7, Section 1, Card 9' }] }, 1),
-        row('Allout', '1003', { copies: 2, add_to_quantity: 0, committed: 2, at_cap: true, nothing_to_add: 'every copy is already at TCGplayer or has left the box' }, 2),
+        row('Allout', '1003', { copies: 2, add_to_quantity: 0, committed: 2, at_cap: true, nothing_to_add: 'Every copy is already at TCGplayer or has left the box' }, 2),
+        row('Partly', '1004', { ...held, listing: { ...listing, held_copies: 2 }, copies: 7, add_to_quantity: 1, committed: 6 }, 7),
+        row('Gone', '1005', { ...held, copies: 6, add_to_quantity: 0, committed: 6, at_cap: true, nothing_to_add: 'every copy not at TCGplayer is bought by an open order' }, 6),
+        row('Twice', '1006', { ...held, bought: 13, bought_orders: twice, copies: 19, add_to_quantity: 1, committed: 5 }, 19),
+        row('Ticked', '1007', { copies: 1, add_to_quantity: 1, group: 'needs_you' }, 1),
       ],
     },
   })
+  return { longBuyer }
+}
+
+/* THE OWNER'S RULING: the first number is copies ON HAND (in a box: not sold, not departed), the
+ * second is how many MORE can be sent (on hand and not at TCGplayer). Both show on every row
+ * with a copy on hand, a single copy included, and nothing sendable says "0 can be sent".
+ * The server's `copies` still counts every position drawn (5 here); the screen reads `on_hand`. */
+test('a row reads copies on hand and copies that can be sent, on every row', async ({ page }) => {
+  const { longBuyer } = await openBoughtRows(page, { width: 1440, height: 900 })
   const copies = (name: string) => page.locator('.pricing-row', { hasText: name }).locator('.pricing-copies')
   await expect(copies('Mixed')).toHaveText('3 on hand, 2 can be sent')
   await expect(copies('Single')).toHaveText('1 on hand, 1 can be sent')
   await expect(copies('Allout')).toHaveText('2 on hand, 0 can be sent')
+
+  /* A BOUGHT COPY IS SAID ON THE ROW, with a way to its order. A row no order holds says nothing of it. */
+  const where = (name: string) => page.locator('.pricing-row', { hasText: name }).locator('.pricing-where')
+  await expect(where('Mixed')).not.toContainText(/bought/i)
+  for (const [name, onHand] of [['Partly', 7], ['Gone', 6]] as const) {
+    await expect(where(name), `${name}: the copies on hand`).toContainText(`${onHand} on hand`)
+    await expect(where(name), `${name}: the row says why`).toContainText(/1 bought, not pulled/i)
+    await expect(where(name).getByRole('link'), `${name}: the way to the order`).toHaveAttribute('href', /^#\/(orders|walk)/)
+  }
+  /* WITH NOTHING LEFT TO SEND the row stands as a row at its limit does, and its price can still change. */
+  const gone = page.locator('.pricing-row', { hasText: 'Gone' })
+  await expect(gone).toHaveAttribute('data-cap', 'full')
+  await expect(gone).not.toContainText('has left the box')
+  await expect(gone.locator('.pricing-input')).toBeEditable()
+
+  /* THE BOUGHT PART STANDS LEVEL WITH THE COUNT on a row that also says "removed by you", and clear of the Market figure. */
+  await expect(where('Partly'), 'the row has both parts').toContainText('2 removed by you')
+  await expect(where('Partly').getByRole('button', { name: 'Unhold' })).toBeVisible()
+  await expect(page.locator('.pricing-list'), 'the list has no Range 7d column, so the bought part continues the facts line').not.toHaveAttribute('data-range', 'some')
+  await settleFonts(page)
+  const partly = page.locator('.pricing-row', { hasText: 'Partly' })
+  const count = (await copies('Partly').boundingBox())!
+  const bought = (await partly.locator('.pricing-bought > span').first().boundingBox())!
+  expect(Math.abs(bought.y - count.y), `the bought part's top is ${bought.y}px and the count's top is ${count.y}px`).toBeLessThanOrEqual(2)
+  expect(await printedOverMarket(partly), 'nothing of the facts prints over the Market figure').toEqual([])
+
+  /* THE LIST OF ORDERS SAYS EACH NAME WHOLE, and its copies stand in one column. */
+  await page.getByRole('button', { name: 'Show 2 Orders for Twice' }).click()
+  const list = page.getByRole('dialog', { name: 'Orders for Twice' })
+  await expect(list.locator('.send-name')).toHaveText(['Bo Li', longBuyer])
+  await expect(list.locator('.send-figure')).toHaveText(['1 copy', '12 copies'])
+  const cut = await list.locator('.send-name').evaluateAll((names) => names.filter((name) => name.scrollWidth > name.clientWidth).map((name) => name.textContent))
+  expect(cut, 'no buyer name is cut short').toEqual([])
+  const starts = await list.locator('.send-figure').evaluateAll((figures) => figures.map((figure) => Math.round(figure.getBoundingClientRect().x)))
+  expect(starts[1], 'the copy figures stand in one column').toBe(starts[0])
 })
+
+/* THE FOCUS RING OF THE WAY TO THE ORDERS crosses no other word of its row. At 1440 the list has no Range column and
+ * the way stands under the Trend column. Each row there draws the figures of its saved strip, and is short, with a reason
+ * line, which puts the way just under the figures. */
+for (const width of [820, 1440]) {
+test(`at ${width} the focus ring of the way to the orders crosses no word`, async ({ page }) => {
+  const more = width === 1440 ? { saved: savedWithFacts(NOW_S() - 3600, ['1004', '1005', '1006']), short: true } : {}
+  await openBoughtRows(page, { width, height: 900 }, more)
+  await settleFonts(page)
+  await expect(page.locator('.pricing-list'), 'precondition: the list draws no Range column').not.toHaveAttribute('data-range', 'some')
+  for (const name of ['Partly', 'Gone', 'Twice']) {
+    const way = page.locator('.pricing-row', { hasText: name }).locator('.pricing-bought .bn-way')
+    if (width === 1440) {
+      const row = page.locator('.pricing-row', { hasText: name })
+      await expect(row.locator('.pricetrend-figure'), `${name}: precondition, the row draws its trend figures`).toHaveCount(2)
+      await expect(row.locator('.pricing-reason'), `${name}: precondition, the row draws its reason line`).toBeVisible()
+    }
+    /* A key press before the focus, so the ring is the one a keyboard user sees. */
+    await page.keyboard.press('Shift')
+    await way.focus()
+    await settleMotion(page)
+    expect(await way.evaluate((el) => getComputedStyle(el).outlineStyle), `${name}: precondition, the link draws its ring`).not.toBe('none')
+    const crossed = await way.evaluate((link) => {
+      const style = getComputedStyle(link)
+      const reach = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth)
+      const box = link.getBoundingClientRect()
+      const words: string[] = []
+      const walker = document.createTreeWalker(link.closest('.pricing-row')!, NodeFilter.SHOW_TEXT)
+      for (let text = walker.nextNode(); text !== null; text = walker.nextNode()) {
+        const holder = text.parentElement!
+        if (link.contains(holder) || !holder.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue
+        for (const match of (text.textContent ?? '').matchAll(/\S+/g)) {
+          const range = document.createRange()
+          range.setStart(text, match.index)
+          range.setEnd(text, match.index + match[0].length)
+          /* One pixel of slack: a text box is taller than the letters in it. */
+          const hit = [...range.getClientRects()].some(
+            (word) =>
+              Math.min(word.right, box.right + reach) - Math.max(word.left, box.left - reach) > 1 &&
+              Math.min(word.bottom, box.bottom + reach) - Math.max(word.top, box.top - reach) > 1,
+          )
+          if (hit) words.push(match[0])
+        }
+      }
+      return words
+    })
+    expect.soft(crossed.join(' '), `${name}: the ring crosses these words`).toBe('')
+  }
+})
+}
+
+test('at 390 the count and the bought part of a row share no pixel with the Market price', async ({ page }) => {
+  await openBoughtRows(page, { width: 390, height: 844 })
+  await settleFonts(page)
+  for (const name of ['Partly', 'Gone', 'Twice']) {
+    const row = page.locator('.pricing-row', { hasText: name })
+    await expect(row.locator('.pricing-bought'), `${name}: the row has a bought part`).toBeVisible()
+    await expect(row.locator('.pricing-col-market'), `${name}: the row draws its Market price`).toBeVisible()
+    expect(await printedOverMarket(row), `${name}: these facts print over the Market price`).toEqual([])
+  }
+})
+
+/* "Now $x" AND "N bought" TAKE THEIR OWN ROOM. With a live listing the list draws what TCGplayer holds now before the
+ * price, and the bought part must not stand in that cell. With none the list has its Range 7d column and no Now text,
+ * and the bought part shares no pixel with the Market price or the price field. */
+for (const width of [1440, 820]) {
+  for (const live of [true, false]) {
+    test(`at ${width} the bought part shares no pixel with ${live ? 'Now $x' : 'the Market price, with no live listing'}`, async ({ page }) => {
+      await setViewport(page, { width, height: 900 })
+      /* A live listing is drawn on a card with no copy left to add, so that row is the one with a Now text. */
+      const bought = {
+        ...(live
+          ? atCap('9100001', 'Umbreon VMAX', '1234.50', { copies: 4 })
+          : sku({ sku: '9100001', name: 'Umbreon VMAX', copies: 4, add_to_quantity: 1, committed: 3 })),
+        bought: 1,
+        bought_orders: [{ key: 'TCGplayer:ORDER-1', buyer: 'Ada Birch', names: ['Umbreon VMAX'], copies: 1 }],
+        on_hand: 4,
+        in: [{ run: RUN, add_to_quantity: live ? 0 : 1 }],
+        claimed_add: live ? 0 : 1,
+        over_cap: false,
+      }
+      await open(page, {
+        worklist: { runs: [{ run: RUN, box: 7, box_name: 'Box 7', skus: 1 }], skus: [bought] },
+        ...(live ? { live: [listing('9100001', 'Umbreon VMAX', 'suggested', '1234.50', '1300.00')] } : {}),
+      })
+      const row = page.locator('.pricing-row', { hasText: 'Umbreon VMAX' })
+      await expect(row.locator('.pricing-bought'), 'the row has a bought part').toBeVisible()
+      await expect(row.getByText('Now $1,234.50', { exact: true }), live ? 'the Now text is drawn' : 'no live listing, no Now text').toHaveCount(live ? 1 : 0)
+      await settleFonts(page)
+      await settleMotion(page)
+      const shared = await row.evaluate((el) => {
+        const boxes = (selector: string) => [...el.querySelectorAll(selector)].map((one) => ({ text: one.textContent || selector, box: one.getBoundingClientRect() })).filter((one) => one.box.width > 0 && one.box.height > 0)
+        const others = boxes('.pricing-was, .pricing-col-market, .pricing-input')
+        return boxes('.pricing-bought > *').flatMap((mine) =>
+          others
+            .filter((other) => Math.min(mine.box.right, other.box.right) - Math.max(mine.box.left, other.box.left) > 0.5 && Math.min(mine.box.bottom, other.box.bottom) - Math.max(mine.box.top, other.box.top) > 0.5)
+            .map((other) => `${mine.text} over ${other.text}`),
+        )
+      })
+      expect(shared, 'these share pixels').toEqual([])
+    })
+  }
+}
 
 // ------------------------------------------------------------------ 7b: pricing opens on fresh prices
 /* SPEC 7B, CHECKS 14 TO 20 (`docs/specs/stale-listings.md`). The server half is T7's `price_fresh`.
@@ -11639,9 +12151,15 @@ const sentPrices = (wire: Wire[]) => (sendPosts(wire)[0]?.body as { prices?: Nam
 test('one list: three groups in order, live listings are rows of them, and there is no tab bar', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
   /* TWO RUN ROWS WITH NOTHING LEFT TO ADD: Smite is still listed and has a suggestion, Nunu is not listed. */
+  /* AHRI IS LISTED AT THE RULE AND ORDERS HAVE BOUGHT EVERY OTHER COPY: one at TCGplayer, two more on hand. */
+  const allBought = 'Every copy that could be sent is bought by an order'
+  const ahri = {
+    ...atCap('9000006', 'Ahri', '3.40', { nothing_to_add: allBought, bought: 2, listing: { pushed: 0, staged: 0, live: 1, sold_here: 0 } }),
+    on_hand: 3,
+  }
   await open(page, {
-    skus: [sku(), atCap('9000004', 'Smite', '3.40', { listing: { pushed: 0, staged: 0, live: 3, sold_here: 0, held_copies: 1 } }), atCap('9000005', 'Nunu')],
-    live: [...ONE_LIST_LIVE, listing('9000004', 'Smite', 'suggested', '3.40', '3.05')],
+    skus: [sku(), atCap('9000004', 'Smite', '3.40', { listing: { pushed: 0, staged: 0, live: 3, sold_here: 0, held_copies: 1 } }), atCap('9000005', 'Nunu'), ahri],
+    live: [...ONE_LIST_LIVE, listing('9000004', 'Smite', 'suggested', '3.40', '3.05'), listing('9000006', 'Ahri', 'at_rule', '3.40', '3.40')],
   })
   /* NO TABS: neither the bar nor either of its two buttons exists on the screen. */
   await expect(page.locator('.pricing-tabs'), 'no tab bar').toHaveCount(0)
@@ -11676,6 +12194,9 @@ test('one list: three groups in order, live listings are rows of them, and there
   const closed = page.locator('main.pricing section', { has: page.getByRole('heading', { name: new RegExp(NOTHING_LEFT, 'i') }) })
   await expect(closed.locator('.pricing-name'), 'only the unlisted card is under the nothing-to-add heading').toHaveText(['Nunu'])
   await expect(closed.getByRole('checkbox')).toHaveCount(0)
+  const bought = page.locator('main.pricing section', { has: page.getByRole('heading', { name: new RegExp(allBought, 'i') }) })
+  await expect(bought.locator('.pricing-name'), 'a listed card with every copy bought stands under that reason').toHaveText(['Ahri'])
+  await expect(bought.getByRole('textbox', { name: 'Price for Ahri' }), 'its price can still change').toBeEditable()
 })
 
 test('one list: a suggested change shows its reason and the suggested price, ticked; a row that needs you starts unticked', async ({ page }) => {
@@ -16864,6 +17385,57 @@ test('one price: a disputed card keeps Send on until the refused send puts it in
   await expect(sendByClass(page), 'with the card in Review, there is nothing to send').toBeDisabled()
 })
 
+/* A HELD ROW CAN ALSO HAVE COPIES THAT WAIT FOR SOMETHING ELSE. It then counts no held copy and draws its own line under the heading,
+ * and the refused send must still move it under the heading that says to answer it. A row whose card the send did not queue keeps the
+ * heading of its load (D313), as the bought row does here when its orders stop holding its copies. */
+test('one price: a held row that counts no held copy takes the Answer heading after the refused send', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const heading = (step: string) => `Held back: a name read from a photo does not match its card. ${step}`
+  const press = heading('Press Send to put each held card in Review.')
+  const answer = heading('Answer each held card in Review.')
+  const held = '1 copy held back: the name read from the photo does not match this card.'
+  const join = '1 copy waits for Join Again and will not be sent until then. Open Past Runs on Review and press Join Again under Match.'
+  const allBought = 'Every copy that could be sent is bought by an order'
+  const wire = await open(page, {
+    skus: (seen) => {
+      const queued = sendPosts(seen).length > 0
+      const line = `${held} ${queued ? 'Answer it in Review.' : 'Press Send to put it in Review.'} ${join}`
+      const why = queued ? answer : press
+      const row = sku({ add_to_quantity: 0, at_cap: true, on_hand: 3, nothing_to_add: why, held_for_read: line, held_for_read_copies: 0 })
+      const bought = atCap('9000006', 'Ahri', '3.40', {
+        on_hand: 3,
+        nothing_to_add: queued ? null : allBought,
+        bought: queued ? 0 : 2,
+        bought_orders: queued ? [] : [unpulledOrder('ORDER-1', 'Ada Birch', ['Ahri'], 2)],
+        listing: { pushed: 0, staged: 0, live: 1, sold_here: 0 },
+      })
+      /* The server sends `held_to_queue` on every row. */
+      return [
+        { ...row, held_to_queue: !queued },
+        { ...bought, held_to_queue: false },
+      ]
+    },
+    live: [listing('9000006', 'Ahri', 'at_rule', '3.40', '3.40')],
+    send: () => ({ status: 409, code: 'nothing_to_send' }),
+  })
+  const under = (head: string) => page.getByRole('region', { name: head, exact: true }).locator('.pricing-name')
+  const heads = page.locator('.pricing-group-head')
+  const heldRow = page.locator('.pricing-row', { hasText: 'Articuno' })
+  const boughtRow = page.locator('.pricing-row', { hasText: 'Ahri' })
+  await expect(under(press), 'precondition: the held row stands under the Press Send heading').toHaveText([/Articuno/])
+  await expect(heldRow, 'precondition: a row that counts no held copy draws its own line').toContainText(`${held} Press Send to put it in Review. ${join}`)
+  await expect(under(allBought), 'precondition: the bought row stands under the bought heading').toHaveText([/Ahri/])
+  await expect(boughtRow, 'precondition: the bought row counts its bought copies').toContainText('2 bought, not pulled')
+
+  await sendByClass(page).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  await expect(heldRow, 'the row says to answer it').toContainText(`${held} Answer it in Review. ${join}`)
+  await expect(under(answer), 'the held row stands under the Answer heading').toHaveText([/Articuno/])
+  await expect(heads.filter({ hasText: 'Press Send' }), 'no heading keeps the old step').toHaveCount(0)
+  await expect(boughtRow, 'control: the bought row reads the orders again').not.toContainText('2 bought, not pulled')
+  await expect(under(allBought), 'control: a row whose card the send did not queue keeps its heading').toHaveText([/Ahri/])
+})
+
 /* A KEPT-OFF CARD IS UNDER NO "ANSWER IT IN REVIEW" HEADING: no answer there sends it. A held card that is not kept off keeps that heading. */
 test('one price: a kept-off card held for a read is under no held-for-read heading', async ({ page }) => {
   const heading = (card: string) => `Held back: the name on ${card} does not match. Answer each held card in Review.`
@@ -18043,6 +18615,7 @@ test('send card: the answer to a Take Back of one copy says the next send offers
   const answer = page.locator('.send-took-back')
   await expect(answer).toContainText('1 copy back on the list')
   await expect(answer, 'one copy is “it”').toContainText('The next send offers it, unless the card is held.')
+  await expect(answer, 'the answer speaks of no wait').not.toContainText(/may wait/i)
 })
 
 test('send card: a file with copies still held says that some of them are back', async ({ page }) => {

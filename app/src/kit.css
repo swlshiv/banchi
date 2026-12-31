@@ -77,6 +77,10 @@
   .bn-truncate.bn-truncate-narrow-two { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
 }
 .bn-tnum { font-variant-numeric: tabular-nums; }
+/* Two lines at most, so the rows of a list keep one height. The caller puts the whole text in `title`. */
+.bn-clamp-2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: var(--bn-lh-snug); white-space: normal; }
+/* What a queued change touched and nothing has saved yet: a ring in the accent, which moves nothing. */
+.bn-changed { box-shadow: inset 0 0 0 2px var(--bn-accent); }
 .bn-sr { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* SAME-KIND FACTS ON ONE LINE, dot-joined by CSS rather than typed into a string (D218). Wrap
    each fact in its own <span> child; a non-span child (an icon) is left alone. Reused across
@@ -450,6 +454,17 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
   background-image: var(--bn-page-backdrop);
   background-attachment: fixed;
   box-shadow: 0 1px 0 var(--bn-line);
+}
+/* A card's foot that stays at the bottom of the window, above the phone's tab bar, while the card's list scrolls.
+   It takes the card's surface and bottom corners, and the card draws its own line above it. */
+.bn-pinbar.bn-pinbar-foot {
+  top: auto;
+  bottom: var(--bn-tabbar-h);
+  background-color: var(--bn-surface);
+  background-image: none;
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
+  box-shadow: none;
 }
 /* The sentence that says what a pinned bar is doing. */
 .bn-pinbar-line {
@@ -960,6 +975,31 @@ button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through
 .bn-seg-sm { padding: var(--bn-0-5); gap: var(--bn-0-5); }
 .bn-seg-item-sm { height: 24px; padding: 0 var(--bn-2); font-size: var(--bn-fs-xs); }
 
+/* ---- switch track: drawn on an empty span inside the control that has `role="switch"` ----- */
+.bn-switch {
+  display: inline-block;
+  position: relative;
+  width: 14px;
+  height: 8px;
+  border-radius: var(--bn-r-full);
+  background: var(--bn-ink-4);
+  transition: background-color var(--bn-t-fast) var(--bn-ease);
+}
+.bn-switch::after {
+  content: '';
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--bn-surface);
+  transition: translate var(--bn-t-fast) var(--bn-ease);
+}
+.bn-switch.is-on { background: var(--bn-accent); }
+.bn-switch.is-on::after { translate: 6px 0; }
+.bn-switch.is-disabled { opacity: 0.4; }
+
 /* ---- section pick (D300: no auto default, the owner picks) ---------- */
 .bn-section-pick { display: flex; flex-direction: column; gap: var(--bn-2); }
 .bn-section-pick-item {
@@ -1448,6 +1488,13 @@ button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through
   .bn-notice-tight:has(.bn-notice-body) .bn-notice-action .bn-btn { width: var(--btn-h); padding: 0; }
   .bn-notice-tight:has(.bn-notice-body) .bn-notice-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
+
+/* ---- a press's answer ------------------------------------------------------------------- */
+/* What a press answered, on a ground in the tone of the pill that names it. The screen lays it out. */
+.bn-result { border-radius: var(--bn-r-lg); }
+.bn-result-ok { background: var(--bn-ok-tint); }
+.bn-result-warn { background: var(--bn-warn-tint); }
+.bn-result-danger { background: var(--bn-danger-tint); }
 
 /* ---- the status slot (Page) ---------------------------------------------------------------
    AT LEAST one notice high whether or not a notice is in it (D313), and that height is exactly
@@ -2103,7 +2150,8 @@ img.bn-crop[data-cropped='true'] {
 
 /* ---- settings sheet: the rows, census, group heads, editor frame and card picker a settings sheet is built from (kit/settings.tsx) ---- */
 .bn-set-group { display: flex; flex-direction: column; gap: var(--bn-2); }
-.bn-set-group > .bn-label { display: flex; align-items: center; gap: var(--bn-2); }
+/* A note too long to stand beside the title drops under it, so the title stays on one line. */
+.bn-set-group > .bn-label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); }
 .bn-set-group-note { font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--bn-ink-3); }
 .bn-set-group-danger > .bn-label { color: var(--bn-word-danger); }
 /* A refusal scrolled into view stops clear of the sheet's foot: flush against it, a part of a pixel stays cut. */

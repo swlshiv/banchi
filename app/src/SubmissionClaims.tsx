@@ -143,7 +143,7 @@ function watchReleasedRecords(watch: () => void): () => void {
   return () => void releasedWatchers.delete(watch)
 }
 
-/** The claims the server cannot read, each with its release, and the undo of the release just made. */
+/** The claims the server cannot read, each with its release, and the undo of each release made here. */
 function UnreadableClaims({
   rows,
   freed,
@@ -152,7 +152,7 @@ function UnreadableClaims({
   onUndo,
 }: {
   readonly rows: readonly UnreadableSubmission[]
-  readonly freed: UnreadableSubmission | null
+  readonly freed: readonly UnreadableSubmission[]
   readonly busy: boolean
   readonly onRelease: (row: UnreadableSubmission) => void
   readonly onUndo: (row: UnreadableSubmission) => void
@@ -180,17 +180,20 @@ function UnreadableClaims({
           }`}
         </Notice>
       ))}
-      {freed === null ? null : (
+      {freed.map((row) => (
         <Notice
+          key={row.key}
           tone="ok"
           title="Record released"
-          action={<IconButton icon="undo" label="Undo" busy={busy} disabled={busy} onClick={() => onUndo(freed)} />}
+          action={<IconButton icon="undo" label="Undo" busy={busy} disabled={busy} onClick={() => onUndo(row)} />}
         >
+          {/* With two or more, each says which send its Undo puts back. */}
+          {freed.length > 1 ? `The send started ${started(row.started_at)}. ` : ''}
           {rows.length === 0
             ? 'Sending is open again. Undo puts the record back and stops sending.'
             : 'Another record still cannot be read, so sending stays stopped. Undo puts this one back.'}
         </Notice>
-      )}
+      ))}
     </>
   )
 }
@@ -198,7 +201,7 @@ function UnreadableClaims({
 export function SubmissionClaims() {
   const [claims, setClaims] = useState<readonly SubmissionClaim[] | null>(null)
   const [unreadable, setUnreadable] = useState<readonly UnreadableSubmission[]>([])
-  /** The unreadable records released here, while their Undo is offered. */
+  /** The unreadable records released here, each with its Undo. */
   const freed = useSyncExternalStore(watchReleasedRecords, () => releasedRecords)
   const [askingRecord, setAskingRecord] = useState<{ readonly row: UnreadableSubmission; readonly open: boolean } | null>(null)
   const [writingRecord, setWritingRecord] = useState(false)
@@ -428,8 +431,8 @@ export function SubmissionClaims() {
 
   if (failure !== null && claims === null) return null
   /* THE SERVER'S LIST SAYS WHETHER A RECORD IS STILL HELD. One it lists is drawn with its release, whatever was
-     pressed here, and the Undo is offered only for one it no longer lists: the latest such one. */
-  const freedShown = freed.filter((row) => !unreadable.some((other) => other.key === row.key)).at(-1) ?? null
+     pressed here, and an Undo is offered only for one it no longer lists. */
+  const freedShown = freed.filter((row) => !unreadable.some((other) => other.key === row.key))
   const recordsDrawn = unreadable.length > 0 || freed.length > 0
   if (claims === null || (claims.length === 0 && collected.length === 0 && !recordsDrawn)) return null
 
@@ -450,7 +453,7 @@ export function SubmissionClaims() {
           setAskingRecord({ ...askingRecord, open: false })
           void writeRecord(askingRecord.row, false)
         }}
-        title="Release this record?"
+        title="Release This Record?"
         confirmLabel="Release This Record"
       >
         <p>If that send is still running, or it already sent its cards, another send may buy them again. Look in the Anthropic console first.</p>

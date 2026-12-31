@@ -21,22 +21,22 @@ export const DIMENSIONS: readonly { readonly id: DimId; readonly label: string }
   { id: 'finish', label: 'Finish' },
   { id: 'state', label: 'State' },
   { id: 'box', label: 'Box' },
-  { id: 'capw', label: 'Capture week' },
-  { id: 'salew', label: 'Sale week' },
-  { id: 'band', label: 'Price band' },
+  { id: 'capw', label: 'Capture Week' },
+  { id: 'salew', label: 'Sale Week' },
+  { id: 'band', label: 'Price Band' },
 ]
 
 export type MeasureKind = 'count' | 'money' | 'ratio' | 'weeks'
 
 export const MEASURES: readonly { readonly id: MeasureId; readonly label: string; readonly kind: MeasureKind }[] = [
-  { id: 'captured', label: 'Cards captured', kind: 'count' },
-  { id: 'onhand', label: 'On hand', kind: 'count' },
+  { id: 'captured', label: 'Cards Captured', kind: 'count' },
+  { id: 'onhand', label: 'On Hand', kind: 'count' },
   { id: 'sold', label: 'Sold', kind: 'count' },
-  { id: 'pct', label: 'Sold of captured', kind: 'ratio' },
-  { id: 'recent', label: 'Sold, last 14 days', kind: 'count' },
-  { id: 'weeks', label: 'Weeks of stock', kind: 'weeks' },
+  { id: 'pct', label: 'Sold of Captured', kind: 'ratio' },
+  { id: 'recent', label: 'Sold, Last 14 Days', kind: 'count' },
+  { id: 'weeks', label: 'Weeks of Stock', kind: 'weeks' },
   { id: 'revenue', label: 'Revenue', kind: 'money' },
-  { id: 'median', label: 'Median price', kind: 'money' },
+  { id: 'median', label: 'Median Price', kind: 'money' },
 ]
 
 /** SKU to its average sale price. */

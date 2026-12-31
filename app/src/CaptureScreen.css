@@ -53,9 +53,6 @@
      window; `--cap-chrome`'s own first term below moved with it, so the fold math this
      screen already did for `--cap-head-h` stays exact). */
   padding: var(--bn-page-top) var(--bn-7) var(--bn-4);
-  /* From 1280 the halt overlay below positions against THIS box, never the viewport, so it lines up
-     under the rail and needs no z-index fight with the shell (D313). Below 1280 it is fixed, and takes
-     only this box's column. */
   position: relative;
 }
 
@@ -65,6 +62,8 @@
    they styled (R1, UX-048): Page's own `.bn-head`/`.bn-title` draw the h1 now. */
 .capture-odo { display: flex; align-items: center; gap: var(--bn-4); }
 .capture-odo .bn-stat { min-width: 64px; }
+/* Holds room for its section before the box is read, so the counter beside it does not move when it lands. */
+.capture-odo .capture-odo-next { min-width: 136px; }
 /* One step under the title: the figures read as the run's odometer, not as the page's name. */
 .capture-odo .bn-stat-value { font-size: var(--bn-fs-2xl); }
 .capture-odo-matched { display: flex; align-items: center; gap: var(--bn-4); flex: none; width: calc(1px + 64px + 2 * var(--bn-4) + 2ch); }
@@ -142,8 +141,8 @@
    open picker scrolls the page rather than stretching the viewfinder. */
 .capture-stage { grid-area: stage; align-self: start; height: var(--cap-stage-h); }
 .capture-last { grid-area: last; align-self: start; max-height: calc(100dvh - var(--cap-chrome)); height: 100%; }
-/* The halt is an absolute overlay (below), so it no longer takes room from the flow here —
-   the stage and the last frame keep their own height whether or not a halt is showing (D313). */
+/* The halt is an absolute overlay over the viewfinder's column (below), so it takes no room from the
+   flow here — the stage and the last frame keep their own height whether or not a halt is showing (D313). */
 .capture-film { grid-area: film; }
 
 /* ---- cards ------------------------------------------------------------------------------- */
@@ -211,6 +210,9 @@
 }
 .capture-row:hover { background: var(--bn-hover); }
 .capture-row:hover .capture-k { color: var(--bn-accent); border-color: var(--bn-accent); }
+/* Under a section stop the Section row is not a press: it draws no fold and takes no pointer. */
+.capture-section-slot .capture-row:disabled { pointer-events: none; }
+.capture-section-slot .capture-row:disabled .capture-chev { visibility: hidden; }
 .capture-row .capture-k {
   justify-self: start;
   /* the key cap repaints with its row; the floor reaches controls, not a <kbd> inside one. */
@@ -223,31 +225,8 @@
 .capture-row-keypair { grid-template-columns: 22px 15px minmax(0, 1fr) auto 14px; }
 .capture-row-keypair .capture-k-pair { grid-column: 1 / 3; }
 .capture-row-lg.capture-row-keypair { grid-template-columns: 22px 15px minmax(0, 1fr) 14px; }
-/* The switch row has no fold, so its chevron column holds a switch track instead: same five columns as
-   its siblings, so 'On'/'Off' ends where theirs do. The kit has no switch; this one is local to the one row
-   that needs it, drawn with tokens. */
-.capture-track {
-  position: relative;
-  width: 14px;
-  height: 8px;
-  border-radius: var(--bn-r-full);
-  background: var(--bn-ink-4);
-  transition: background-color var(--bn-t-fast) var(--bn-ease);
-}
-.capture-track::after {
-  content: '';
-  position: absolute;
-  top: 1px;
-  left: 1px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--bn-surface);
-  transition: translate var(--bn-t-fast) var(--bn-ease);
-}
-.capture-row-switch:disabled .capture-track { opacity: 0.4; }
-.capture-row-switch[aria-checked='true'] .capture-track { background: var(--bn-accent); }
-.capture-row-switch[aria-checked='true'] .capture-track::after { translate: 6px 0; }
+/* The switch row has no fold, so its chevron column holds the kit's switch track instead: same five columns
+   as its siblings, so 'On'/'Off' ends where theirs do. */
 /* A switch's value is never cut ("Unavailable" would read as "available"): the label gives way first. */
 .capture-row-switch { grid-template-columns: 22px auto minmax(0, auto) minmax(max-content, 1fr) 14px; }
 .capture-row-switch .capture-lab { overflow: hidden; text-overflow: ellipsis; }
@@ -297,6 +276,8 @@
   white-space: nowrap;
 }
 .capture-sub-alert { color: var(--bn-word-warn); }
+/* A warning sub-line stands under its value, so the value keeps the row's width. Two lines fit the row's height. */
+.capture-right:has(> .capture-sub-alert) { flex-direction: column; align-items: stretch; gap: 0; line-height: var(--bn-lh-tight); text-align: right; }
 
 /* The box row is the run's own row: twice the height, the value as the payload. */
 .capture-row-lg {
@@ -414,6 +395,9 @@
   left: 0;
   right: 0;
   z-index: 3;
+  /* The head stays and the list under it scrolls (below). */
+  display: flex;
+  flex-direction: column;
   /* Opaque: it sits over the shutter and the blocker list, not beside them, and a
      transparent gap here would let both show through. Matches .capture-card's own ground. */
   background: var(--bn-surface);
@@ -438,6 +422,8 @@
    field is open its card outranks them; the overlay stays out of flow, so nothing moves (D313). */
 .capture-card:has(.capture-open-pinned) { position: relative; z-index: 5; }
 .capture-open-body { display: flex; flex-direction: column; gap: var(--bn-1-5); padding: var(--bn-2) var(--bn-2) var(--bn-3); }
+.capture-open-pinned > .capture-row { flex: none; }
+.capture-open-pinned > .capture-open-body { min-height: 0; overflow-y: auto; }
 .capture-open-lg > .capture-row { min-height: 40px; }
 .capture-meta {
   font-size: var(--bn-fs-xs);
@@ -1006,18 +992,8 @@
 /* The box keeps its whole name and the Tuning readout gives way first: `.capture-tuning` takes only what the
    box leaves, down to its press, and a name longer than that is cut with an ellipsis. */
 .capture-foot-box { display: flex; align-items: center; gap: var(--bn-2); min-width: 0; flex: 0 1 auto; overflow: hidden; }
-.capture-foot-box > .capture-foot-next { flex: none; }
 .capture-foot-box > .bn-icon { color: var(--vf-ink-3); flex: none; }
 .capture-foot-box-name { font-weight: 600; color: var(--vf-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.capture-foot-next {
-  font-family: var(--bn-font-mono);
-  font-size: var(--bn-fs-xs);
-  color: var(--vf-ink-2);
-  padding: var(--bn-0-5) var(--bn-1-5);
-  border-radius: 4px;
-  background: var(--bn-surface-2);
-  white-space: nowrap;
-}
 .capture-foot-run { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .capture-foot-run .bn-tnum { color: var(--vf-ink); font-weight: 700; }
 .capture-foot-ok { color: var(--bn-word-ok); font-weight: 600; }
@@ -1317,16 +1293,22 @@
 
 /* ---- the halt (spec 5.5): two lines and one button; the figures sit behind the disclosure ----
    AN OVERLAY, NOT A ROW (D313, UX-025): it is out of flow entirely, so the header and the shell under
-   it never move when a halt lands or clears — measured at 123px of drift before this. From 1280 it is
-   `position: absolute` against `.capture.bn-page`, covers the top of the page and scrolls with it. Below
-   1280 it is `fixed` under the toast's slot (the toast block at the end), so it stays on screen and no
-   scroll carries its buttons beneath the toast. Everything under it is paused anyway, and its live
-   controls are inside this banner. */
+   it never move when a halt lands or clears — measured at 123px of drift before this. From 768 it is held
+   inside the viewfinder's column (`.capture-shell` places it), so it covers no tile that answers it: the
+   viewfinder under it is paused anyway, and it scrolls inside where it is taller than that column. Below
+   768 it is `fixed` under the toast's slot (the toast block at the end). */
+.capture-shell { position: relative; }
 .capture-halt {
   position: absolute;
+  grid-area: stage;
   top: var(--bn-3);
-  left: var(--bn-7);
-  right: var(--bn-7);
+  left: var(--bn-3);
+  right: var(--bn-3);
+  max-height: calc(100% - 2 * var(--bn-3));
+  overflow-y: auto;
+  container-type: inline-size;
+  container-name: capture-halt;
+  scroll-margin-top: calc(var(--bn-topbar-h) + var(--bn-2));
   z-index: 5;
   display: flex;
   flex-direction: column;
@@ -1342,6 +1324,13 @@
   to { opacity: 1; transform: none; }
 }
 .capture-halt-main { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--bn-3); align-items: center; }
+/* In a narrow column the presses stand under the words, so the words keep their width. A lone Close stays
+   beside them at the top right: it takes little width, and it closes the whole banner. */
+@container capture-halt (max-width: 520px) {
+  .capture-halt-main:not(:has(> .capture-close)) { grid-template-columns: auto minmax(0, 1fr); }
+  .capture-halt-main:not(:has(> .capture-close)) > :last-child { grid-column: 1 / -1; }
+}
+.capture-close { align-self: start; }
 .capture-halt-glyph { width: 32px; height: 32px; border-radius: var(--bn-r); display: grid; place-items: center; background: var(--bn-danger-tint); color: var(--bn-danger); }
 .capture-halt-text { display: flex; flex-direction: column; gap: var(--bn-0-5); min-width: 0; }
 .capture-halt-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 800; letter-spacing: -0.01em; line-height: 1.25; color: var(--bn-ink); }
@@ -1464,6 +1453,8 @@
 .capture-unsaved { display: flex; flex-direction: column; gap: var(--bn-2); }
 .capture-unsaved > .bn-btn { align-self: flex-start; }
 .capture-unsaved:not(:last-child) { margin-block-end: var(--bn-2); }
+/* The notice holds only its mark and its words, so the words wrap beside the mark in a narrow column. */
+.capture-unsaved > :first-child { flex-wrap: nowrap; }
 /* The section stop's "Keep" place once the read found nothing to keep, and Undo Move's once it is answered: each
  * holds the other button still (D313). */
 .capture-resume[data-none],
@@ -1678,9 +1669,6 @@
     max-height: none;
     align-self: start;
   }
-  /* A scroll margin for the halt's scroll into view (CaptureScreen.tsx). It moves nothing while the
-     halt is fixed, which it is at these widths. */
-  .capture-halt { scroll-margin-top: calc(var(--bn-topbar-h) + var(--bn-2)); }
   .capture-stage-head { flex-wrap: wrap; }
   /* UX-128: `align-self: start` leaked in from the 1279px tablet grid a few rules up (its
      own `@media (max-width: 1279px)` has no ceiling, so it still applies here) and was never
@@ -1699,10 +1687,9 @@
   .capture-stage-head { padding: var(--bn-2) var(--bn-3) 0; min-height: 40px; }
   /* The panel is ~150-190px wide now: its rows must shrink to it, or their min-content widens
      the grid track and pushes the centred frame under the panel's clipped edge. The foot keeps
-     the box name (ellipsis) and the Tuning control as an icon; "next card" is in the run card
-     and the odometer beside it. */
+     the box name (ellipsis) and the Tuning control as an icon. */
   .capture-stage { grid-template-columns: minmax(0, 1fr); }
-  .capture-foot-next, .capture-tuning-word { display: none; }
+  .capture-tuning-word { display: none; }
   /* One row of lamps in 134px: the feed lamp keeps its word, the trigger-mode lamp keeps its
      icon (its word stays in the accessibility tree; font-size 0 hides it, not display). */
   .capture-lamps { flex-wrap: nowrap; }
@@ -1713,8 +1700,6 @@
   .capture-meter-label { display: none; }
   .capture-meter-bar { width: 56px; }
   .capture-tuning-sum { display: none; }
-  .capture-halt-main { grid-template-columns: auto minmax(0, 1fr); }
-  .capture-resume { grid-column: 1 / -1; }
 }
 
 /* ---- a thumb's floor: 40px under anything it presses, on a phone AND on any touch screen —
@@ -1789,9 +1774,11 @@
   body:has(.capture-shell) .bn-toast:not([data-apart]) { grid-area: 1 / 1; }
   body:has(.capture-shell) .bn-toast-line { margin-top: var(--bn-1); }
   body:has(.capture-shell) .bn-toast-line-state { flex-direction: row; align-items: center; }
-  /* The halt's buttons stay pressable while a toast stands: it is fixed under the toast's slot, so no scroll
-     carries it beneath the toast. Left and right stay `auto`, which keeps the page's own column (`100cqi`), and a
-     halt taller than the window scrolls inside. */
+}
+/* ON A PHONE the viewfinder's column is too narrow for a stop, so the halt is fixed under the toast's slot: it stays
+   on screen and no scroll carries its buttons beneath the toast. Left and right stay `auto`, which keeps the page's
+   own column (`100cqi`), and a halt taller than the window scrolls inside. */
+@media (max-width: 767px) {
   .capture-halt {
     position: fixed;
     top: calc(var(--bn-topbar-h) + var(--cap-toast-h) + var(--bn-2) + env(safe-area-inset-top));
@@ -1799,6 +1786,5 @@
     right: auto;
     width: 100cqi;
     max-height: calc(100dvh - var(--bn-topbar-h) - var(--cap-toast-h) - var(--bn-4) - var(--bn-tabbar-h) - env(safe-area-inset-top));
-    overflow-y: auto;
   }
 }

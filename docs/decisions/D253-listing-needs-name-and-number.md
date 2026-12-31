@@ -60,7 +60,11 @@ the ladder had one. `found.rows` in full is used where it did not. `rarity_claim
 and `ambiguous_no_signal` never carry a single row to fall back to. The primary reason the
 card was already queued for survives unchanged. Only the candidate list grows. A card the
 ladder had resolved outside review still gets `NAME_DISPUTED` on a dispute. That is
-unchanged since 2026-09-12.
+unchanged since 2026-09-12. Each of the two groups is in the order of D23's rank
+(`pipeline/join.py` `offer_order`): a base card before a promo or bundle card, and the claimed
+finish. The finish claim never moves the number's rows before the name's rows. Where the card
+carries a rarity claim, a row that agrees with that claim or the set hint leads, whichever
+reading found it.
 
 **What is not settled, and why it matters here.** D162's 209-of-209 measurement covers two
 shapes only. One is a card the ladder had already resolved to a row. The other is a

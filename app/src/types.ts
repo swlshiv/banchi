@@ -2489,6 +2489,11 @@ export type PricingSku = {
   /** Copies still in a box (not sold, not departed). Absent when the store could not be read:
    *  the screen then states no on-hand figure and never invents one. */
   on_hand?: number
+  /** Copies on hand that orders have bought (an order whose cards have not gone out, or a gone-out one
+   *  with no pull), so none of them is offered, and those orders. Only the pricing worklist answers
+   *  them. */
+  bought?: number
+  bought_orders?: OwingOrder[]
   add_to_quantity: number
   backstock: number
   /** The export's `Total Quantity` cell for this SKU — what TCGplayer reports LIVE, and
@@ -2715,8 +2720,9 @@ export type RosterRun = RunSummary & {
 export type JoinOwed = { run: string; places: string[]; keys?: string[]; more: number; created_at: string | null; waiting?: boolean; rematch?: boolean }
 
 /** WHY AN EMPTY SEND SENT NOTHING, as figures (R6-2): cards that need a price, priced cards
- *  under the cut-off a listed-only send held back, and cards TCGplayer already held every copy
- *  of, with their names. Rides a `needs_price` or `under_cut_off` refusal's `data.empty`. */
+ *  under the cut-off a listed-only send held back, cards TCGplayer already held every copy
+ *  of, and cards orders have bought, with their names. Rides a `needs_price`, `under_cut_off` or
+ *  `nothing_to_send` refusal's `data.empty`. */
 export type EmptySend = {
   needs_price: number
   under_cut_off: number
@@ -2727,6 +2733,9 @@ export type EmptySend = {
    *  (D7's capped-card clause). Optional so a fixture built before this field existed still
    *  types; `emptySendTitle` reads it as 0 when absent. */
   capped?: number
+  /** Cards that add no copy because orders bought the copies that could be sent. Absent when none. */
+  bought?: number
+  bought_names?: string[]
 }
 
 /** WHY A RUN OWES, AS A CODE. The same list as `server/pipeline_routes.py:OWE_CODES`, one
@@ -2749,7 +2758,9 @@ export type OwedReason = { code: OweCode; count: number | null }
 export type Unreachable = {
   captured: number
   in_review: number
-  unjoined: { run: string; cards: number }[]
+  /** `cards` counts the cards a run read that are on hand and that no joined run read, each card once. A run with
+   *  none is not listed. `match_problem` is why its last match stopped, sent only where one did. */
+  unjoined: { run: string; cards: number; match_problem?: RunMatchProblem }[]
   /** `cards` is how many of the run's cards this store still HOLDS — not how many it read.
    *  A run over a reallocated drawer withholding nothing and one withholding 99 sellable
    *  cards were the same sentence until this field existed. `null` means the server could
@@ -3009,8 +3020,10 @@ export type RunFile = {
   is_import: boolean
 }
 
-/** A run that holds cards a re-check counted, with how many of its cards the count holds. */
-export type MovedRun = RunSummary & { left: number }
+/** A run that holds cards a re-check counted, with how many of its cards the count holds. A `no_export` row is a
+ *  run to fetch from: `game_display` names its games, and `left` counts the waiting cards it stands for, some of
+ *  which may be in a run that asks for the same sets. */
+export type MovedRun = RunSummary & { left: number; game_display?: string }
 
 /** A re-check's answer. `counts` is what the command counted, null where it printed none. `left` and
  *  `runs` answer a write. `lost` counts the cards held in Review because the typed-prices file is lost.
@@ -3025,7 +3038,9 @@ export type RefreshAnswer = {
   left?: number
   runs?: MovedRun[]
   lost?: { held: number; message: string }
-  no_export?: { total: number; runs: MovedRun[]; stopped: boolean }
+  /** `games` names the games of every one of those cards. `again` says that some of them are in a run that is not
+   *  the one linked for them, so only a later re-check prices them. */
+  no_export?: { total: number; runs: MovedRun[]; stopped: boolean; games?: string[]; again?: boolean }
 }
 
 export type RunSummary = {
@@ -3035,6 +3050,8 @@ export type RunSummary = {
   nothing_to_join?: boolean
   /** With it: no answer was written to a card. Without it, every card was retired as an empty slot. */
   nothing_written?: boolean
+  /** With `nothing_written`: no answer came back to write. */
+  nothing_answered?: boolean
   /** How many cards' send got no usable reply: the service may have taken them, and they stay held. */
   unconfirmed?: number
   /** Cards of this run that a press of Join Again would take up. */
@@ -3081,6 +3098,9 @@ export type RunSummary = {
    *  a long time ago etc. it's confusing."* Absent or false is the ordinary case and reads
    *  exactly as it always did. */
   box_former?: boolean | null
+  /** With `box_former`: the run still finds its cards by photograph where they stand now, so it needs no
+   *  Rebind. Sent by the worklist's roster and the single-run read, not by the run list. */
+  followed?: boolean
   started_by?: string | null
   /** A child process is still driving this run.
    *
@@ -3192,11 +3212,13 @@ export type RunMatchProblem = { code: string; message: string; step: 'fetch' | '
 /** `POST /pipeline/runs/<name>/match`. `ran` is false when the run was not waiting for a match,
  *  a match was already running, a problem stands and no retry was asked, or every card in the run
  *  was retired as an empty slot, so there is nothing to join. `cut_off` comes with `ran` true: the
- *  join was stopped by a signal, so no problem is recorded and the run still waits. */
+ *  join was stopped by a signal, so no problem is recorded and the run still waits. `not_recorded`
+ *  comes with `ran` true too: the join recorded nothing, its `problem` says why, and the run's match
+ *  record is left as it was. */
 export type RunMatchAnswer = {
   ran: boolean
   ok?: boolean
-  reason?: 'not_waiting' | 'problem_stands' | 'running' | 'nothing_to_join' | 'cut_off'
+  reason?: 'not_waiting' | 'problem_stands' | 'running' | 'nothing_to_join' | 'cut_off' | 'not_recorded'
   problem?: RunMatchProblem
   summary: RunSummary
 }
@@ -3283,7 +3305,8 @@ export type MatchSweep = {
 /** The counts the band's sheets open, and the `detail=` value that names each. */
 export type MatchSweepDetail = 'paid' | 'unread' | 'matched' | 'unhinted' | 'unadopted' | 'aside'
 
-/** One card of one band count (`GET /pipeline/match/sweep?keys=&detail=`): the box name and the slot only, never a layout walk.
+/** One card of one band count (`GET /pipeline/match/sweep?keys=&detail=`). `section` and `card` are its place as Inventory
+ *  says it: null where there is none (a pooled card), and `card` null for a card that has left. `index` is the store key.
  *  `code` and `candidates` ride a paid row (null code: a mark made before reasons were kept); `name`, `set`, `number` and
  *  `accept` ride a matched row and an unadopted one, and `game` (its name on screen) and `game_id` an unadopted one;`cause` ("" where none was kept), `has_product` and the card's own
  *  `name`, `set` and `number` ride a set-aside one. */
@@ -3293,6 +3316,8 @@ export type MatchSweepCard = {
   box_name: string
   index: number
   cid: string
+  section?: number | null
+  card?: number | null
   set_hint?: string
   rarity_claim?: string[] | null
   code?: string | null
@@ -3567,6 +3592,14 @@ export type RunStarted = {
   failed: RunStartFailure[]
 }
 
+/** A join preview's figures (`cli/cmd_join.py` `_join_counts`), named as a joined run's own counts are. */
+export type JoinPreviewCounts = {
+  cards_in: number
+  skus: number
+  queued_main: number
+  queued_parked: number
+}
+
 /** A free step's result. A non-zero `exit_code` arrives as a 200 with `ok: false` — `emit`
  *  refusing while a price is unanswered is the most useful thing that command does, and an
  *  HTTP error would put a stack trace where the sentence naming the SKU belongs. */
@@ -3576,8 +3609,11 @@ export type RunStepResult = {
   step: 'join' | 'emit' | 'reconcile'
   run: string
   console: string
-  /** A refusal's own line for the screen, drawn in plain view. Null where the command's words stay in `console`. */
+  /** A step's own line for the screen, drawn in plain view: a refusal, or a join that recorded nothing. Null
+   *  where the command's words stay in `console`. */
   sentence?: string | null
+  /** A preview of a join: what the match would do. Null for every other press. */
+  counts?: JoinPreviewCounts | null
   /** A compare that ran and found mismatches. `ok` is false then too. */
   differences?: boolean
   dry_run: boolean
@@ -5092,7 +5128,11 @@ export type SetsReport = {
  *  live check past the wait. */
 export type SendState = 'sending' | 'unknown' | 'written' | 'waiting' | 'checked' | 'short' | 'failed' | 'taken_back'
 
-/** One card the double-send guard held back: TCGplayer already held `live` of `on_hand`. */
+/** One order that still owes copies: its store key, its buyer, the cards on it and how many copies. */
+export type OwingOrder = { key: string; buyer: string | null; names: string[]; copies: number }
+
+/** One card the double-send guard held back: TCGplayer already held `live` of `on_hand`, and orders
+ *  have bought `bought` of them (absent when none). */
 export type SendTrim = {
   sku: string
   name: string
@@ -5100,6 +5140,7 @@ export type SendTrim = {
   on_hand: number
   would: number
   goes: number
+  bought?: number
 }
 
 export type SendSummary = {
@@ -5204,7 +5245,7 @@ export type SendSummary = {
   /** Copies the check counts as sold because they sit in shipped orders with no pull recorded here,
    *  and those orders: `names` is the cards on each. Absent where none. */
   sold_unpulled?: number
-  sold_unpulled_orders?: { key: string; buyer: string | null; names: string[]; copies: number }[]
+  sold_unpulled_orders?: OwingOrder[]
   /** A missing copy waits on an order fetch, so none of it is offered back yet. */
   awaiting_order_read?: boolean
   /** When taking these back becomes possible, while a check past the wait has not run yet. */

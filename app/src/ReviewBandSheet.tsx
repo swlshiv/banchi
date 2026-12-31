@@ -140,7 +140,12 @@ function pattern(group: Group): { box: number; name: string; n: number } | null 
 
 function Row({ card, kind }: { readonly card: MatchSweepCard; readonly kind: MatchSweepDetail }) {
   const href = `#/inventory?box=${card.box}${card.cid === '' ? '' : `&card=${encodeURIComponent(card.cid)}`}`
-  const place = `${card.box_name}, slot ${card.index}`
+  /* The place as Inventory and Review say it. A pooled card has neither number, and one that left has no card number. */
+  const place = [
+    card.box_name,
+    ...(card.section == null ? [] : [`Section ${card.section}`]),
+    ...(card.card == null ? [] : [`Card ${card.card}`]),
+  ].join(', ')
   return (
     <li className="rbs-row">
       <a className="rbs-row-link" href={href}>

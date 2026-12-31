@@ -1,7 +1,7 @@
 // Protects: Every claim control on the Capture screen (box, game, set hint, finish, rarity) works in a real browser.
 // Governs: D3, D10, D27, D65, D313, D142, D145, D218
 import { expect, test } from '@playwright/test'
-import { raiseReceipt, raiseRefusal, sealEveryTest, stubSignIn, signInThenTriedAgain, SIGN_IN_PRESS } from './shell'
+import { raiseReceipt, raiseRefusal, sealEveryTest, settleAnimations, stubSignIn, signInThenTriedAgain, SIGN_IN_PRESS } from './shell'
 import type { Page } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { phoneOff, setViewport } from './phoneSwitch'
@@ -681,9 +681,9 @@ test('S puts a divider in front of the next card, and sends no index', async ({ 
   await expect(page.locator('.capture-section-note p')).toContainText('Section')
   /* THE DOT IS CSS NOW, NOT TYPED TEXT (D218) — `.capture-list-part + .capture-list-part::before`
      draws it, so the two facts' own text runs together with no separator character. */
-  await expect(page.locator('.capture-section .capture-inline-label')).toHaveText(
-    'Section 2from card 41',
-  )
+  await expect(page.locator('.capture-section-note p')).toContainText(/Section 2(?!\d)/)
+  // The new section's first card is its card 1; 41 is its place counted through the box.
+  await expect(page.locator('.capture-section-note p')).not.toContainText(/card 41(?!\d)/i)
 
   /* THE BODY IS EMPTY, and that is the contract rather than a detail. The divider goes
      where the store's own high-water mark says the next card lands; an index on the wire
@@ -1068,12 +1068,26 @@ const HAND_BOXES_WITHOUT_2 = {
   boxes: HAND_BOXES.boxes.filter((row) => row.box !== 2),
 }
 
-/** The box rows as drawn, in order, each collapsed to one line. */
+/** The box rows as drawn, in order, each collapsed to one line, without the trail: what a row may say about its
+ *  next card has its own case below. */
 function boxOptionText(page: Page): Promise<string[]> {
   return page.locator('.capture-opt').evaluateAll((nodes) =>
-    nodes.map((node) => (node as HTMLElement).innerText.replace(/\s+/g, ' ').trim()),
+    nodes.map((node) => (node as HTMLElement).innerText.replace(/\s+/g, ' ').replace(/ next [\d,?]+\s*$/i, '').trim()),
   )
 }
+
+/* `next_index` IS THE STORE'S HIGH-WATER MARK and counts the cards that have left. It is never a card number. */
+test('the Box field never prints the stored slot mark', async ({ page }) => {
+  const sold = { boxes: [{ ...HAND_BOXES.boxes[0]!, name: 'Sold Down', fill: 748, cards: 1401, on_hand: 748, next_index: 1402 }] }
+  await open(page, undefined, GAMES, sold)
+  await page.keyboard.press('b')
+  const field = page.locator('.capture-open')
+  await expect(field.locator('.capture-opt').first(), 'scope: the box is listed').toContainText('Sold Down')
+  await expect.soft(field, 'the list prints the stored slot mark').not.toContainText(/1,?402/)
+  await page.keyboard.type('Sold Down')
+  await expect(field.locator('.capture-opt'), 'scope: the typed name takes the one box').toHaveCount(1)
+  await expect(field, 'the entry prints the stored slot mark').not.toContainText(/1,?402/)
+})
 
 test('the box list leads with the fullest box, and the number is last', async ({ page }) => {
   await open(page, undefined, GAMES, HAND_BOXES)
@@ -1087,12 +1101,7 @@ test('the box list leads with the fullest box, and the number is last', async ({
   /* AND NOT ONE OF THEM DRAWS ITS NUMBER (D145). Nothing is typed, so no row is an answer to
      a typed number and the number is doing no job on any of them — which is the owner's
      instruction, *"i shouldn't even need to see box. numbers here"*, asserted at rest. */
-  expect(await boxOptionText(page)).toEqual([
-    'Commons next 41',
-    'Bulk next 11',
-    'Epics next 8',
-    'Slabs next 4',
-  ])
+  expect(await boxOptionText(page)).toEqual(['Commons', 'Bulk', 'Epics', 'Slabs'])
 })
 
 test('the box picked last time leads, even when it is the emptiest', async ({ page }) => {
@@ -1120,7 +1129,7 @@ test('the box picked last time leads, even when it is the emptiest', async ({ pa
 
   await page.keyboard.press('b')
   await expect(page.locator('.capture-opt').first()).toBeVisible()
-  expect((await boxOptionText(page))[0]).toBe('Slabs next 4')
+  expect((await boxOptionText(page))[0]).toBe('Slabs')
 })
 
 test('the setup survives a reload, and the in-flight capture id is not on the device', async ({
@@ -1353,14 +1362,14 @@ test('a typed number puts the number back on the rows that answer it', async ({ 
 
   await page.keyboard.type('2')
   await expect(page.locator('.capture-opt')).toHaveCount(1)
-  expect(await boxOptionText(page)).toEqual(['Slabs Box 2 next 4'])
+  expect(await boxOptionText(page)).toEqual(['Slabs Box 2'])
 
   /* AND A NAME SEARCH BRINGS NO NUMBER BACK, because none of those rows matched on one. The
      second row is the create-box offer, which every non-exact entry draws last. */
   await page.keyboard.press('Backspace')
   await page.keyboard.type('om')
   await expect(page.locator('.capture-opt')).toHaveCount(2)
-  expect(await boxOptionText(page)).toEqual(['Commons next 41', 'om New'])
+  expect(await boxOptionText(page)).toEqual(['Commons', 'om New'])
 })
 
 test('an unnamed box draws its number once, typed or not', async ({ page }) => {
@@ -1380,11 +1389,11 @@ test('an unnamed box draws its number once, typed or not', async ({ page }) => {
   await open(page, undefined, GAMES, UNNAMED)
   await page.keyboard.press('b')
   await expect(page.locator('.capture-opt')).toHaveCount(2)
-  expect(await boxOptionText(page)).toEqual(['Box 6 next 11', 'Box 7 next 4'])
+  expect(await boxOptionText(page)).toEqual(['Box 6', 'Box 7'])
 
   await page.keyboard.type('6')
   await expect(page.locator('.capture-opt')).toHaveCount(1)
-  expect(await boxOptionText(page)).toEqual(['Box 6 next 11'])
+  expect(await boxOptionText(page)).toEqual(['Box 6'])
 })
 
 test('clearing the setup empties every claim, forgets the key, and can be undone', async ({
@@ -1531,7 +1540,7 @@ test('a game whose export needs a set hint says so, in all three states of the f
   await expect(page.locator('.capture-open').filter({ hasText: /set hint/i })).toContainText(
     'Needed',
   )
-  await expect(hintMeta(page)).toHaveText(/needed/i)
+  await expect(hintMeta(page), 'the field says Needed twice').not.toHaveText(/needed/i)
   await expect(hintNote(page)).toContainText('needs one')
   await expect(hintNote(page)).toContainText('will refuse the run')
   // The places are named in words. A route is not a thing the operator can press.
@@ -2174,11 +2183,10 @@ const ROW_BOXES = {
 for (const width of [1440, 820] as const) {
   test(`in Motion the box's name under the viewfinder is not cut (${width})`, async ({ page }) => {
     const wide = width === 1440
-    const boxName = wide ? 'BOX 2 ROW 11' : 'Epics'
-    const next = wide ? 750 : 8
+    const boxName = 'BOX 2 ROW 11'
     await setViewport(page, { width, height: 900 })
     await installCanvasCamera(page)
-    await open(page, { box: 3, bid: 23 }, GAMES, wide ? ROW_BOXES : HAND_BOXES, { probe: false })
+    await open(page, { box: 3, bid: 23 }, GAMES, ROW_BOXES, { probe: false })
     await connectCanvasCamera(page)
     if (wide) {
       const stage = page.locator('.capture-stage')
@@ -2192,10 +2200,12 @@ for (const width of [1440, 820] as const) {
     const press = page.locator('.capture-tuning > summary')
     const whole = async (mode: string) => {
       await expect(name).toHaveText(boxName)
-      await expect(page.locator('.capture-foot-next')).toHaveText(`next card ${next}`)
+      await expect.soft(page.locator('.capture-stage-foot'), `the foot says a next card in ${mode}`).not.toContainText(/next card/i)
       await expect
         .poll(() => name.evaluate((el) => el.scrollWidth - el.clientWidth), { message: `the box name is cut in ${mode}` })
         .toBeLessThanOrEqual(0)
+      // Manual has nothing to tune, so no press (its own case below).
+      if (mode === 'Manual') return
       await expect(press, `the Tuning press is gone in ${mode}`).toBeVisible()
       const squeezed = await press.evaluate((summary) => {
         const right = summary.getBoundingClientRect().right
@@ -2217,6 +2227,130 @@ for (const width of [1440, 820] as const) {
     await expect(page.locator('.capture-trigger'), 'scope: Motion is on').toHaveAttribute('data-trigger', 'motion')
     await expect(page.locator('.capture-tuning-sum'), 'scope: the Tuning chip has its readout').toContainText('armed')
     await whole('Motion')
+  })
+}
+
+test('Manual draws no Tuning press, and Motion does', async ({ page }) => {
+  await open(page, { box: 3, bid: 23 }, GAMES, HAND_BOXES, { probe: false })
+  const rig = page.locator('.capture-rig-summary')
+  if ((await rig.getAttribute('aria-expanded')) === 'false') await rig.click()
+  await expect(page.locator('.capture-trigger'), 'scope: Manual is on').toHaveAttribute('data-trigger', /^manual/)
+  const press = page.locator('.capture-tuning > summary')
+  await expect.soft(press, 'Manual draws a press that opens an empty bar').toBeHidden()
+  await page.getByRole('button', { name: /Trigger/ }).click()
+  await page.getByRole('button', { name: 'motion', exact: true }).click()
+  await expect(page.locator('.capture-trigger'), 'scope: Motion is on').toHaveAttribute('data-trigger', 'motion')
+  await expect(press, 'Motion lost its Tuning press').toBeVisible()
+})
+
+/* THE CHOICE GROUPS OF THE RIG AND THE STACK ARE ROWS OF PRESSES. Each choice stands inside its group, beside
+ * the others, and nothing is painted over its middle. */
+for (const width of [1440, 820] as const) {
+  test(`each Finish, Rotation and Trigger choice is whole and takes its own press (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await open(page)
+    const rig = page.locator('.capture-rig-summary')
+    if ((await rig.getAttribute('aria-expanded')) === 'false') await rig.click()
+    for (const [key, group] of [['f', 'Finish'], ['o', 'Rotation'], ['t', 'Trigger']] as const) {
+      await page.keyboard.press(key)
+      const track = page.getByRole('group', { name: group })
+      await expect(track, `scope: ${group} is open`).toBeVisible()
+      await track.scrollIntoViewIfNeeded()
+      await settleAnimations(page)
+      const broken = await track.evaluate((el) => {
+        const out: string[] = []
+        const frame = el.getBoundingClientRect()
+        const cells = [...el.querySelectorAll('button')].map((cell) => ({ cell, box: cell.getBoundingClientRect() }))
+        cells.forEach(({ cell, box }, i) => {
+          const word = cell.textContent ?? ''
+          if (box.left < frame.left - 1 || box.right > frame.right + 1 || box.top < frame.top - 1 || box.bottom > frame.bottom + 1)
+            out.push(`${word} stands outside the group`)
+          if (cell.scrollWidth > cell.clientWidth + 1) out.push(`${word} is cut`)
+          if (cells.slice(i + 1).some(({ box: other }) => box.right > other.left + 1 && other.right > box.left + 1 && box.bottom > other.top + 1 && other.bottom > box.top + 1))
+            out.push(`${word} lies on a later choice`)
+          // A knob painted over a choice is the group's own box at that point.
+          for (const f of [0.15, 0.5, 0.85]) {
+            const hit = document.elementFromPoint(box.left + box.width * f, box.top + box.height / 2)
+            if (hit === null || !cell.contains(hit)) out.push(`${word} is covered`)
+          }
+        })
+        if (getComputedStyle(el, '::after').content !== 'none') out.push('a switch knob is painted on the group')
+        return [...new Set(out)]
+      })
+      expect.soft(broken, `${group}: the choices`).toEqual([])
+      await page.keyboard.press('Escape')
+      await expect(track).toHaveCount(0)
+    }
+  })
+}
+
+/* A SET LIST THAT CAME BACK WITH A REASON IS ASKED FOR AGAIN BY A PRESS. `do_tcg_sets` answers 200 with no sets
+ * and its reason, and it caches no refusal, so a second read can answer. */
+test('a set list the portal refused can be asked for again', async ({ page }) => {
+  let reads = 0
+  await page.route(/\/tcg\/sets/, (route) => {
+    reads += 1
+    const body = reads === 1
+      ? { game: 'pokemon', sets: [], reason: 'tcg_unreachable', message: 'TCGplayer could not be reached.' }
+      : { game: 'pokemon', sets: [{ name: 'SV09: Journey Together' }], aliases: {}, reason: null }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  })
+  await open(page)
+  await page.keyboard.press('h')
+  await expect(hintNote(page), 'scope: the reason is said').toContainText('TCGplayer could not be reached')
+  await page.getByRole('button', { name: 'Ask again' }).click({ timeout: 5_000 })
+  await expect.poll(() => reads, { message: 'Ask again read nothing' }).toBe(2)
+  await expect(page.locator('.capture-open'), 'the reason stands after a good read').not.toContainText('could not be reached')
+})
+
+/* THE OPEN SET HINT FIELD IS LOW ON THE PAGE, and its note arrives after it opens. */
+for (const size of [{ width: 1440, height: 900 }, { width: 820, height: 1180 }] as const) {
+  test(`the open Set Hint field shows its note on screen (${size.width})`, async ({ page }) => {
+    await routeSets(page, RIFTBOUND_SETS)
+    await setViewport(page, size)
+    await open(page, { box: 3, bid: 23 }, NEEDS_HINT, HAND_BOXES)
+    await page.keyboard.press('h')
+    const note = hintNote(page)
+    await expect(note, 'scope: the note is drawn').toContainText('needs one')
+    await expect(note, 'the note opens off screen').toBeInViewport({ ratio: 1 })
+  })
+}
+
+/* EACH OF THESE WORDS NAMES ITS THING ONCE. */
+test('the Trigger, the Rig and the clear press each say what they are', async ({ page }) => {
+  await installCanvasCamera(page)
+  await open(page, { box: 3, bid: 23 }, GAMES, HAND_BOXES, { probe: false })
+  await connectCanvasCamera(page)
+  await expect.soft(page.getByRole('button', { name: 'Clear Setup', exact: true }), 'the clear press does not name what it clears').toBeVisible()
+  const rig = page.locator('.capture-rig-summary')
+  if ((await rig.getAttribute('aria-expanded')) === 'false') await rig.click()
+  // The canvas camera is 640 by 360, under what a card needs.
+  await expect.soft(page.getByRole('region', { name: 'Rig' }), 'a low stream is not said to be low').toContainText(/640\s*[×x]\s*360\D*too low/i)
+  await page.keyboard.press('t')
+  const field = page.locator('.capture-open')
+  await expect(field, 'scope: the Trigger field is open').toContainText('Manual')
+  await expect.soft(field.getByRole('button', { name: /^key$/i }), 'the Manual choice is called Key').toHaveCount(0)
+  await expect.soft(field.getByRole('button', { name: /^manual$/i }), 'no choice is called Manual').toHaveCount(1)
+  const fires = (await field.innerText()).match(/C fires/g)?.length ?? 0
+  expect.soft(fires, '"C fires" is not said exactly once').toBe(1)
+})
+
+/* A LOW STREAM IS SAID UNDER THE CAMERA'S NAME, so the name keeps the row's width and the row its height. */
+for (const size of [{ width: 1440, height: 900 }, { width: 820, height: 1180 }] as const) {
+  test(`a low stream does not cut the camera name, and the Camera row keeps its height (${size.width})`, async ({ page }) => {
+    await installCanvasCamera(page)
+    await setViewport(page, size)
+    await open(page, { box: 3, bid: 23 }, GAMES, HAND_BOXES, { probe: false })
+    await connectCanvasCamera(page)
+    const rig = page.locator('.capture-rig-summary')
+    if ((await rig.getAttribute('aria-expanded')) === 'false') await rig.click()
+    const rows = page.getByRole('region', { name: 'Rig' }).locator('.capture-row')
+    const camera = rows.filter({ hasText: 'Canvas Cam Link' })
+    await expect(camera, 'scope: the stream is said to be low').toContainText(/too low/i)
+    const cut = await camera.locator('.capture-val-name').evaluate((el) => el.scrollWidth - el.clientWidth)
+    expect.soft(cut, 'the camera name is cut').toBeLessThanOrEqual(0)
+    const height = async (row: typeof camera) => (await row.boundingBox())!.height
+    expect.soft(await height(camera), 'the Camera row grew past the Rotation row').toBeCloseTo(await height(rows.filter({ hasText: 'Rotation' })), 0)
   })
 }
 

@@ -48,9 +48,16 @@ const TCGPLAYER = 'https://store.tcgplayer.com/'
 /** What the sign-in stopped, where the live read is what failed. */
 export const LIVE_STOPPED = 'Banchi could not read what is live'
 
+/** What is wrong with the sign-in, as the words that follow "because". A sign-in that is saved and is not a whole
+ *  one is not usable, so these words are true of it too. */
+export function signInTrouble(code: string): string {
+  return isSignInExpired(code) ? 'the TCGplayer sign-in has expired' : 'no usable TCGplayer sign-in is saved'
+}
+
 /** What a refusal a sign-in fixes says: why, then what it stopped. */
 export function signInTitle(code: string, stopped: string): string {
-  return `${isSignInExpired(code) ? 'The TCGplayer sign-in has expired' : 'No usable TCGplayer sign-in is saved'}, so ${stopped}.`
+  const why = signInTrouble(code)
+  return `${why.charAt(0).toUpperCase()}${why.slice(1)}, so ${stopped}.`
 }
 
 type Source = 'chrome' | 'clipboard'
