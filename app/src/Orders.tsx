@@ -4929,6 +4929,8 @@ function PullStage({
         total: base.length,
         noun: { one: 'buyer', many: 'buyers' },
         wideOnly: true,
+        /* Read from the buyers, not the view: no pick, search or walk press changes the bar's rows. */
+        ownRow: !IS_DEMO && restAtMount && allGroups.some((group) => !waits(group)),
         aside: { count: shippedCount, words: 'already shipped', press: 'Show Shipped', shown: showShipped, onChange: setShowShipped },
       }}
       search={{ query, onChange: setQuery, placeholder: 'Buyer or order…', label: 'Search Buyers' }}
@@ -5081,6 +5083,18 @@ function PullStage({
               actions={
                 <Button icon="list" onClick={() => setPicked({ show: ['done'] })}>
                   Show done buyers
+                </Button>
+              }
+            />
+          ) : shippedCount > 0 ? (
+            /* Buyers the hold keeps off an empty list: no filter was set, so the words name the hold and its press. */
+            <EmptyState
+              icon="list"
+              title={`${countOf(shippedCount, 'buyer')} already shipped`}
+              body="TCGplayer calls their open orders shipped or completed, so the list holds them back."
+              actions={
+                <Button icon="list" onClick={() => setShowShipped(true)}>
+                  Show Shipped
                 </Button>
               }
             />

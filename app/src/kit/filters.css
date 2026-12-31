@@ -55,6 +55,13 @@
   .bn-filtercount.bn-filtercount-wideonly { display: none; }
 }
 
+/* A count line too long to stand beside the controls takes a row of its own (`FilterBar`'s `count.ownRow`). The two
+   classes beat a screen's own one-row bar. */
+@container bn-page (max-width: 859px) {
+  .bn-filterbar.bn-filterbar-countrow { flex-wrap: wrap; row-gap: var(--bn-1); }
+  .bn-filterbar.bn-filterbar-countrow > .bn-filtercount { flex-basis: 100%; }
+}
+
 /* ---- HideToggle: quiet, one bar height ------------------------------------------------------- */
 /* The same field edge, surface and height as a pick trigger beside it (`--bn-control-h`: 34px on
    a desk, 42px under a thumb). On, it is marked by the check filling with the accent, never by

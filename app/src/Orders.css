@@ -141,9 +141,10 @@
 
 /* ---- THE FILTER BAR IS ONE ROW: the search, ONE Filters button with its count badge, and the count
    line beside them. Only a column too narrow to hold the count beside Start Walk gives the count a
-   second row. Under 560px the line is drawn only while it holds buyers back or has shown them
-   (`FilterBar`'s `count.wideOnly`). Show, the TCGplayer status, the sort and the hide toggle live in
-   the Filters sheet. The kit's own default is one line plus the popover (D270 amended by
+   second row, and a line that can hold buyers back is longer, so it takes that row in a wider column
+   too (`FilterBar`'s `count.ownRow`). Under 560px the line is drawn only while it holds buyers back
+   or has shown them (`FilterBar`'s `count.wideOnly`). Show, the TCGplayer status, the sort and the
+   hide toggle live in the Filters sheet. The kit's own default is one line plus the popover (D270 amended by
    kit-tighten), so this file only sizes ITS OWN row: the trigger's own `flex: none` and how the
    search field and the count line share the rest. */
 /* The bar keeps the walk button's height when no button is drawn, so an undo that brings it back moves nothing (D313). */
@@ -321,9 +322,9 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-label-tail { white-space: nowrap; }
 .orders-index-meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--bn-1) var(--bn-1-5); font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
 .orders-index-count { flex: none; }
-.orders-index-figure { display: inline-flex; align-items: baseline; justify-content: flex-end; min-width: 3.5em; font-size: var(--bn-fs-xs); font-weight: 500; color: var(--bn-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.orders-index-figure b { font-family: var(--bn-font-display); font-size: var(--bn-fs-base); font-weight: 800; color: var(--bn-ink); margin-right: var(--bn-0-75); }
-.orders-index-figure b:only-child { margin-right: 0; }
+/* The gap parts a number from its word: a flex box drops the space written between them. */
+.orders-index-figure { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: var(--bn-0-75); min-width: 3.5em; font-size: var(--bn-fs-xs); font-weight: 500; color: var(--bn-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.orders-index-figure b { font-family: var(--bn-font-display); font-size: var(--bn-fs-base); font-weight: 800; color: var(--bn-ink); }
 
 /* ---- the walk's head: one buyer, or several (UX-168, UX-230) ------------------------- */
 .orders-walk { display: flex; flex-direction: column; gap: var(--bn-3); padding: var(--bn-4); }

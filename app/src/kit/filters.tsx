@@ -91,6 +91,9 @@ export type FilterBarCount = {
   /** A screen whose narrow column (under 560px) has no room for the line leaves it out there. A line that holds rows
    *  back (`aside`), or has shown them, is drawn at every width: it holds the only press for them. */
   readonly wideOnly?: boolean
+  /** A screen whose line can be long passes this: in a column under 860px the line takes a row of its own. Decide it
+   *  from the list's data, not from the view's picks, so a press never moves the row. */
+  readonly ownRow?: boolean
   /** The one card a multi-card search is narrowed to (`FilterCount`'s `card`). While set, the
    *  line leads with the card, the typed search text drops out of its "filtered by" words
    *  (the card stands for it), and Show All (`onShowAll`) takes Clear's place. */
@@ -244,7 +247,7 @@ export function FilterBar<K extends string = string>({
   }
 
   return (
-    <div className={['bn-filterbar', className].filter(Boolean).join(' ')} data-bn-filterbar>
+    <div className={['bn-filterbar', count.ownRow === true ? 'bn-filterbar-countrow' : null, className].filter(Boolean).join(' ')} data-bn-filterbar>
       <div className="bn-filterbar-controls">
         {search === undefined && beside === undefined ? null : (
           <div className="bn-filterbar-lead">
