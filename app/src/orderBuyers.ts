@@ -240,7 +240,7 @@ export function isGoneAtFeed(status: string | null): boolean {
 /** The feed says these cards went out: a shipped order, open or not, or a completed one, which is `terminal` and not
  *  canceled. `store/orders.py` `has_gone_out` is the store's side of this. */
 export function hasGoneOut(order: OrderRow): boolean {
-  return !isCanceled(order.status) && (order.terminal || isShipped(order.status))
+  return !isCanceled(order.status) && (order.terminal || isShipped(order.status) || (order.status ?? '').startsWith('Completed'))
 }
 
 /** Which of the orders owing one card takes a sale first, the lowest rank winning: an open order whose cards have not
