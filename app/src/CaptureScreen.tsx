@@ -142,8 +142,9 @@ const THEN_SET_ASIDE = ', then press Set aside.'
 /** A frame that failed with no words of its own. Its steps begin with Resume, which a stop over a photo that cannot be
  *  sent does not offer, so that stop leaves this sentence out. */
 const CAMERA_GAVE_NOTHING = 'The camera gave no photo. Resume captures and capture again. If it repeats, reload the page.'
-/** The same over a held photo that can be sent: no capture runs before it is saved, and a reload would drop it. */
-const CAMERA_GAVE_NOTHING_HELD = 'The camera gave no photo. Resume captures, press Retry saving, then capture again.'
+/** The same over a held photo that can be sent: it is saved at once, no capture runs before that, and a reload would
+ *  drop it. */
+const CAMERA_GAVE_NOTHING_HELD = 'The camera gave no photo. Press Retry saving, resume captures, then capture again.'
 
 // Finish strings are rendered VERBATIM rather than as friendly labels: D3 rung 1 treats the
 // claim as trusted, and the string on screen is the string written into the sidecar and
@@ -2003,8 +2004,7 @@ export function CaptureScreen() {
      * from a field he is typing in, nor moves it once it is inside the stop. */
     const held = document.activeElement
     if (!isEditableTarget(held) && !node.contains(held)) {
-      // A lost camera is reopened first, whatever else the banner holds.
-      const first = halt.where !== 'section' && halt.lost === true ? null : node.querySelector<HTMLButtonElement>('[data-first]:not(:disabled)')
+      const first = node.querySelector<HTMLButtonElement>('[data-first]:not(:disabled)')
       const press = first ?? node.querySelector<HTMLButtonElement>('.capture-resume:not([data-none])')
       press?.focus({ preventScroll: true })
     }
@@ -3101,7 +3101,8 @@ export function CaptureScreen() {
   }, [pickGone])
 
   const pickedIsLast = pickedSection !== null && lastSection !== null && pickedSection.section === lastSection.section
-  /* While the section stop asks about the box on screen, no section is chosen there and no next number holds. */
+  /* While the section stop asks about the box on screen, no next number holds there, and a section picked from the
+   * list is the stop's answer. */
   const sectionAsked = halt?.where === 'section' && halt.box === box && halt.bid === boxBid
   // A list that was open when the stop came closes too: the banner asks now.
   useEffect(() => {
@@ -3201,13 +3202,28 @@ export function CaptureScreen() {
         return
       }
       if (sectionsDetail.length < 2) return
+      // A step is no answer to the stop, so it moves nothing under one. A held photo still says what comes first.
+      if (sectionAsked) {
+        refuseWhileSaving(false)
+        return
+      }
       const at = pickedSection === null ? sectionsDetail.length - 1 : pickedSection.section - 1
       const next = toward === 'back' ? Math.max(0, at - 1) : Math.min(sectionsDetail.length - 1, at + 1)
       const span = sectionsDetail[next]
       if (span === undefined) return
       pickSection(span.section === sectionsDetail.length ? null : (span.div ?? null))
     },
-    [pickAhead, pickSection, pickedSection, readBeforePick, sectionsDetail],
+    [pickAhead, pickSection, pickedSection, readBeforePick, refuseWhileSaving, sectionAsked, sectionsDetail],
+  )
+
+  /* A section picked from the list, by press or by key. The stop's answer is built below, so it is reached by ref. */
+  const answerStopRef = useRef<(div: string | null) => void>(() => {})
+  const pickFromList = useCallback(
+    (div: string | null) => {
+      if (sectionAsked) answerStopRef.current(div)
+      else pickSection(div)
+    },
+    [pickSection, sectionAsked],
   )
 
   /* ---- the open field's machinery: who is open, what its filter shows, where focus goes ---- */
@@ -3794,7 +3810,7 @@ export function CaptureScreen() {
       } else if (openField === 'section') {
         const span = sectionsDetail[nth]
         if (span !== undefined) {
-          pickSection(span.section === sectionsDetail.length ? null : (span.div ?? null))
+          pickFromList(span.section === sectionsDetail.length ? null : (span.div ?? null))
           closeField()
         }
       } else if (openField === 'game') {
@@ -3869,7 +3885,7 @@ export function CaptureScreen() {
       offeredFinishes,
       toggleFinish,
       switchTrigger,
-      pickSection,
+      pickFromList,
       sectionsDetail,
     ],
   )
@@ -5961,6 +5977,8 @@ export function CaptureScreen() {
     if (again) setRetake((n) => n + 1)
   }
 
+  answerStopRef.current = answerSectionStop
+
   /* Takes a stop banner down, where a press can: Resume, or Close while a photo cannot be sent. */
   const closeHalt = () => {
     if (halt !== null && halt.where !== 'section' && halt.lost === true && camera.lost) lostClosedRef.current = true
@@ -5981,9 +5999,9 @@ export function CaptureScreen() {
   }, [camera.lost, triggerMode, halt])
   const lostHalt = halt !== null && halt.where !== 'section' && halt.lost === true
   useEffect(() => {
-    // The camera is back: the next press is Resume.
+    // The camera is back: the next press is Resume, or the save of a held photo where the banner holds it.
     if (lostHalt && camera.ready)
-      haltRef.current?.querySelector<HTMLButtonElement>('.capture-resume-go')?.focus({ preventScroll: true })
+      haltRef.current?.querySelector<HTMLButtonElement>('[data-first], .capture-resume-go')?.focus({ preventScroll: true })
   }, [lostHalt, camera.ready])
 
   /* Why the oldest held photo cannot be sent, where it cannot. Read off the photo, so it outlasts Resume. */
@@ -6339,6 +6357,10 @@ export function CaptureScreen() {
   /* A halt is an overlay over the viewfinder, so it carries the not-saved notice INSIDE it: no second notice is
    * ever laid where the overlay lands. */
   const haltShown = halt !== null && !(halt.where === 'server' && heldView.length > 0 && triggerMode !== 'manual')
+  /* A held photo that can be sent is saved at once, with no Resume first. So a server or camera stop over one names
+   * Retry saving first, and holds that press itself, ahead of its others. */
+  const saveFirst = haltShown && halt?.where !== 'section' && heldView.length > 0 && way === null
+  const saveFirstSaid = saveFirst ? 'Press Retry saving first. ' : ''
   /* A reason kept for a screen reader alone: the camera, or a stop whose banner is up and says it. So the banner
    * is the one place that says captures stopped, and the one place with its presses. */
   const quietWhy = haltShown
@@ -6346,7 +6368,9 @@ export function CaptureScreen() {
       ? 'Choose a section first'
       : way !== null
         ? 'A photo cannot be sent'
-        : 'Resume captures first'
+        : saveFirst
+          ? 'Retry saving first'
+          : 'Resume captures first'
     : blockers.length === 1 && blockers[0]?.key === 'camera'
       ? 'Open the camera first'
       : null
@@ -6374,24 +6398,39 @@ export function CaptureScreen() {
         ? 'Waiting for motion to settle'
         : blockers.length > 0
           ? // A failed save with no Resume button on screen: Retry saving is the way out.
-            (halt?.where === 'server' && photoHeld()) || (way !== null && halt?.where !== 'section')
+            saveFirst || (halt?.where === 'server' && photoHeld()) || (way !== null && halt?.where !== 'section')
             ? blockerWord.unsaved
             : halt?.where === 'section' && blockers[0]?.key === 'halt'
               ? 'Choose a section first'
               : (blockerWord[blockers[0]?.key ?? ''] ?? 'Capture is blocked')
           : null
-  // A full disk's banner says the press itself. Where no banner does, with the dispenser and after Resume, this
-  // panel names the full disk.
+  // A stop banner that holds the press says what to do first, so this panel does not say it again. A full disk is
+  // still named here where that banner is about something else.
   const diskFull = heldView[0]?.code === 'disk_full'
   const unsavedNext = sectionFirst
     ? diskFull
       ? ' The disk on the Mac is full. Free some space, choose a section, then press Retry saving.'
       : ' Choose a section, then press Retry saving.'
-    : haltShown && halt?.code === 'disk_full'
-      ? ''
+    : saveFirst
+      ? diskFull && halt?.code !== 'disk_full'
+        ? ' The disk on the Mac is full. Free some space before you retry.'
+        : ''
       : diskFull
         ? ' The disk on the Mac is full. Free some space, then press Retry saving.'
         : ' Press Retry saving.'
+  // In a stop's banner this is the first step, so it takes the keyboard (`data-first`).
+  const retryPress = (className?: string) => (
+    <Button
+      variant={sectionFirst ? 'default' : 'primary'}
+      size="lg"
+      className={className}
+      disabled={sectionFirst}
+      data-first=""
+      onClick={() => void retrySaving()}
+    >
+      Retry saving
+    </Button>
+  )
   const unsavedPanel = heldView.length === 0 ? null : (
         <section className="capture-unsaved" role="alert">
           <Notice tone="warn" title={`${heldView[0]!.label} was not saved`}>
@@ -6405,16 +6444,9 @@ export function CaptureScreen() {
           {/* A photo that cannot be sent is refused again by the same send, so the press offered is a fresh page.
               A page on the wrong address is not mended by a reload. */}
           {way === null ? (
-            // In a stop's banner this is the first step, so it takes the keyboard (`data-first`).
-            <Button
-              variant={sectionFirst ? 'default' : 'primary'}
-              size="lg"
-              disabled={sectionFirst}
-              data-first=""
-              onClick={() => void retrySaving()}
-            >
-              Retry saving
-            </Button>
+            saveFirst ? null : (
+              retryPress()
+            )
           ) : way.open === undefined ? (
             <Button variant="primary" size="lg" icon="refresh" className="capture-reload" onClick={reloadAfterAsking}>
               {heldView.length === 1 ? 'Reload and Drop Photo' : 'Reload and Drop Photos'}
@@ -7534,7 +7566,7 @@ export function CaptureScreen() {
             <div className="capture-halt-text">
               <h2 className="capture-halt-title">Captures stopped — the camera stopped sending video.</h2>
               <p className="capture-halt-message" id="capture-lost-why">
-                Check the Cam Link cable and that the camera is awake, then reopen the camera.
+                {saveFirstSaid}Check the Cam Link cable and that the camera is awake, then reopen the camera.
               </p>
               {/* It names the last card recorded and not the one at the lens: the track can end between two. */}
               {last === undefined && !sittingRead ? null : (
@@ -7554,8 +7586,9 @@ export function CaptureScreen() {
               {passedLine}
             </div>
             <div className="bn-actions-stack">
+              {saveFirst ? retryPress('capture-resume') : null}
               <Button
-                variant={camera.ready || way !== null ? 'default' : 'primary'}
+                variant={camera.ready || way !== null || saveFirst ? 'default' : 'primary'}
                 size="lg"
                 icon="refresh"
                 className="capture-resume"
@@ -7565,7 +7598,7 @@ export function CaptureScreen() {
               </Button>
               {way === null ? (
                 <Button
-                  variant={camera.ready ? 'primary' : 'default'}
+                  variant={camera.ready && !saveFirst ? 'primary' : 'default'}
                   size="lg"
                   icon="play"
                   className="capture-resume capture-resume-go"
@@ -7618,21 +7651,21 @@ export function CaptureScreen() {
                   that was not made into a photo it stands after the card is set aside, in the line below. */}
               {halt.where === 'camera' && halt.unencoded !== true && (way === null || halt.text !== CAMERA_GAVE_NOTHING) ? (
                 <p className="capture-halt-message">
-                  {heldView.length > 0 && halt.text === CAMERA_GAVE_NOTHING ? CAMERA_GAVE_NOTHING_HELD : halt.text}
+                  {!saveFirst ? halt.text : halt.text === CAMERA_GAVE_NOTHING ? CAMERA_GAVE_NOTHING_HELD : `${saveFirstSaid}${halt.text}`}
                 </p>
               ) : null}
               <p className="capture-halt-message">
                 {halt.where === 'camera'
                   ? halt.unencoded === true // a frame came, so the camera is not what to look at
-                    ? `Set aside the card at the lens. No photo of it was saved. ${halt.text}`
+                    ? `Set aside the card at the lens. No photo of it was saved. ${saveFirstSaid}${halt.text}`
                     : `Set aside the card at the lens and check the camera feed${way === null ? ' before you resume' : ''}.`
                   : stuckLine !== null && heldView.length > 0
                     ? stuckLine
                     : haltCodeInfo?.names
-                      ? `${halt.text} ${haltCodeInfo.resume}`
+                      ? `${halt.text} ${saveFirstSaid}${haltCodeInfo.resume}`
                       : heldView.length > 0
                         ? /* The photo is held, so Capture is blocked. Retry saving sends it and takes this stop
-                             down with it, so it is the one press named, and it holds the keyboard. */
+                             down with it, so it is the one press named. */
                           haltCodeInfo === undefined
                           ? 'Retry saving will not save it twice.'
                           : `${haltCodeInfo.resume.replace('then resume', 'then press Retry saving')} The photo is kept.`
@@ -7650,24 +7683,32 @@ export function CaptureScreen() {
             {way !== null ? (
               <IconButton icon="x" label="Close" size="lg" className="capture-resume capture-close" onClick={closeHalt} />
             ) : halt.where === 'camera' && halt.text === ENCODE_FAILED_MESSAGE ? (
-              // The words ask for a reload, so the stop holds that press, and it comes first.
+              // The words ask for a reload, so the stop holds that press. A held photo is sent before it.
               <div className="bn-actions-stack">
-                <Button variant="primary" size="lg" icon="refresh" className="capture-resume" data-first="" onClick={reloadAfterAsking}>
+                {saveFirst ? retryPress('capture-resume') : null}
+                <Button
+                  variant={saveFirst ? 'default' : 'primary'}
+                  size="lg"
+                  icon="refresh"
+                  className="capture-resume"
+                  data-first=""
+                  onClick={reloadAfterAsking}
+                >
                   Reload Page
                 </Button>
                 <Button size="lg" icon="play" className="capture-resume" onClick={closeHalt}>
                   Resume captures
                 </Button>
               </div>
+            ) : saveFirst ? (
+              <div className="bn-actions-stack">
+                {retryPress('capture-resume')}
+                <Button size="lg" icon="play" className="capture-resume" onClick={closeHalt}>
+                  Resume captures
+                </Button>
+              </div>
             ) : (
-              <Button
-                // With a photo held, Retry saving is the one way on.
-                variant={heldView.length > 0 ? 'default' : 'primary'}
-                size="lg"
-                icon="play"
-                className="capture-resume"
-                onClick={closeHalt}
-              >
+              <Button variant="primary" size="lg" icon="play" className="capture-resume" onClick={closeHalt}>
                 Resume captures
               </Button>
             )}
@@ -8373,18 +8414,11 @@ export function CaptureScreen() {
             label="Section"
             size="lg"
             className={openField === 'section' ? 'capture-row-covered' : undefined}
-            // The stop banner holds the two answers, and a pick here answers nothing.
-            disabled={sectionAsked}
             right={
               box === null ? (
                 <span className="capture-section-val is-empty">
                   <strong>Locked</strong>
                   <span />
-                </span>
-              ) : sectionAsked ? (
-                <span className="capture-section-val">
-                  <strong>Choose a section</strong>
-                  {sectionWarn ?? <span />}
                 </span>
               ) : pickUndrawn ? (
                 // Drawn from what the pick itself holds: the list on screen cannot say which section it is.
@@ -8410,7 +8444,7 @@ export function CaptureScreen() {
                     (boxUnread ? (
                       <span className="capture-section-unread">Box not read yet</span>
                     ) : (
-                      <span>{aheadNow === null ? 'Choose a section' : `next card ${aheadNow.next ?? '?'}`}</span>
+                      <span>{aheadNow === null ? 'Choose a section' : `next card ${nextSaid}`}</span>
                     ))}
                 </span>
               ) : pickedSection === null ? (
@@ -8430,7 +8464,7 @@ export function CaptureScreen() {
                   </strong>
                   {sectionWarn ?? (
                     <span>
-                      <span className="capture-list-part">{`next card ${nextCardInSection ?? '?'}`}</span>
+                      <span className="capture-list-part">{`next card ${nextSaid}`}</span>
                       {behindSection === null ? null : (
                         // WHERE THE CARD PHYSICALLY GOES, when the pick is not the last section —
                         // cut from "behind the section N divider" (owner: "over verbiage"), which
@@ -8485,9 +8519,10 @@ export function CaptureScreen() {
                               : `${count(span.count, 'card')}`
                       }
                       trailWord={isFirst || isLast}
-                      disabled={held}
+                      // The stop's answer is allowed while a photo is held: it re-aims that photo.
+                      disabled={held && !sectionAsked}
                       onPick={() => {
-                        pickSection(isLast ? null : (span.div ?? null))
+                        pickFromList(isLast ? null : (span.div ?? null))
                         closeField()
                       }}
                     />

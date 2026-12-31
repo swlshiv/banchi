@@ -220,9 +220,14 @@ A card that passes is recorded, or the screen says why not:
 - A held photo whose section moved is refused again until a section is chosen. So while a
   section stop is up, the words ask for the section first, and `Retry saving` is off until then.
   A full disk is still named there.
-- While a section stop asks about the box on screen, the Section row reads `Choose a section`
-  and is not a press, because the stop's banner holds the two answers. Every next card number
-  for that box reads `?`.
+- While a section stop asks about the box on screen, the Section row shows the section that
+  stands now and still opens its list. A section picked in that list, by press or by key, answers
+  the stop, with a photo held too. `[` and `]` move nothing then. Every next card number for that
+  box reads `?`.
+- A held photo that can be sent is saved at once, with no `Resume captures` first. So a server or
+  camera stop banner over one holds `Retry saving` itself, first and with the keyboard, and its
+  words name that press first. The not-saved notice then only names the photo. A full disk that
+  the banner does not name is still named there.
 - A restored card does not read `Already recorded`. Only a replayed capture does.
 - A failed read of the box list, the set list, the sitting or the newest card says so and
   offers `Ask again`. A held section pick whose box could not be read says `Box not read yet`
