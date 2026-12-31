@@ -17,8 +17,8 @@ that wants a foreground server with its own terminal should still use them.
 STDLIB ONLY, and the reason is the Makefile's, not a preference: its header states that the
 capture server must never NEED `make venv`, because every route it serves is stdlib. A
 supervisor that imported `watchdog` to watch files would make that false by the back door. It
-may import `store.files` and `server.ports` — both are stdlib at module scope — and may never
-import `capture_server`, which pulls in the whole server.
+may import `store.files`, `store.records` and `server.ports` — all stdlib at module scope — and
+may never import `capture_server`, which pulls in the whole server.
 
 FSEvents was the other option and buys nothing here: it coalesces and delivers directory-level
 events with its own latency, so the debounce below would still be needed, and an `os.walk` plus
@@ -56,6 +56,7 @@ import primary_sync  # noqa: E402
 import reap_mark  # noqa: E402 — `do_up` marks its detached child directly, see that file's header
 from server import ports  # noqa: E402
 from store import files as store_files  # noqa: E402
+from store import records  # noqa: E402
 
 # The name the owner's own DNS answers with — `banchi.lan` on their UniFi. Documented in
 # docs/specs/capture-server.md beside the allowlist variable it feeds.
@@ -69,9 +70,9 @@ LAN_NAME_ENV = "BANCHI_LAN_NAME"
 STATE_DIRNAME = ".serve"
 
 SUPERVISOR_PID = "supervisor.pid"
-SUPERVISOR_LOG = "supervisor.log"
+SUPERVISOR_LOG = records.SUPERVISOR_LOG
 CAPTURE_PID = "capture.pid"
-CAPTURE_LOG = "capture.log"
+CAPTURE_LOG = records.CAPTURE_LOG
 
 # THE APP'S BUILD STATE, WRITTEN HERE AND READ BY `make status` (D138). One file, the shape
 # `.serve/design-check.json` already uses: a verdict, a stamp, and the first line of what went
@@ -80,8 +81,9 @@ CAPTURE_LOG = "capture.log"
 APP_BUILD_VERDICT = store_files.APP_BUILD_PATH[-1]
 
 # launchd appends to StandardOutPath forever, so a Mac left on for a month grows a few hundred
-# megabytes in a directory nobody looks at. Rotated at startup rather than on every write: the
-# check is one `stat` and the failure it prevents is slow.
+# megabytes in a directory nobody looks at. The supervisor's own log is rotated at startup rather
+# than on every write: the check is one `stat` and the failure it prevents is slow. The capture
+# server turns its own log over while it runs (`store/records.py`).
 LOG_MAX_BYTES = 5 * 1024 * 1024
 
 # ---------------------------------------------------------------------------- timing
@@ -257,6 +259,7 @@ SELF_FILES = (
     "envfile.py",
     "server/ports.py",
     "store/files.py",
+    "store/records.py",
 )
 SKIP_DIRS = {"__pycache__", ".git", "node_modules", ".venv"}
 
@@ -454,8 +457,8 @@ def _rotate(path: Path) -> None:
 
 
 def log(message: str) -> None:
-    stamp = time.strftime("%H:%M:%S")
-    print(f"[{stamp}] {message}", flush=True)
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    records.write_line(records.stream_writer(sys.stdout), records.clean(f"[{stamp}] {message}"))
 
 
 # ---------------------------------------------------------------------------- spawning
@@ -575,8 +578,8 @@ def spawn_capture(root: Path = REPO_ROOT) -> Optional[subprocess.Popen]:
     argv = [python_executable(root), str(root / "server" / "capture_server.py")]
     logfile = state_dir(root) / CAPTURE_LOG
     logfile.parent.mkdir(parents=True, exist_ok=True)
-    _rotate(logfile)
-    handle = open(logfile, "a", buffering=1)  # noqa: SIM115 — outlives this function as the detached child's stdout
+    # NOT ROTATED HERE: the server turns this log over itself, five kept, while it runs.
+    handle = records.open_append(logfile, text=True)  # outlives this function as the detached child's stdout
     try:
         # start_new_session so the child leads its own process group. Not a detail: `killpg` is
         # the only way to take down a tree, and without it a `kill` reaches the parent alone.
@@ -1209,10 +1212,10 @@ def print_where(root: Path = REPO_ROOT) -> None:
     for name in lan_hostnames():
         print(f"            http://{name}:{ports.capture_port(root)}")
     if not app_built(root):
-        print("  app       NOT BUILT — the API is up; see .serve/supervisor.log")
+        print(f"  app       NOT BUILT — the API is up; see {STATE_DIRNAME}/{SUPERVISOR_LOG}")
     elif app_stale(root):
         print("  app       rebuilding; the previous bundle is being served meanwhile")
-    print(f"  logs      {STATE_DIRNAME}/supervisor.log · {STATE_DIRNAME}/capture.log")
+    print(f"  logs      {STATE_DIRNAME}/{SUPERVISOR_LOG} · {STATE_DIRNAME}/{CAPTURE_LOG}")
     print("  stop      make down")
     if not ports.is_primary_checkout(root):
         # The same sentence `serve()` prints, for the same reason: a worktree's server over a
@@ -2044,7 +2047,7 @@ def do_up(args: argparse.Namespace) -> int:
     state_dir(REPO_ROOT).mkdir(parents=True, exist_ok=True)
     logfile = state_dir(REPO_ROOT) / SUPERVISOR_LOG
     _rotate(logfile)
-    handle = open(logfile, "a", buffering=1)  # noqa: SIM115 — outlives this function as the detached child's stdout
+    handle = records.open_append(logfile, text=True)  # outlives this function as the detached child's stdout
     argv = [python_executable(), str(Path(__file__).resolve()), "run"]
     if args.no_watch:
         argv.append("--no-watch")

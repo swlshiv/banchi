@@ -45,6 +45,7 @@ from cli import (  # noqa: E402
 from identify import images  # noqa: E402
 from pipeline import pricing, reprice as reprice_rules, routing, variant  # noqa: E402
 from store import files as store_files  # noqa: E402
+from store import records  # noqa: E402
 
 
 def _say(message: str = "") -> None:
@@ -946,4 +947,8 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    # THE TWO READERS THAT OUTLIVE THE SERVER write their own logs, so each gives its own lines a time.
+    # Typed at a terminal, `match prepare` prints as before.
+    if sys.argv[1:3] in (["match", "--sweep-worker"], ["match", "prepare"]) and not sys.stdout.isatty():
+        records.stamp_output()
     sys.exit(main())

@@ -57,6 +57,7 @@ from store import cache as cache_mod
 from store import files as store_files
 from store import master
 from store import photos
+from store import records as log_records
 from store import submissions
 from store.session import Store
 
@@ -1649,8 +1650,8 @@ def _also_to_run_log(args, say):
 
     def both(line: str = "") -> None:
         say(line)
-        with contextlib.suppress(OSError), log.open("a", encoding="utf-8") as out:
-            out.write(f"{line}\n")
+        with contextlib.suppress(OSError), log_records.open_append(log, text=True) as out:
+            log_records.write_line(out.write, line)
 
     return both
 

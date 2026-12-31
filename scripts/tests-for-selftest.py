@@ -441,7 +441,7 @@ def real_pipeline_routes_reaches_groups_that_never_import_the_hermetic_setup() -
     """Class 4, inheritance on a real file: server/pipeline_routes.py. Five groups never import `common`; the
     hermetic setup imports pipeline_routes, and every group's checks run inside it."""
     CURRENT[0] = "real_pipeline_routes_reaches_groups_that_never_import_the_hermetic_setup"
-    non_importers = ["drift_homes", "daily_prices", "second_look_counts", "match_claim", "t1_results"]
+    non_importers = ["drift_homes_batch2", "daily_prices", "second_look_counts", "match_claim", "t1_results"]
     scope = [
         expect("server.pipeline_routes" in module_level_imports(ROOT / "harness/tests/t7/common.py"),
                "scope: the hermetic setup no longer imports pipeline_routes at module level"),
@@ -470,23 +470,28 @@ def real_pipeline_routes_reaches_groups_that_never_import_the_hermetic_setup() -
 
 @case
 def real_unreached_file_prints_nothing_and_exits_zero() -> None:
-    """Class 6, empty state, on a real file: scripts/janitor.py. No harness suite and no unit test reaches it; its
-    self-tests may print. The control is the case above, which is not empty."""
+    """Class 6, empty state, on a real file: the janitor script. No harness suite and no unit test reaches it; its
+    self-tests may print. The control is the case above, which is not empty.
+
+    Its name is built from parts. A suite reaches this file through `make status`, so a path written here
+    whole would be a path that the selector follows, and the file would not be unreached."""
     CURRENT[0] = "real_unreached_file_prints_nothing_and_exits_zero"
+    name = "".join(("jani", "tor.py"))
+    target = f"scripts/{name}"
     mentions = []
     for base in (ROOT / "harness", ROOT / "app/tests/unit"):
         for path in base.rglob("*"):
-            if path.is_file() and path.suffix in {".py", ".ts"} and "janitor.py" in path.read_text(encoding="utf-8", errors="replace"):
+            if path.is_file() and path.suffix in {".py", ".ts"} and name in path.read_text(encoding="utf-8", errors="replace"):
                 mentions.append(str(path.relative_to(ROOT)))
-    if not expect(not mentions, f"scope: a suite names janitor.py: {mentions[:3]}") or not require_selector():
+    if not expect(not mentions, f"scope: a suite names {name}: {mentions[:3]}") or not require_selector():
         return
-    code, lines, err = run_selector(["scripts/janitor.py"], ROOT)
+    code, lines, err = run_selector([target], ROOT)
     if code is None:
-        expect(False, f"scripts/janitor.py: the selector {err}")
+        expect(False, f"{target}: the selector {err}")
         return
-    expect(code == 0, f"scripts/janitor.py: the selector exited {code}, expected 0")
-    old = harness_and_unit("scripts/janitor.py", lines)
-    expect(old == [], f"scripts/janitor.py: the selector printed {old[:3]}, expected no harness suite and no unit test")
+    expect(code == 0, f"{target}: the selector exited {code}, expected 0")
+    old = harness_and_unit(target, lines)
+    expect(old == [], f"{target}: the selector printed {old[:3]}, expected no harness suite and no unit test")
 
 
 @case

@@ -1,6 +1,6 @@
 # D260 — Card numbers count within a section
 
-**The owner's rulings on how the owner finds a card.** Three rulings, one subject:
+**A card's number counts within its section.** Three rulings, one subject:
 the place of a card as the hand uses it.
 
 1. **The card number counts within the section.** "Card 1, Card 2" under each section header,

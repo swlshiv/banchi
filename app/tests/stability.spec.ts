@@ -792,7 +792,16 @@ async function boxes(page: Page, selectors: readonly string[]): Promise<Record<s
 
 test('L3 S8: the In stock only count holds one box at 9, 99 and 1,234', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
-  await page.goto(screen('inventory'))
+  /* With no sold card to hide, the toggle draws no figure. A card counts as sold when its `place.slot` is null, as
+     the server sends it. */
+  const inBox = { box: 2, section: 1, boxName: 'SV commons', boxTotal: 2 }
+  const gone = card({ ...inBox, index: 2, card: 2, name: 'Eiscue', state: 'sold', sku: '8937371' })
+  const cards = {
+    '2/1': card({ ...inBox, index: 1, card: 1, name: 'Thievul', state: 'identified', sku: '8937370' }),
+    '2/2': { ...gone, place: { ...gone.place, slot: null } },
+  }
+  await page.route(/\/inventory\/2$/, (route) => json(route, { version: 2, cards, listings: {} }))
+  await page.goto(`${screen('inventory')}?box=2`)
   /* The toggle is in the rail's Filters popover; the figure is read with it open. */
   await page.locator('.browse-filterbar .bn-filterbar-trigger:visible').click()
   await settleMotion(page)
