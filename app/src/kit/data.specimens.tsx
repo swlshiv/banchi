@@ -24,6 +24,7 @@ import {
   type FilterValue,
   type SortValue,
 } from './data'
+import { Popover } from './overlay'
 import { absoluteDate, relativeDate } from '../dates'
 import { SearchField } from '../SearchField'
 import type { Place } from '../types'
@@ -106,6 +107,12 @@ const SETS = [
   { value: 'ogn', label: 'Origins', count: 30 },
 ]
 
+/** Made-up orders for the list the way press opens. */
+const OWING = [
+  { number: '09-03-26_00012', buyer: 'Sample Buyer', copies: '1 copy' },
+  { number: '09-03-26_00017', buyer: 'Another Buyer', copies: '2 copies' },
+]
+
 const SORTS = [
   { key: 'recent', label: 'Captured', asc: 'Oldest first', desc: 'Newest first' },
   { key: 'price', label: 'Price' },
@@ -115,6 +122,7 @@ const SORTS = [
 export function DataSpecimens() {
   const [game, setGame] = useState<string | null>('pokemon')
   const way = useRef<HTMLButtonElement>(null)
+  const [owing, setOwing] = useState(false)
   const [filters, setFilters] = useState<FilterValue>({ game: ['pokemon'] })
   const [sort, setSort] = useState<SortValue<'recent' | 'price' | 'name'>>({ key: 'recent', dir: 'desc' })
   const [query, setQuery] = useState('')
@@ -209,9 +217,20 @@ export function DataSpecimens() {
           <WayLink href="#/orders" label="Open the Order">
             Open the Order
           </WayLink>{' '}
-          <WayPress anchor={way} expanded={false} label="Show 2 Orders" onPress={() => undefined}>
+          <WayPress anchor={way} expanded={owing} label="Show 2 Orders" onPress={() => setOwing((on) => !on)}>
             Show 2 Orders
           </WayPress>
+          <Popover open={owing} onClose={() => setOwing(false)} anchor={way} label="Orders">
+            <ul className="bn-stack" style={{ listStyle: 'none', margin: 0, padding: 'var(--bn-3)' }}>
+              {OWING.map((order) => (
+                <li key={order.number} className="bn-row" style={{ justifyContent: 'space-between', gap: 'var(--bn-3)' }}>
+                  <span data-typed>{order.buyer}</span>
+                  <span>{order.copies}</span>
+                  <ButtonLink href="#/orders">Open Order</ButtonLink>
+                </li>
+              ))}
+            </ul>
+          </Popover>
         </WayFact>
         <ButtonLink href="#/orders">Open Order</ButtonLink>
         <LineLink href="#/pricing">No usable TCGplayer sign-in is saved</LineLink>

@@ -289,7 +289,7 @@ every secret this repo defines, and none carries the `VITE_` prefix. So a public
 one by the naming convention alone.
 
 The property is also asserted over the built artifact. The "Prove no secret reached the
-bundle" step in `.github/workflows/demo.yml` greps `dist-demo/` for one shape after the build:
+bundle" step in `.github/workflows/demo.yml` greps `dist-demo/` for secret values after the build:
 
 - A secret value and never a secret's name: an `sk-ant-` key body, or a `TCGAuthTicket...=<value>`
   assignment.
