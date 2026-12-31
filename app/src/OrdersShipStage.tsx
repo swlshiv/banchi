@@ -679,7 +679,7 @@ export function ShipStage({
      This line keeps only what the button cannot say — the stamp state. */
   const stampNote =
     stamps === null
-      ? 'Blank'
+      ? ''
       : `${stamps.stamped} of ${going} carry a pick location, ${stamps.unstamped} do not — all three corners or none.`
   const stampsLabel = stamps === null ? 'Locations' : 'Refill'
   const downloadFace = (
@@ -746,10 +746,7 @@ export function ShipStage({
           {/* A refused replacement is said under the presses, in room held for it, so it hides and moves nothing. */}
           <div className="shipping-card-foot shipping-refusal">
             {refusal === null ? null : (
-              <span className={`shipping-file-meta shipping-note shipping-note-${failureTone(refusal.failure)}`} role="status">
-                <Icon name="alert" size={13} />
-                {refusedSays}
-              </span>
+              <Notice tone={failureTone(refusal.failure)} className="shipping-note" title={refusedSays} code={refusal.failure.code} />
             )}
           </div>
         </section>
