@@ -7801,7 +7801,7 @@ export function CaptureScreen() {
                 <Button
                   size="sm"
                   icon="refresh"
-                  disabled={dealer.state === 'dealing' || dealer.waiting}
+                  disabled={dealer.state === 'dealing'}
                   onClick={() => motionControls.current?.rebaseline()}
                 >
                   Re-baseline
