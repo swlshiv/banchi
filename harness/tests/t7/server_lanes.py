@@ -2395,6 +2395,30 @@ capture_server.do_status, capture_server.drain = held_status, watched_drain
 """
 
 
+# Standard output here is Python's own stream on a file that stops growing: the refusal comes from beneath the
+# stream's buffer, after the start of a line is in the file. Five lines are said under the limit, which is
+# then lifted. `gate` says them as the server does, else `serve.log` says them as the supervisor does.
+_FILE_LIMIT = r"""
+import os, resource, signal, sys
+sys.path.insert(0, sys.argv[1])
+from scripts import serve
+from store import records
+
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+say = serve.log
+if sys.argv[2] == "gate":
+    records.stamp_output()
+    say = print
+say("t7-before")
+soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+resource.setrlimit(resource.RLIMIT_FSIZE, (os.fstat(1).st_size + 150, hard))
+for n in range(5):
+    say(f"t7-full-{n}-" + "x" * 60)
+resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+say("t7-after")
+"""
+
+
 def check_a_log_that_cannot_be_written(checks: Checks) -> None:
     checks.note("")
     checks.note("A FULL DISK — the server starts, answers and drains, and says how many log lines it lost")
@@ -2444,6 +2468,32 @@ def check_a_log_that_cannot_be_written(checks: Checks) -> None:
     checks.ok(
         bool(told) and told[0].endswith(f" {lost} lines were not written: [Errno 28] No space left on device"),
         "and it gives how many were lost and why", f"{lost} were refused; the line: {told[:1]}")
+
+    with _checkout() as (copy, env):
+        for who in ("gate", "supervisor"):
+            log = copy.parent / f"{who}.log"
+            with open(log, "a") as out:
+                ran = subprocess.run(
+                    [sys.executable, "-c", _FILE_LIMIT, str(copy), who], cwd=copy, env=env,
+                    stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.PIPE, text=True, timeout=120)
+            lines = log.read_text("utf-8", "replace").splitlines()
+            missing = [n for n in range(5) if not any(ln.endswith(f"t7-full-{n}-" + "x" * 60) for ln in lines)]
+            counts = [
+                int(found.group(1)) for ln in lines
+                if (found := re.search(r" (\d+) lines were not written: \[Errno 27\]", ln))
+            ]
+            said = "\n".join(lines)[-900:]
+            checks.ok(
+                ran.returncode == 0 and len(counts) == 1,
+                f"(scope) {who}: a real stream on a file at its size limit refused lines, and then said so",
+                f"{ran.returncode} {ran.stderr[-600:]}\n{said}")
+            checks.ok(
+                counts == [len(missing)],
+                f"{who}: the count it gives is the number of lines that are not in the file",
+                f"it said {counts}, and lines {missing} of 5 are not there\n{said}")
+            checks.ok(
+                any(re.match(r"\[?\d{4}-\d\d-\d\d[T ][\d:.]+Z?\]? t7-after$", ln) for ln in lines),
+                f"{who}: the line after the loss starts on its own line, with its time", said)
 
 
 def check_the_supervisor_leaves_the_capture_log(checks: Checks) -> None:
@@ -2896,7 +2946,7 @@ def check_what_happened_names_every_record(checks: Checks) -> None:
             copy / ".serve" / "supervisor.log": 13,
             copy / "inventory" / "match-prepare.log": 17,
             copy / "runs" / "night-run" / "console.log": 19,
-            copy / "runs" / "night-run" / "logs" / "rescue-20261230-051000.log": 23,
+            copy / "runs" / "night-run" / "logs" / "rescue-20261230-051000.log": 31,
             machine / "price-refresh-daily.out": 37,
             machine / "backup-last-run": 1,
             copy / ".serve" / "app-build.json": 1,
@@ -2905,6 +2955,13 @@ def check_what_happened_names_every_record(checks: Checks) -> None:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("unprinted-body\n" * count, "utf-8")
             os.utime(path, (_utc(30, 5, 10).timestamp(),) * 2)
+        # Older files of two of those records: five consoles in all, and three rescue logs.
+        older = [copy / "runs" / f"early-run-{n}" / "console.log" for n in range(4)]
+        older += [copy / "runs" / "night-run" / "logs" / f"rescue-20261230-050{n}00.log" for n in range(2)]
+        for path in older:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("unprinted-body\n" * 2, "utf-8")
+            os.utime(path, (_utc(30, 5, 0).timestamp(),) * 2)
         for name in ("price-refresh-daily", "demo-mirror-daily"):
             (machine / f"{name}.log").write_text(f"2026-12-29T23:10:00 verdict of {name}\n", "utf-8")
         (copy / ".git" / "banchi-refusals.log").write_text("guard-command-text\n", "utf-8")
@@ -2918,6 +2975,14 @@ def check_what_happened_names_every_record(checks: Checks) -> None:
             wrong.append(f"{path.name} ({count} lines): {found[:2]}")
     checks.ok(not wrong, "each record with no line times is one entry, with its name and line count",
               f"{wrong}\n{said[-900:]}")
+    consoles = next((ln for ln in said.splitlines() if "console.log" in ln), "")
+    checks.ok(
+        consoles.count("console.log, written") == 3 and consoles.endswith(", and 2 more files"),
+        "a record of five files names three, then says that there are 2 more", consoles or said[-900:])
+    rescues = next((ln for ln in said.splitlines() if "rescue-" in ln), "")
+    checks.ok(
+        rescues.count("rescue-") == 3 and "more file" not in rescues,
+        "(control) and a record of three files names all three, and counts no more", rescues or said[-900:])
     checks.ok(
         "verdict of price-refresh-daily" in said and "verdict of demo-mirror-daily" in said,
         "a daily job's verdict shows at its local time", said[-900:])
