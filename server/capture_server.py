@@ -368,7 +368,8 @@ from cli import resolve as run_resolve  # noqa: E402
 from cli import runs as run_files  # noqa: E402
 from identify.sidecar import PHOTO_SUFFIXES  # noqa: E402
 from server import match  # noqa: E402
-from store import Store, clock, db, files, master, numbers, photos, queues, records  # noqa: E402
+from store import Store, clock, db, files, master, numbers, photos, queues  # noqa: E402
+from store import records as log_records  # noqa: E402
 from store.photos import SIDECAR_SUFFIX  # noqa: E402
 from store import cache as cache_mod  # noqa: E402
 from store import orders as order_store  # noqa: E402
@@ -19762,7 +19763,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
         took = ""
         if self._began is not None:
             took = f" ms={(time.monotonic() - self._began + getattr(_IN_LINE, 'seconds', 0.0)) * 1000:.0f}"
-        with records.kept():
+        with log_records.kept():
             self.log_message('"%s" %s %s%s', self.requestline, str(code), str(size), took)
 
     def log_message(self, fmt: str, *args) -> None:
@@ -19864,7 +19865,7 @@ SORT_SECONDS = 1.0
 # THE SLOW-REQUEST LINE (`CaptureHandler._note_slow`): a request over this many seconds is logged.
 SLOW_REQUEST_SECONDS = 2.0
 # What the line starts with, after its time. `store/records.py` holds it, for this writer and its readers.
-SLOW_LINE_PREFIX = records.SLOW_PREFIX
+SLOW_LINE_PREFIX = log_records.SLOW_PREFIX
 # The supervisor (`scripts/serve.py`) writes this file while it rebuilds the app, syncs the tree
 # or debounces a source change, and deletes it after. Older than this, it is a crash's leftover.
 SUPERVISOR_BUSY_FILE = Path(__file__).resolve().parent.parent / ".serve" / "busy"
@@ -20268,7 +20269,7 @@ def _capture_server(host: str, port: int) -> Tuple[CaptureServer, str]:
     return CaptureServer((host, port), CaptureHandler), host
 
 
-@records.stamped(files.REPO_ROOT / ".serve" / records.CAPTURE_LOG)
+@log_records.stamped(files.REPO_ROOT / ".serve" / log_records.CAPTURE_LOG)
 def serve(host: str = HOST, port: int = PORT) -> None:
     root = captures_root()
     root.mkdir(parents=True, exist_ok=True)
