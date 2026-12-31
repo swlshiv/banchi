@@ -7789,12 +7789,21 @@ export function CaptureScreen() {
             ) : null}
 
             {/* Asked, never enforced: after a stop in mid-stack the dealt cards lie there too. The words claim no
-                card: where one lay at arm time, the stand that differs is the empty one. */}
+                card: where one lay at arm time, the stand that differs is the empty one. The press waits for the
+                run to end: while pushes go on, a dealt card on the stand would become the empty picture. */}
             {!emptyStand && !haltShown && missedNow === 0 && triggerMode !== 'manual' && standChanged ? (
               <div className="capture-stage-warn" role="alert">
                 <Icon name="alert" size={16} />
-                <p className="capture-refused">Clear the stand, then press Re-baseline.</p>
-                <Button size="sm" icon="refresh" onClick={() => motionControls.current?.rebaseline()}>
+                <p className="capture-refused">
+                  Clear the stand, then press Re-baseline.
+                  {dealer.state === 'dealing' || dealer.waiting ? ' The button waits for the dispenser to stop.' : null}
+                </p>
+                <Button
+                  size="sm"
+                  icon="refresh"
+                  disabled={dealer.state === 'dealing' || dealer.waiting}
+                  onClick={() => motionControls.current?.rebaseline()}
+                >
                   Re-baseline
                 </Button>
               </div>
