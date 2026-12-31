@@ -6025,7 +6025,8 @@ test('a reclaim that another device made first counts again and offers no press'
   await page.locator('.boxops-confirm').getByRole('button', { name: SOLD_PHOTOS_PRESS }).click()
 
   const panel = page.locator('.boxops-confirm')
-  await expect(panel, 'the count was not read again').toContainText('Nothing to reclaim')
+  await expect(panel, 'the count was not read again').toContainText('Nothing to delete')
+  await expect.soft(panel, 'the count read again does not say the photographs were deleted').toContainText('2 were deleted already')
   await expect(panel.getByRole('button', { name: /permanently$/ }), 'the press stays under the refusal').toHaveCount(0)
   await expect(panel.locator('.boxops-confirm-text'), 'nothing is counted below').not.toContainText('counted below')
   await expect.soft(panel.locator('.bn-notice'), 'the refusal and the count read again are not one notice').toHaveCount(1)
@@ -6047,7 +6048,7 @@ test('a reclaim that deleted no photograph says so, and keeps no digest claim', 
   const receipt = page.locator('.boxops-receipt')
   await expect(receipt, 'control: the receipt says why they were kept').toContainText('could not be read')
   await expect(receipt).toContainText(/nothing was deleted|no photographs? (was|were) deleted/i)
-  await expect(receipt).not.toContainText(/digest|Reclaimed 0/)
+  await expect(receipt).not.toContainText(/digest|Deleted 0/)
 })
 
 test('a box that has sold nothing is offered no photo reclaim at all', async ({ page }) => {
@@ -6074,6 +6075,7 @@ test('the control that reclaims does not exist until the free count has answered
   })
   await page.getByRole('button', { name: SOLD_PHOTOS_ROW }).click()
   await expect(page.locator('.boxops-confirm')).toContainText('No undo')
+  await expect(page.locator('.boxops-confirm'), 'the wait does not say what is being counted').toContainText('Counting what would be deleted…')
   await expect(page.getByRole('button', { name: /permanently$/ })).toHaveCount(0)
   expect(wire.filter((sent) => sent.path.endsWith('/photos/reclaim'))).toHaveLength(0)
 })
@@ -6115,7 +6117,7 @@ test('the reclaim names the count and the bytes, sends confirm, and both presses
   expect(sent?.body).toEqual({ confirm: true, cids: ['sold-at-3', 'sold-at-7'] })
 
   /* The receipt names the keys, which is the only evidence left: the bytes are gone. */
-  await expect(page.locator('.boxops-receipt')).toContainText('Reclaimed 2 photographs from ME01 commons')
+  await expect(page.locator('.boxops-receipt')).toContainText('Deleted 2 photographs from ME01 commons')
   await expect(page.locator('.boxops-receipt')).toContainText('2/3, 2/7')
   await expect(page.locator('.boxops-receipt'), 'no card sold since the count, and the receipt says one did').not.toContainText(
     /sold (after|since)/i,
@@ -6145,6 +6147,8 @@ test('a reclaim that stops partway says photographs may be gone, and counts agai
   )
   await expect(panel, 'the count from before the reclaim still stands').not.toContainText('2 photographs, 3.4 MB, would go')
   await expect(panel).toContainText('1 photograph,')
+  await expect.soft(panel, 'the lost press is not named').toContainText('The store did not confirm the delete of sold photos')
+  await expect.soft(panel, 'the photograph already gone is not said as deleted').toContainText('(1 photograph deleted already)')
   await expect(panel.locator('.boxops-confirm-text'), 'one photograph is counted').not.toContainText(/\bphotographs\b/)
 })
 
@@ -6159,7 +6163,7 @@ test('a reclaim that had to keep a photograph it could not read says so', async 
   await page.getByRole('button', { name: SOLD_PHOTOS_ROW }).click()
   await pressDeletePhotos(page)
   const receipt = page.locator('.boxops-receipt')
-  await expect(receipt).toContainText('Reclaimed 1 photograph from ME01 commons')
+  await expect(receipt).toContainText('Deleted 1 photograph from ME01 commons')
   await expect(receipt).toContainText(/\b(1|one) (photograph|photo)\b[^.]*(could not be read|not be read|unreadable)/i)
 })
 
@@ -6168,13 +6172,14 @@ test('a reclaim says how many photographs it kept because their cards sold after
   await openBoxOps(page)
   await page.route(/\/boxes\/\d+\/photos\/reclaim$/, (route) =>
     route.fulfill({
-      json: { box: 2, reclaimed: 2, bytes: 3_612_000, keys: ['2/3', '2/7'], already_reclaimed: 0, unreadable: [], left_sold_since: 3 },
+      json: { box: 2, reclaimed: 2, bytes: 3_612_000, keys: ['2/3', '2/7'], already_reclaimed: 4, unreadable: [], left_sold_since: 3 },
     }),
   )
   await page.getByRole('button', { name: SOLD_PHOTOS_ROW }).click()
   await pressDeletePhotos(page)
   const receipt = page.locator('.boxops-receipt')
-  await expect(receipt).toContainText('Reclaimed 2 photographs from ME01 commons')
+  await expect.soft(receipt, 'the earlier deletes are not said as deletes').toContainText('4 photographs had been deleted before.')
+  await expect(receipt).toContainText('Deleted 2 photographs from ME01 commons')
   await expect(receipt, 'the receipt does not say that three photographs were kept').toContainText(
     /\b(3|three) (more )?(photographs?|photos?|cards?)\b[^.]*sold (after|since)/i,
   )
@@ -8378,8 +8383,8 @@ const DANGER = {
     row: SOLD_PHOTOS_ROW,
     fire: SOLD_PHOTOS_PRESS,
     url: /\/boxes\/2\/photos\/reclaim$/,
-    running: 'Reclaiming…',
-    receipt: /Reclaimed 2 photographs from ME01 commons/,
+    running: 'Deleting…',
+    receipt: /Deleted 2 photographs from ME01 commons/,
   },
   Delete: {
     row: /^Delete$/,
@@ -8430,7 +8435,7 @@ for (const late of [
     press: (page: Page) => pressDanger(page, 'Reclaim'),
     url: DANGER.Reclaim.url,
     answer: 'lost',
-    said: ['The store did not confirm the reclaim from ME01 commons', 'Some photographs may already be gone.'],
+    said: ['The store did not confirm the delete of sold photos from ME01 commons', 'Some photographs may already be gone.'],
   },
   {
     what: 'a Release',
@@ -8975,6 +8980,13 @@ for (const held of [
     await page.getByRole('button', { name: 'Manage' }).click()
     await expect(sheet.locator('.inv-sheet-title')).toHaveText('ME01 commons')
     const row = sheet.getByRole('button', { name: said.row })
+    if (held.write === 'Reclaim') {
+      const other = sheet.getByRole('button', { name: /^Rename,/ })
+      await expect(other, 'control: another row is held by this delete').toBeDisabled()
+      await other.hover()
+      await expect.soft(page.locator('.bn-icon-tip[data-tip-visible="true"]'), 'the reason names a control that is not on screen').toHaveText('Wait for Delete Sold Photos to finish.')
+      await page.mouse.move(0, 0)
+    }
     await expect(row, 'the row does not say it is at work').toContainText(said.running)
     await expect(row).toHaveAttribute('aria-busy', 'true')
     for (const theme of ['light', 'dark'] as const) {
@@ -17597,6 +17609,7 @@ test('box panels: In stock only stays live where only another box holds a sold c
   await withHide(page, async (toggle) => {
     await expect(toggle, 'the toggle hides a sold card and cannot be turned off').toBeEnabled()
     await expect(toggle, 'control: the toggle is on').toHaveAttribute('aria-pressed', 'true')
+    await expect.soft(toggle.locator('.bn-hidetoggle-count'), 'a lone zero is drawn on the live toggle').toHaveCount(0)
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   })
