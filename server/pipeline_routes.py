@@ -6724,7 +6724,7 @@ def do_queue_refresh(payload: dict) -> dict:
             unmet = Counter({need: n for need, n in unmet.items() if best not in asked_by[need]})
         for run in list(reversed(chosen)):
             if all(found & (set(chosen) - {run}) for found in asked_by.values()):
-                chosen.remove(run)
+                pass
         held: Dict[str, Counter] = {}
         for key, need in need_of.items():
             usable = [run for run in chosen if run in asked_by[need]]
