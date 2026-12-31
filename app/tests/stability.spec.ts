@@ -792,7 +792,8 @@ async function boxes(page: Page, selectors: readonly string[]): Promise<Record<s
 
 test('L3 S8: the In stock only count holds one box at 9, 99 and 1,234', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
-  await page.goto(screen('inventory'))
+  /* Box 2 holds the one sold card of the shell: with no card to hide, the toggle draws no figure. */
+  await page.goto(`${screen('inventory')}?box=2`)
   /* The toggle is in the rail's Filters popover; the figure is read with it open. */
   await page.locator('.browse-filterbar .bn-filterbar-trigger:visible').click()
   await settleMotion(page)
