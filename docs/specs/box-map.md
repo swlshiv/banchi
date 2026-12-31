@@ -81,10 +81,10 @@ There are two ways to queue the same move:
 - **Press the arrow beside the grip ("Move Section").** A bar opens with the section's name and card
   count. It offers what moves: "This Section", "This and the Next" (or "This and the N After It"), "The
   Whole Box" (a merge) and "Some Cards". Then it offers where: each other box, "Another Place in" the
-  same box (a reorder), and "New Box" (a split). With a place chosen, the two boxes show stacked and
-  every gap is a plus button. Pressing one queues the move, and so does a drag onto it. Esc
-  cancels the bar. Enter or Space on the grip opens the same bar. Every control is a button, so the
-  path needs no drag, which is the path for touch and for the keyboard.
+  same box (a reorder, not offered when what moves is the whole box), and "New Box" (a split). With a
+  place chosen, the two boxes show stacked and every gap is a plus button. Pressing one queues the move,
+  and so does a drag onto it. Esc cancels the bar. Enter or Space on the grip opens the same bar. Every
+  control is a button, so the path needs no drag, which is the path for touch and for the keyboard.
 
 "Some Cards" moves one card or a range of cards in one section, with a gap in front of every card of the
 destination and one at each section's end. Each card's name stands beside its gap, in a column of 11rem
@@ -128,8 +128,8 @@ middle of Mixed Singles:
 > 3. In Mixed Singles, find the divider **Rares**. Put them just on the far side of it, in the same
 >    order.
 >
-> In RB Origins, Signatures moves from Section 3 to Section 2. In Mixed Singles, Rares moves
-> from Section 2 to Section 3. **Undo** (U)
+> RB Origins: section 3 is now 2.
+> Mixed Singles: section 2 is now 3. **Undo** (U)
 
 - **The orientation is the operator's.** Card 1 is at the far back. A section's cards stand on the near
   side of its divider. The receipt never says "behind" or "in front of" alone. It says "on your side" or
@@ -137,8 +137,9 @@ middle of Mixed Singles:
   word for it.
 - **Landmarks are card names.** A card with no name is not a landmark (D260, an unnamed card is not a
   landmark), so the receipt counts cards.
-- **The renumber line.** A card's number counts within its section, so a section move changes no card
-  number. It can change section numbers, and the receipt says which.
+- **The renumber lines.** A card's number counts within its section, so a section move changes no card
+  number. It can change section numbers, and the receipt says which, on one line per box, from before the
+  draft to after it. A section that a move carried is in the steps, not in these lines.
 - **Two more lines, each absent at zero.** One line states how many moved cards are owed to open orders
   (`receipt.owed`), over the whole draft. It counts, per SKU, the lesser of the copies moved and the
   copies owed, because a copy is fungible (D212). The other lines name, for each box whose last section
@@ -168,5 +169,5 @@ reading a card it would move back (`card_being_read`). After another write, the 
 | The section's cards belong to a run that is matched and not yet sent | Allow. The join follows the card (D262). |
 | Cards owed to open orders | Allow. Orders claim no copy (D212, no order claims a copy). The receipt says so. |
 | A stale walk or Cards to pull presses sold on a moved card | The server answers `card_moved`. The screen says where the card went, from the tombstone's `moved_to`, or that the moved card was deleted, and refreshes. |
-| A box in the draft changed since Layout was pressed (a capture, a sale, a retirement, a removal or a move, from this screen or another) | Confirm refuses the whole draft with `draft_stale`. Nothing moves, and the map reads the boxes again. |
+| A box in the draft changed since Layout was pressed (a capture, a sale, a retirement, a removal or a move, from this screen or another) | Confirm refuses the whole draft with `draft_stale`. Nothing moves. The map reads the boxes again, drops the draft and leaves Layout. |
 | The destination is a sealed box | Refuse at Confirm (D20, a box is an object). |
