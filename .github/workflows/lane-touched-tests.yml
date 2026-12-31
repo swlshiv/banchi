@@ -209,7 +209,7 @@ jobs:
                 "None edited, so no browser runner started." if os.environ["PICK"] == "success"
                 else "The pick of the specs failed, so no browser case ran.")
           if specs:
-              lines.extend(["The browser runners have no DejaVu fonts, which the full run installs, so a width or stability "
+              lines.extend(["The browser runners have no DejaVu fonts, which the full run draws with, so a width or stability "
                             "case can differ from the full run.", ""])
 
           LEFT_OUT = {
