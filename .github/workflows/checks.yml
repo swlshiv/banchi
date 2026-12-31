@@ -198,20 +198,10 @@ jobs:
       - id: stage
         uses: swlshiv/claude-settings/actions/queue-scope@stable # tracks claude-settings stable
 
-      # The full history: the test of a join with main reads `origin/main`.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        if: github.event_name == 'workflow_dispatch'
+      - id: proven
+        uses: swlshiv/claude-settings/actions/full-run-once@stable # tracks claude-settings stable
         with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Has this work a green full run already?
-        id: proven
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          AGAIN: ${{ inputs.again || inputs.long_sitting }}
-        run: python3 scripts/full-run-proof.py
+          again: ${{ inputs.again || inputs.long_sitting }}
 
   # SAYS THIS HEAD HAD NO FULL RUN. The shared merge tool reads this job by name, and refuses a direct merge of
   # such a head when the base has no queue. Keep the name. `all-jobs-passed` does not need it: its skip is the
