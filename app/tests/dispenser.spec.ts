@@ -2,7 +2,7 @@
 // Governs: D316, D19, D313
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { pageLoads, sealEveryTest, unloadPrevented } from './shell'
+import { expectRetrySavingFirst, pageLoads, sealEveryTest, unloadPrevented } from './shell'
 import { afterPaint } from './motionSettled'
 import { setViewport } from './phoneSwitch'
 import type { Page } from '@playwright/test'
@@ -1125,7 +1125,7 @@ for (const answer of ['lost', 'given'] as const) {
 }
 
 /* Only a dealt card is grabbed while a save is out, so only here can a camera stop stand over a held photo. */
-async function cameraStopOverHeldPhoto(page: Page, code: string, word: string) {
+async function cameraStopOverHeldPhoto(page: Page, code: string, word: string, fails: 'the grab' | 'the encode' = 'the grab') {
   await ready(page, true)
   const wire = await slowCapture(page, 100, () => true, failedSave(code))
   wire.hold()
@@ -1136,21 +1136,29 @@ async function cameraStopOverHeldPhoto(page: Page, code: string, word: string) {
   await sceneTo(page, CARD)
   await expect.poll(wire.posts, { timeout: 8_000 }).toBe(1)
   await cardLanded(page, 2)
-  // Card 2's frame grab waits, and fails after card 1 has been refused.
-  await page.evaluate(() => {
+  // Card 2's frame waits, and fails after card 1 has been refused.
+  await page.evaluate((what) => {
     const scope = window as unknown as { __dropGrab?: () => void }
+    if (what === 'the encode') {
+      // With no OffscreenCanvas the page encodes the frame, and its canvas then gives no JPEG.
+      Object.defineProperty(window, 'OffscreenCanvas', { configurable: true, value: undefined })
+      HTMLCanvasElement.prototype.toBlob = (done: BlobCallback) => {
+        scope.__dropGrab = () => done(null)
+      }
+      return
+    }
     window.createImageBitmap = (() =>
       new Promise((_, reject) => {
         scope.__dropGrab = () => reject(new Error('No frame.'))
       })) as typeof window.createImageBitmap
-  })
+  }, fails)
   await sceneTo(page, CARD - 40)
   await expect.poll(() => page.evaluate(() => '__dropGrab' in window), { message: 'card 2 was not grabbed' }).toBe(true)
   wire.release()
   await expect(unsaved(page)).toContainText(word)
   await page.evaluate(() => (window as unknown as { __dropGrab: () => void }).__dropGrab())
   const stop = page.locator('.capture-halt')
-  await expect(stop).toContainText('no frame came from the camera')
+  await expect(stop).toContainText(fails === 'the encode' ? 'could not be made into a photo' : 'no frame came from the camera')
   return stop.locator('.capture-halt-message').first()
 }
 
@@ -1161,9 +1169,20 @@ test('a camera stop over a photo that cannot be sent names no resume', async ({ 
 
 test('a camera stop over a held photo that can be sent asks for Retry saving before the next capture', async ({ page }) => {
   const said = await cameraStopOverHeldPhoto(page, 'capture_failed', 'Press Retry saving.')
-  await expect(said, 'the stop sends the person to a capture that is off').toHaveText(
-    'The camera gave no photo. Resume captures, press Retry saving, then capture again.',
+  await expect.soft(said, 'the stop sends the person to a capture that is off').toHaveText(
+    'The camera gave no photo. Press Retry saving, resume captures, then capture again.',
   )
+  const stop = page.locator('.capture-halt')
+  await expectRetrySavingFirst(stop, stop.getByRole('button', { name: /^Resume captures/ }))
+})
+
+test('an encode stop over a held photo holds Retry saving before Reload Page', async ({ page }) => {
+  const said = await cameraStopOverHeldPhoto(page, 'capture_failed', 'Press Retry saving.', 'the encode')
+  await expect.soft(said, 'the words send the person to a reload that drops the held photo').toContainText(
+    'Press Retry saving first. Reload the page, then capture the card again.',
+  )
+  const stop = page.locator('.capture-halt')
+  await expectRetrySavingFirst(stop, stop.getByRole('button', { name: 'Reload Page' }))
 })
 
 /* ---- S between two cards: only a card pressed before it can stop it ---- */
