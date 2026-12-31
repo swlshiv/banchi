@@ -45,6 +45,21 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   (`app/src/SendCard.tsx` `ResendPrices`). A row that adds copies gets no button, because it cannot go
   without its run. A press with nothing else to send refuses `price_refused` and asks per card
   ("TCGplayer shows $X now. Send $Y?").
+- **The bar says what the press does before it.** One value (`app/src/SendCard.tsx` `PressCarries`) holds the
+  copies that go, the prices that change, the live copies that move and the held copies that come off. The
+  headline, the figures, the tiles, the press and its lists draw it, and the press posts it. The press counts
+  copies and price changes, never SKUs, and names the copies that come off. From 640 wide up to a column of 899 the press leaves those
+  copies out, and the line or the tile beside it says them. "Show" beside that count lists them by card.
+  A take-off that is not confirmed, or was turned away, reads as copies that may still be for sale, until a live read
+  settles it or finds it still for sale (`taken_off_outstanding`). A price change named as having no file leaves the
+  counts and the press, and the card names it, until he picks other batches or reads the list again. A batch that a
+  send empties does not change what he picked, so the price stays out. After a rule press, the price list's line says
+  how many more price changes a reload adds, from any group: not a card kept off, an unticked listing or a saved
+  price. The Review warning counts
+  each card of the loaded batches once. A mark-down read of several batches draws no Review warning. Send is off
+  while a send record, or the list of what comes off, cannot be read. A typed price on a
+  live listing outside the loaded batches goes with the send, and a published send saves it as the card's price
+  where a copy of the card is still in a box.
 - **A kept suggestion drifts a few cents between the draw and the press** (TCGplayer's market moved 45 of
   1409 rows in 16 minutes). The press rebuilds each one. Within the larger of 5% or $0.05 of the drawn price
   (`sendguard.SUGGESTION_DRIFT_FRACTION`, `SUGGESTION_DRIFT_DOLLARS`) it goes at the fresh price and the answer
@@ -83,7 +98,7 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   load, whatever a saved floor does to the price. A send forgets the ticks of the SKUs it priced, and clearing the price
   typed over a suggestion forgets that SKU's tick. Departs from: the screen's comment that "only a hold is ever
   stored" for a live listing, a code comment and no decision record. It stays true of a price typed on a listing
-  that no run holds. One typed on a card a run holds is saved with that card. A visit is the life of the tab (D273):
+  with no copy in a box. One typed on a card a run holds is saved with that card. A visit is the life of the tab (D273):
   a move to another screen and a reload of the tab keep a price typed on a live listing, and the next send carries
   it. It stops being typed once a published send carried it, the owner took it back, its listing left the list, or
   TCGplayer shows that price. A download and a send without it keep it. For a card a run holds, a price that another

@@ -179,7 +179,7 @@ from identify import match as matcher  # noqa: E402
 from identify import sidecar  # noqa: E402
 from identify import sweep  # noqa: E402
 from identify import matchconst  # noqa: E402
-from store import Store, files, master  # noqa: E402
+from store import Store, files, master, queues  # noqa: E402
 from store import cache as cache_mod  # noqa: E402
 from store import clock  # noqa: E402
 from store import db as store_db  # noqa: E402
@@ -3638,8 +3638,11 @@ class _PricingReads:
 
 
 def _relabel_positions(table, snapshot: Optional["Snapshot"] = None,
-                       reads: Optional[_PricingReads] = None) -> None:
+                       reads: Optional[_PricingReads] = None, follow: Optional[Path] = None) -> None:
     """Re-render every position label in a parsed `pricing.json`, in place. The file is not touched.
+
+    With `follow`, the file the table was parsed from, each place first goes to the card the table was made
+    from (`_follow_table_cards`), on the same store read, so the label and the photograph are that card's.
 
     THE STORED LABEL IS NEVER SERVED (D58, on D56's rule), and this is the third surface to
     say so. `cli/cmd_join.py:_pricing_table` writes `{"box", "index", "label"}` per matched
@@ -3660,12 +3663,9 @@ def _relabel_positions(table, snapshot: Optional["Snapshot"] = None,
     occupant of the index while the caption was the join's. Re-rendering here is what makes
     the caption describe the photograph above it rather than a different moment of it.
 
-    THE LABEL ONLY, AND NOTHING IS WRITTEN BACK — D58's own posture for the queue, for its
-    reason: nothing already on disk moves, no re-join is needed, and every run already
-    written is corrected the next time a screen opens it. `box` and `index` travel exactly as
-    stored, because they are the store key `photoUrl` is aimed by and the key
-    `cli/resolve.py:paperwork_for` realigns (D36); this composes a string and re-binds
-    nothing.
+    NOTHING IS WRITTEN BACK — D58's own posture for the queue, for its reason: nothing already on
+    disk moves, no re-join is needed, and every run already written is corrected the next time a
+    screen opens it. `box` and `index` are the store key `photoUrl` is aimed by.
 
     `cli/resolve.py:box_views` RATHER THAN `capture_server._Places`, AND THE CHOICE IS
     FORCED: `capture_server` imports this module, so the reverse import is the cycle
@@ -3683,7 +3683,8 @@ def _relabel_positions(table, snapshot: Optional["Snapshot"] = None,
     if not isinstance(table, dict):
         return
     try:
-        inventory = (snapshot or Store().read()).inventory
+        snapshot = snapshot or Store().read()
+        inventory = snapshot.inventory
     except (files.StoreError, OSError, ValueError, TypeError):
         # THE PRICING SCREEN DOES NOT GO DOWN WITH THE STORE, and that is a property this
         # route had for free until it started reading one. Its table comes off the run
@@ -3692,6 +3693,8 @@ def _relabel_positions(table, snapshot: Optional["Snapshot"] = None,
         # makes for a malformed corpus, degrading the way `_Places` does: null,
         # never the stored string and never a guess.
         inventory = None
+    if follow is not None and snapshot is not None and inventory is not None:
+        _follow_table_cards(table, snapshot, follow)
     # Bounded to exactly the boxes THIS TABLE'S own positions name —
     # a `pricing.json` is always one run's SKUs, never the whole store, so walking every box
     # to relabel a handful of them is the exact defect item 7 exists to remove.
@@ -3772,11 +3775,12 @@ def do_pipeline_pricing(name: str, reads: Optional[_PricingReads] = None) -> dic
     # THE LABELS, RE-RENDERED BEFORE ANYTHING LEAVES (D58). In place on this call's own copy of
     # the document (`_read_pricing`), which nothing else holds — the file on disk is untouched,
     # exactly as D58 left `QueueEntry.label`.
-    # ONLY THE WORKLIST'S REQUEST KNOWS WHICH RUNS FOLLOW (`reads.followed`); the single-run
-    # route pays no extra read for a screen that draws no worklist.
-    if reads is not None and name in reads.followed:
+    # ONLY THE WORKLIST'S REQUEST KNOWS WHICH RUNS FOLLOW A DISOWNED DRAWER (`reads.followed`). Every other run's
+    # places go to the cards its table was made from, on the labels' own store read.
+    followed = reads is not None and name in reads.followed
+    if followed:
         _follow_positions(directory, pricing, reads.snapshot)
-    _relabel_positions(pricing, None if reads is None else reads.snapshot, reads)
+    _relabel_positions(pricing, None if reads is None else reads.snapshot, reads, None if followed else table)
     # WHEN EACH ROW'S FIGURES WERE READ: the fetch time of the export this run was last joined
     # against (its mtime, D104's own rule). Added to the answer and never written back.
     fetched_at = _export_seconds(directory)
@@ -4193,9 +4197,8 @@ class UnsentLedger(NamedTuple):
     # (`join.read_holds_back`). Every held copy of the SKU is out of `matched` and `stamped`, so never counted as ready.
     disputed: Dict[str, Set[str]]
     # What a row's table places no longer say: sku -> the places that hold no copy of it (its card moved,
-    # was deleted, carries another SKU, or has none and was not read by that run), and sku -> {place: why}
-    # of the cards a send leaves in Review (`cli/resolve.py` `send_leaves`). Neither is in the SKU's pool
-    # under that table place.
+    # carries another SKU, or has none and is not the table's card), and sku -> {place: why} of the cards a send
+    # leaves in Review (`cli/resolve.py` `send_leaves`). Neither is in the SKU's pool under that table place.
     left: Dict[str, Set[str]]
     no_listing: Dict[str, Dict[str, str]]
 
@@ -4382,19 +4385,14 @@ def _unsent_ledger(
     copy on hand carrying the SKU whose `run` is one of these runs. Measured on the owner's
     store: 74 copies across the ten joinable runs were in no table and in the press.
 
-    THE KEY IS READ AS STORED AND NEVER REALIGNED (D36), which is the posture of every other
-    reader on this route: `box` and `index` are the store key the photograph is addressed by,
-    and `paperwork_for` — the one reader that does realign — hashes every photograph in the
-    box to do it, which is not a cost a screen's reload may carry. A mid-box delete since the
-    join slides another card into a table place, and the send, which does realign, follows the
-    card the table named. NO CAP IS SPENT HERE. This previews the worklist; `--cap` and a
-    row's own quantity are asked for at the press and spent there (D7).
+    THE CALLER HAS PUT EACH TABLE PLACE WHERE ITS CARD STANDS NOW (`_follow_table_cards`), with no photograph
+    hashed (D36). NO CAP IS SPENT HERE. This previews the worklist; `--cap` and a row's own quantity are asked for
+    at the press and spent there (D7).
 
-    A TABLE PLACE IS NOT ALWAYS A COPY OF ITS SKU. A moved card is followed to where it stands, a
-    place with no record holds no copy (`_places_moved`), and a card that carries another SKU counts
-    under that one alone. A card with no SKU counts only where the run that names its place read it:
-    a removed card slides another into the place. A card the send leaves in Review (`leaves`,
-    `cli/resolve.py` `send_leaves`) is in no pool.
+    A TABLE PLACE IS NOT ALWAYS A COPY OF ITS SKU. A card that carries another SKU counts under that one
+    alone. A moved card is followed to where it stands, and a place with no record holds no copy
+    (`_places_moved`). A card with no SKU counts only at a place that names it, or where the run that names its
+    place read it. A card the send leaves in Review (`leaves`, `cli/resolve.py` `send_leaves`) is in no pool.
 
     ONE `_cards_by_sku` READ FOR THE WHOLE FUNCTION. Every per-SKU
     walk below — the orphan scan that used to be `distinct("sku")` plus a `copies_on_hand`
@@ -4410,6 +4408,8 @@ def _unsent_ledger(
     listed_as: Dict[str, dict] = {}
     # (run, sku, place) of every place a table names.
     named: List[Tuple[str, str, str]] = []
+    # (place, cid) of every place that names the card its table was made from.
+    made_from: Set[Tuple[str, str]] = set()
     for run, table in tables:
         per_run.setdefault(run.name, {})
         for row in table.get("skus") or []:
@@ -4423,7 +4423,10 @@ def _unsent_ledger(
             for at in row.get("positions") or []:
                 if not isinstance(at, dict) or at.get("box") is None or at.get("index") is None:
                     continue
-                named.append((run.name, sku, master.position_key(int(at["box"]), int(at["index"]))))
+                spot = master.position_key(int(at["box"]), int(at["index"]))
+                named.append((run.name, sku, spot))
+                if at.get("cid"):
+                    made_from.add((spot, str(at["cid"])))
     # What the store says about each card that carries a SKU. A table place outside it holds a marker, a card
     # with no SKU, or no record.
     carried = {row.key: _Known(owner, row.state) for owner, rows in by_sku.items() for row in rows}
@@ -4506,8 +4509,8 @@ def _unsent_ledger(
             if card is not None:
                 known[key] = card
     # A COPY THE SEND LEAVES IN REVIEW IS IN NO ROW AND NO COUNT (`cli/resolve.py` `send_leaves`). Nor is a card
-    # with no SKU at a place whose run did not read it: a removed card slid it there, and the table named another
-    # card. One whose read disputes the listing stays, so its row says why, below.
+    # with no SKU that is not the table's: a removed card slid it there, and the table named another card. The
+    # table's own card whose read disputes the listing stays, so its row says why, below.
     stood_at = {now: at for at, now in moved.items() if now}
     no_listing: Dict[str, Dict[str, str]] = {}
     for sku, keys in positions.items():
@@ -4516,9 +4519,12 @@ def _unsent_ledger(
             if card is None or card.sku:
                 continue
             why = leaves(card)
-            if why is None and key in per_run.get(card.run or "", {}).get(sku, ()):
-                continue
-            if sku in listed_as and join.read_holds_back(card, False, partial(closed, key), listed_as[sku]):
+            # The card the place names, else (a place that names none) one that a table naming the place read.
+            own_place = (key, card.cid) in made_from or key in per_run.get(card.run or "", {}).get(sku, ())
+            if own_place and (
+                why is None
+                or (sku in listed_as and join.read_holds_back(card, False, partial(closed, key), listed_as[sku]))
+            ):
                 continue
             del keys[key]
             for mine in per_run.values():
@@ -4703,6 +4709,71 @@ def _follow_positions(directory: Path, pricing: dict, snapshot: Optional[Snapsho
             entry["copies"] = len(kept)
 
 
+def _follow_table_cards(pricing: dict, snapshot: Snapshot, table: Path) -> None:
+    """A PLACE IN A TABLE COUNTS ONLY THE CARD THE TABLE WAS MADE FROM. A removed card slides another into a
+    place, and a move can fill it. So each position of this caller's own copy of the table goes to where that
+    card stands now, and a position whose card is gone is dropped.
+
+    A position that names its card (`cid`, written by the join) is found by it. One that names none goes where
+    the removals made since `table` was written took it (`store/queues.py` `place_now`). That time is the
+    file's change time: the join dates the modification time to its export. A copy or a restore of the file
+    moves the change time later, so a removal made before that is not followed.
+
+    It reads the cards at the places at once, and asks by `cid` only for the places that hold another card. The
+    removal lines are read only for a table with a position that names no card."""
+    inventory = snapshot.inventory
+    entries = [entry for entry in pricing.get("skus") or [] if isinstance(entry, dict)]
+    aimed: List[Tuple[dict, str, str]] = []  # (position, place, cid)
+    unnamed: List[Tuple[dict, str]] = []  # (position, place)
+    for entry in entries:
+        for at in entry.get("positions") or []:
+            if not isinstance(at, dict) or at.get("box") is None or at.get("index") is None:
+                continue
+            place = master.position_key(int(at["box"]), int(at["index"]))
+            if at.get("cid"):
+                aimed.append((at, place, str(at["cid"])))
+            else:
+                unnamed.append((at, place))
+    inventory.cards.load(place for _, place, _ in aimed)
+    away: List[Tuple[dict, str]] = []
+    for at, place, cid in aimed:
+        card = inventory.cards.get(place)
+        if card is None or card.cid != cid:
+            away.append((at, cid))
+    went: List[Tuple[dict, Optional[str]]] = []  # (position, where its card stands now)
+    if away:
+        stands = {
+            cid: place for place, (cid,) in inventory.cards.select_in(("cid",), "cid", [cid for _, cid in away])
+        }
+        went = [(at, stands.get(cid)) for at, cid in away]
+    if unnamed:
+        written = table.stat().st_ctime
+        since = [
+            line for line in snapshot.removal_lines()
+            if (stamp := clock.parse(line.get("at"))) is not None and stamp.timestamp() > written
+        ]
+        went += [(at, now) for at, place in unnamed if (now := queues.place_now(since, place)) != place]
+    if not went:
+        return
+    gone: Set[int] = set()
+    for at, now in went:
+        if now is None:
+            gone.add(id(at))
+        else:
+            box, _, index = now.partition("/")
+            at["box"], at["index"] = int(box), int(index)
+    for entry in entries:
+        if not entry.get("positions"):
+            continue
+        kept: Dict[tuple, dict] = {}
+        for at in entry["positions"]:
+            if id(at) not in gone:
+                kept.setdefault((at.get("box") or 0, at.get("index") or 0), at)
+        entry["positions"] = [kept[spot] for spot in sorted(kept)]
+        if "copies" in entry:
+            entry["copies"] = len(kept)
+
+
 def _unreachable(inventory: master.Inventory, review_count: int, root: Path) -> dict:
     """The copies NO worklist can offer, named rather than left out (`CLAUDE.md`: never
     silently drop a card). Each figure is a door to the screen that can move it.
@@ -4786,7 +4857,7 @@ def _live_wire(
     the sales a box delete keeps. A store that would not open answers no rows.
 
     Each row also carries the card's `name`, `set_name`, `market` and `low`, off that same `readings`
-    row, and `image_url`: the resolver's answer for the reading's set and the export row's game and
+    row, the export row's `number` and `condition`, and `image_url`: the resolver's answer for the reading's set and the export row's game and
     number (`None` with no `images`, as on the unsent rows).
 
     `market_listed`, the market on the day it went live, is the price archive's bucket that holds
@@ -4826,13 +4897,15 @@ def _live_wire(
         kept = snapshot.inventory.listings.get(sku)
         sold = _day_of(last_sold.get(sku))
         first_seen = _day_of(getattr(kept, "first_seen_live", None))
-        line, number = cells.get(sku, ("", ""))
+        line, number, condition = cells.get(sku, ("", "", ""))
         set_name = reading.set_name if reading else None
         listings.append(
             {
                 "sku": sku,
                 "name": reading.name if reading else None,
                 "set_name": set_name,
+                "number": number,
+                "condition": condition,
                 "image_url": stock_image_url(
                     images, game_registry.game_for_product_line(line), set_name, number,
                     product_name=reading.name if reading else None,
@@ -5087,6 +5160,9 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         owed = _run_owed(manifest, parsed, answers)
         read_by_run[entry.name] = (manifest, parsed, answers)
         if parsed:
+            # THE SAME PLACES AS THE ROWS DRAW (`do_pipeline_pricing`), so the ledger counts what the screen shows.
+            if snapshot is not None and not follows:
+                _follow_table_cards(parsed, snapshot, table)
             tables.append((run_files.open_run(entry), parsed))
         roster.append(
             {
@@ -5447,11 +5523,17 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
 
     # EACH LOADED BATCH SAYS HOW MANY OF ITS CARDS REVIEW HOLDS NOW. `counts.queued_main` is what its last
     # join queued, and a claim change or an answer since moves this and not that. Unknown with no store.
+    # `in_review_loaded` counts each card once: batches share cards, so their figures do not add up.
+    in_review_loaded: Optional[int] = None
     if snapshot is not None:
         waiting = _held_by_review(snapshot.inventory, owed)
+        held_in_loaded: Set[str] = set()
         for row in summaries:
             directory = Path(row["path"])
-            row["in_review"] = len(waiting & _run_card_ids(directory, _manifest(directory))) if waiting else 0
+            mine = waiting & _run_card_ids(directory, _manifest(directory)) if waiting else set()
+            row["in_review"] = len(mine)
+            held_in_loaded |= mine
+        in_review_loaded = len(held_in_loaded)
 
     # EACH NEW COPY'S GROUP, THE ENGINE'S OWN: `suggest.review` for a listing that is not live.
     groups = worklist.new_copy_groups(
@@ -5488,6 +5570,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
 
     return {
         "runs": summaries,
+        **({} if in_review_loaded is None else {"in_review": in_review_loaded}),
         "skus": list(merged.values()),
         # NO PER-RUN `decisions` AND NO PER-RUN `defaults` (D86, amended 2026-09-02). Both
         # were served for a screen that seeded and wrote one document per run; the answer is
@@ -7114,12 +7197,15 @@ def _newest_live_listing() -> Tuple[Optional[str], Dict[str, Tuple[Optional[str]
         except ValueError:
             header_ok = False
         listing: Dict[str, Tuple[Optional[str], Optional[int]]] = {}
-        cells: Dict[str, Tuple[str, str]] = {}
+        cells: Dict[str, Tuple[str, str, str]] = {}
         for row in rows:
             sku = tcgcsv.sku_cell(row)
             if not sku:
                 continue
-            cells.setdefault(sku, (row.get(tcgcsv.PRODUCT_LINE_COLUMN, ""), row.get(tcgcsv.NUMBER_COLUMN, "")))
+            cells.setdefault(
+                sku,
+                (row.get(tcgcsv.PRODUCT_LINE_COLUMN, ""), row.get(tcgcsv.NUMBER_COLUMN, ""), row.get(tcgcsv.CONDITION_COLUMN, "")),
+            )
             try:
                 price = tcgcsv.parse_price(str(row.get(tcgcsv.PRICE_COLUMN) or ""))
             except ArithmeticError:
@@ -10252,7 +10338,9 @@ def do_price_facts(sku: str) -> dict:
         row = {**mine[0], "snap_at": _row_snap_at(_export_seconds(directory), mine[0])}
         if reading is not None and reading.kind == store_readings.KIND_RUN and leg == str(reading.source):
             own_row = row
-        tables.append((run_files.open_run(directory), {**parsed, "skus": mine}))
+        table = {**parsed, "skus": mine}
+        _follow_table_cards(table, snapshot, directory / run_files.PRICING)
+        tables.append((run_files.open_run(directory), table))
     if tables:
         ledger = _unsent_ledger(
             snapshot.inventory, tables, snapshot.stood_down(), snapshot.review.closed_reader(),

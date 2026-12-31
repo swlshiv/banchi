@@ -1629,7 +1629,7 @@ CHECKS = (
         "commit_path": False,
         "why_off_commit_path": "D18: a self-test that runs on demand in `make check`, never in the git hook. It is fast and path-gated nowhere.",
         "gates": True,
-        "governed_by": ("D18", "D295"),
+        "governed_by": ("D18",),
     },    {
         "target": "demo-mirror-daily-photos-selftest",
         "shard": "guards-2",
@@ -1640,7 +1640,7 @@ CHECKS = (
         "commit_path": False,
         "why_off_commit_path": "D18: a self-test that runs on demand in `make check`, never in the git hook. It is fast and path-gated nowhere.",
         "gates": True,
-        "governed_by": ("D18", "D172", "D295"),
+        "governed_by": ("D18", "D172"),
     },
     {
         "target": "demo-record-resume-selftest",
@@ -1652,7 +1652,7 @@ CHECKS = (
         "commit_path": False,
         "why_off_commit_path": "D18: a self-test that runs on demand in `make check`, never in the git hook. It is fast and path-gated nowhere.",
         "gates": True,
-        "governed_by": ("D193", "D295"),
+        "governed_by": ("D193",),
     },
     {
         "target": "demo-record-walkplan-selftest",

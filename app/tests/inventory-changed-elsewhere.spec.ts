@@ -3,9 +3,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { card as inventoryCard } from './cardFixtures'
 import { sealEveryTest, settleAnimations, unloadPrevented } from './shell'
+import { setViewport } from './phoneSwitch'
 import { afterPaint } from './motionSettled'
 import { markNow, watchShifts } from './layoutShift'
 import { addStatusToast } from './statusToast'
+import { focusUnderDialog } from './focusHeld'
 import { changedToast, gate, rectOf, returnToWindow, shiftsSince, showAgain } from './changedElsewhere'
 import { POUNCING, RENGAR_BOXES, RENGAR_CARDS, UNSEEN_ALT, UNSEEN_PLAIN, openInventory, searchFor, type InventoryStore } from './inventoryWire'
 
@@ -84,6 +86,29 @@ test.describe('a return that finds a new order for the card on screen, at 1440',
     await changedToast(page).getByRole('button', { name: 'Try again', exact: true }).click()
     await expect(mark, 'the press does not draw the buyer on the wanted copy').toContainText('Older Buyer')
   })
+})
+
+/* THE PRESS THAT THE FAILED LINE HIDES hands its focus on: under the keys sheet, a focus that drops reaches the page behind it. */
+test('"Show it again" that fails does not drop the focus to the page behind the open sheet', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const store = rengarStore()
+  await openInventory(page, store)
+  await searchFor(page, 'rengar')
+  await expect(page.locator('.browse-row', { hasText: 'Rengar, Pouncing' })).toHaveCount(1)
+  store.search = withoutPouncing
+  await returnToWindow(page)
+  await expect(showAgain(page)).toBeVisible()
+  await page.locator('body').click({ position: { x: 2, y: 2 } })
+  await page.keyboard.press('?')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.route(/\/search\?/, (route) => route.fulfill(ORDERS_DOWN))
+  await showAgain(page).focus()
+  await expect(showAgain(page), 'control: the press holds the focus').toBeFocused()
+
+  await page.keyboard.press('Enter')
+
+  await expect(changedToast(page).getByText('It did not load.', { exact: true }), 'control: the press failed').toBeVisible()
+  expect(await focusUnderDialog(page), 'the hidden press dropped the focus').toBe('the dialog or a message')
 })
 
 /* BOX BROWSE WITH THE MANAGE SHEET OPEN. Another window added a card to box 1. The toast sits left of the

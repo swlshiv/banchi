@@ -522,6 +522,9 @@ function ScaffoldSpecimens() {
           <Button variant="primary">Confirm</Button>
           <p className="bn-pinbar-line">Editing the layout.</p>
         </div>
+        <div className="kit-row bn-pinbar bn-pinbar-foot">
+          <Button variant="ghost">Show Fewer</Button>
+        </div>
       </Spec>
       <Spec name="page-undo" label="undo: the newest reversible write's own door" says="The undo press, at rest and while it is busy." wide>
         <div className="bn-page-undo">
@@ -594,10 +597,11 @@ function FailureSpecimens() {
       <Spec name="retry" label="retry: shows that it is trying" says="A failure whose retry press spins when pressed.">
         <Retry title="The server did not answer." code="unreachable" busy={trying} onRetry={() => pulse(setTrying)} />
       </Spec>
-      <Spec name="reload" label="reload: one place, one key" says="The reload press at rest and busy.">
+      <Spec name="reload" label="reload: one place, one key" says="The reload press at rest, busy and queued.">
         <div className="kit-row">
           <ReloadButton busy={reloading} onReload={() => pulse(setReloading)} hotkey={false} />
           <ReloadButton busy onReload={noop} hotkey={false} />
+          <ReloadButton busy="queued" onReload={noop} hotkey={false} />
         </div>
       </Spec>
       <Spec name="failure-notice" label="failure notice: a retry and a refusal" says="A failure that may pass, and one that will not.">
@@ -856,6 +860,13 @@ function HeldSpecimens() {
       </HeldSpec>
       <HeldSpec name="held-unread-line" label="unread line" says="The press of an unread line held in hover, then in focus.">
         <UnreadLine words="Your sales could not be read" onRetry={noop} />
+      </HeldSpec>
+      {/* Keep this one last: a cell added higher up moves each later one, and on a Mac the page walk's press on the
+          figure that opens then opens nothing. */}
+      <HeldSpec name="held-hide-toggle-row" label="hide toggle, list row" says="A hide toggle drawn as a list row, held in hover, then in focus.">
+        <HideToggle checked={false} onChange={noop} note="4 ready" block>
+          Not Promo
+        </HideToggle>
       </HeldSpec>
     </div>
   )
@@ -1306,7 +1317,7 @@ export function Gallery() {
           <Section id="kit-buttons" data-kit-section="buttons" className="kit-section" title="Buttons" lede="Eight variants, four sizes. Tint is the one worded act in a repeated row. Primary is the one thing to do; danger is red; money moments carry the figure in the label.">
             <div className="kit-grid">
               {VARIANTS.map((v) => (
-                <Spec key={v} name={`button-${v}`} label={v} says={`The ${v} button in four sizes, with extras, off, busy and queued.`}>
+                <Spec key={v} name={`button-${v}`} label={v} says={`The ${v} button in four sizes, with extras, off, busy, waiting and queued.`}>
                   <div className="kit-row kit-row-wrap">
                     {SIZES.map((s) => (
                       <Button key={s} variant={v} size={s}>
@@ -1332,6 +1343,9 @@ export function Gallery() {
                     </Button>
                     <Button variant={v} icon="refresh" busy="labeled">
                       Running
+                    </Button>
+                    <Button variant={v} icon="play" busy="waiting">
+                      Waiting
                     </Button>
                     <Button variant={v} busy="queued">
                       Queued

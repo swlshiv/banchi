@@ -1,7 +1,7 @@
 // Protects: The dispenser deals one card per command, paced, over an allow-listed link, and stops on empty, error, silence, a lost link or Stop.
 // Governs: D316, D19
 import { expect, test } from './unit'
-import { createDealer, createDealerLog, DEAL_GAP_MS, DEALER_LOG_MAX } from '../../src/dealer'
+import { createDealer, createDealerLog, DEAL_GAP_MS, DEALER_LOG_MAX, LANDING_WAIT_MS, SAID_NO_PHOTO } from '../../src/dealer'
 import * as dealerModule from '../../src/dealer'
 import { MotionTrace } from '../../src/trace'
 import { readFileSync } from 'node:fs'
@@ -24,8 +24,10 @@ type Pair = readonly [reply: string | null, afterMs: number]
 const COMPLETE: Pair = ['MOTOR:COMPLETE', 420]
 // RECORDED: paced_loop_10_of_10.json (10 x START, COMPLETE after 420 ms)
 const PACED_10: Pair[] = Array.from({ length: 10 }, () => COMPLETE)
-// RECORDED: empty_hopper.json (3 cards, then the 4th START gets END after 540 ms)
-const EMPTY_HOPPER: Pair[] = [COMPLETE, COMPLETE, COMPLETE, ['MOTOR:END', 540]]
+// RECORDED: empty_hopper.json (3 cards, then the 4th START gets END after 540 ms). An empty hopper
+// says END to each of the two pushes that follow too.
+const END: Pair = ['MOTOR:END', 540]
+const EMPTY_HOPPER: Pair[] = [COMPLETE, COMPLETE, COMPLETE, END, END, END]
 
 /* ---- a controllable clock: setTimeout, clearTimeout and Date.now only ---- */
 type Timer = { at: number; fn: () => void; id: number }
@@ -87,12 +89,16 @@ const rig = {
   notify: [] as Listener[],
   down: [] as Listener[],
   saver: null as (() => void) | null, // the photo save that follows each COMPLETE
+  manual: false, // the test answers each START itself, with `emit`
+  unanswered: false, // manual mode: a START has had no last word yet
+  overlaps: 0, // manual mode: STARTs written while one was unanswered
 }
 
 function reset(pairs: Pair[], latency = 0): void {
-  Object.assign(rig, { pairs, next: 0, writes: [], rejected: [], latency, inFlight: 0, maxInFlight: 0, notify: [], down: [], saver: null })
+  Object.assign(rig, { pairs, next: 0, writes: [], rejected: [], latency, inFlight: 0, maxInFlight: 0, notify: [], down: [], saver: null, manual: false, unanswered: false, overlaps: 0 })
 }
 function emit(text: string): void {
+  if (text !== 'MOTOR:CLEARED') rig.unanswered = false // CLEARED is not the last word on a push
   const value = new DataView(new TextEncoder().encode(text).buffer)
   for (const fn of rig.notify) fn({ target: { value } })
   if (text === 'MOTOR:COMPLETE') rig.saver?.() // the card's photo saves as it lands
@@ -111,7 +117,10 @@ async function write(data: BufferSource): Promise<void> {
   }
   rig.inFlight += 1
   rig.maxInFlight = Math.max(rig.maxInFlight, rig.inFlight)
-  if (text === 'MOTOR:START') {
+  if (text === 'MOTOR:START' && rig.manual) {
+    if (rig.unanswered) rig.overlaps += 1
+    rig.unanswered = true
+  } else if (text === 'MOTOR:START') {
     const pair = rig.pairs[rig.next]
     if (pair === undefined) {
       rig.inFlight -= 1
@@ -262,32 +271,32 @@ test('paced loop, 10 of 10: START, wait for COMPLETE, gap, repeat, with the gap 
 test('empty hopper: 3 cards, then END is a stop and not an error', async () => {
   const dealer = await connected(EMPTY_HOPPER)
   void dealer.start()
-  await advance(3 * (420 + DEAL_GAP_MS) + 540 + 10)
+  await advance(12_000)
   expect(read(dealer).cards).toBe(3)
   expect(read(dealer).state).toBe('stopped')
   expect(read(dealer).said).toBe('Out of cards after 3')
-  expect(rig.writes.filter((w) => w === 'MOTOR:START')).toHaveLength(4)
+  expect(rig.writes.filter((w) => w === 'MOTOR:START'), 'three pushes in a row moved nothing').toHaveLength(6)
   await advance(10_000)
-  expect(rig.writes.filter((w) => w === 'MOTOR:START')).toHaveLength(4)
+  expect(rig.writes.filter((w) => w === 'MOTOR:START')).toHaveLength(6)
 })
 
-test('SYNTHETIC: an ERROR reply stops the loop in the error state', async () => {
-  const dealer = await connected([COMPLETE, ['MOTOR:ERROR', 300], COMPLETE])
-  void dealer.start()
-  await advance(420 + DEAL_GAP_MS + 300 + 10)
-  expect(read(dealer).state).toBe('error')
-  expect(read(dealer).cards).toBe(1)
-  await advance(10_000)
-  expect(rig.writes.filter((w) => w === 'MOTOR:START')).toHaveLength(2)
-})
-
-test('SYNTHETIC: a reply outside the known four stops the loop', async () => {
-  const dealer = await connected([['MOTOR:CLEARED', 100], COMPLETE])
-  void dealer.start()
-  await advance(1_000)
-  expect(read(dealer).state).not.toBe('dealing')
-  expect(rig.writes.filter((w) => w === 'MOTOR:START')).toHaveLength(1)
-})
+for (const word of ['MOTOR:ERROR', 'MOTOR:BOGUS']) {
+  test(`SYNTHETIC: ${word} stops the run and Start works at once, with no second Connect`, async () => {
+    const dealer = await connected([COMPLETE, [word, 300], COMPLETE])
+    void dealer.start()
+    await advance(420 + DEAL_GAP_MS + 300 + 10)
+    expect(read(dealer).state, 'the run did not stop').not.toBe('dealing')
+    expect(read(dealer).cards).toBe(1)
+    await advance(10_000)
+    expect(rig.writes.filter((w) => w === 'MOTOR:START'), 'it dealt on after the fault').toHaveLength(2)
+    expect(read(dealer).said, 'the line asks for a connect that is not needed').not.toMatch(/connect/i)
+    void dealer.start()
+    await advance(10)
+    expect(rig.writes.filter((w) => w === 'MOTOR:START'), 'Start did nothing after the fault').toHaveLength(3)
+    expect(read(dealer).state).toBe('dealing')
+    await dealer.stop()
+  })
+}
 
 test('SYNTHETIC: 5 s with no reply stops with the no-answer line', async () => {
   const dealer = await connected([[null, 0]])
@@ -297,6 +306,10 @@ test('SYNTHETIC: 5 s with no reply stops with the no-answer line', async () => {
   await advance(2)
   expect(read(dealer).state).toBe('error')
   expect(read(dealer).said).toBe('No answer. Check it is on and nothing else is using it.')
+  // silence is one of the two ends that ask for Connect: Start alone sends nothing
+  void dealer.start()
+  await advance(1_000)
+  expect(rig.writes.filter((w) => w === 'MOTOR:START')).toHaveLength(1)
 })
 
 test('SYNTHETIC: a lost link mid-loop stops with the lost line and sends nothing more', async () => {
@@ -309,6 +322,9 @@ test('SYNTHETIC: a lost link mid-loop stops with the lost line and sends nothing
   expect(read(dealer).state).toBe('error')
   expect(read(dealer).said).toBe('Lost the dispenser. Check it is on, then connect again.')
   await advance(10_000)
+  expect(rig.writes).toHaveLength(sent)
+  void dealer.start() // a lost link asks for Connect: Start alone sends nothing
+  await advance(1_000)
   expect(rig.writes).toHaveLength(sent)
 })
 
@@ -395,6 +411,45 @@ test('SYNTHETIC: Stop, Start (pending), Stop again before the old COMPLETE: no S
   await advance(10_000)
   expect(rig.writes.filter((w) => w === 'MOTOR:START')).toHaveLength(1)
   expect(read(dealer).state).toBe('stopped')
+
+  // Stop again while the Start waits for the stopped card's photo: the photo is still taken, and nothing is pushed
+  const waiting = (await dealing()) as Gated
+  await advance(300)
+  await waiting.stop()
+  void waiting.start()
+  await advance(200) // COMPLETE at 420
+  await waiting.stop()
+  expect.soft(waiting.mayPhotograph?.(), 'the stopped card was refused its photo').toBe(true)
+  waiting.photoTaken(ok)
+  await advance(4_000)
+  expect.soft(starts(), 'a Start that was stopped pushed after the photo').toBe(1)
+
+  // an earlier photo fails to save while the Start waits: no START, and the line says so
+  const unsaved = (await dealing()) as Gated
+  const { save, calls } = manual()
+  await advance(420)
+  void unsaved.photoTaken(save).catch(() => {})
+  await advance(DEAL_GAP_MS + 50) // card 2 is in the air
+  await unsaved.stop()
+  void unsaved.start()
+  calls[0]?.fail()
+  await flush()
+  calls[1]?.fail()
+  await advance(600) // card 2's COMPLETE
+  unsaved.sighted?.(true)
+  await advance(4_000)
+  expect.soft(`${starts()} pushes, ${read(unsaved).said}`, 'a failed save under a waiting Start').toMatch(/^2 pushes, .*not saved/)
+
+  // the link drops while the Start waits for a card that landed: the line stays the lost one
+  const dropped = (await dealing()) as Gated
+  await advance(300)
+  await dropped.stop()
+  void dropped.start()
+  await advance(265)
+  dropped.sighted?.(true)
+  disconnect()
+  await advance(4_000)
+  expect.soft(`${starts()} pushes, ${read(dropped).said}`, 'a lost link under a waiting Start').toMatch(/^1 pushes, Lost the dispenser/)
 })
 
 /* ---- the next card is dealt when the photo is TAKEN; saving finishes behind it (D316) ----
@@ -404,7 +459,11 @@ test('SYNTHETIC: Stop, Start (pending), Stop again before the old COMPLETE: no S
  *                            The dealer calls it at once, and once more if it rejects.
  *   createDealer({ onMark }) onMark(name, card) with name photo-taken, save-answered, start-sent.
  *   A twice-failed save stops the dealer with a line that says "not saved". */
-type Saver = Dealer & { photoTaken: (save: () => Promise<unknown>) => void }
+type Saver = Dealer & {
+  photoTaken: (save: () => Promise<unknown>) => Promise<unknown>
+  mayPhotograph?: (camera?: boolean) => boolean
+  sighted?: (landed: boolean) => void
+}
 const starts = () => rig.writes.filter((w) => w === 'MOTOR:START').length
 const SAVE_WAIT = () => (dealerModule as unknown as { SAVE_WAIT_MS?: number }).SAVE_WAIT_MS
 const ok = () => Promise.resolve()
@@ -463,7 +522,9 @@ test('6: a fire between card N-1 photo and card N START does not count for card 
   dealer.photoTaken(ok) // a repeat fire for card 1, inside the gap before START 2
   await advance(30)
   expect(starts()).toBe(2)
-  await advance(420 + 3_000 + 50) // card 2 COMPLETEs, and no photo of it ever comes
+  await advance(420) // card 2 COMPLETEs
+  dealer.mayPhotograph?.() // the camera sees it land, and no photo of it ever comes
+  await advance(3_000 + 50)
   expect(starts()).toBe(2)
   expect(read(dealer).state).toBe('stopped')
   expect(read(dealer).said).toMatch(/no photo/i)
@@ -540,7 +601,9 @@ test('3c: a save that fails after its card already dealt the next one stops the 
 
 test('4: after COMPLETE no START goes out until the photo is taken (the save is not awaited)', async () => {
   const dealer = await dealing()
-  await advance(420 + 2_000)
+  await advance(420)
+  dealer.mayPhotograph?.() // the camera sees the card land
+  await advance(2_000)
   expect(starts()).toBe(1)
   dealer.photoTaken(manual().save)
   await advance(DEAL_GAP_MS + 1)
@@ -550,7 +613,9 @@ test('4: after COMPLETE no START goes out until the photo is taken (the save is 
 
 test('4b: no photo taken within SAVE_WAIT_MS after COMPLETE stops the dealer with a line about the tray', async () => {
   const dealer = await dealing()
-  await advance(420 + 3_000 + 50)
+  await advance(420)
+  dealer.mayPhotograph?.() // the camera sees the card land, and no photo comes
+  await advance(3_000 + 50)
   expect(starts()).toBe(1)
   expect(read(dealer).state).toBe('stopped')
   expect(rig.writes.at(-1)).toBe('MOTOR:STOP')
@@ -709,21 +774,29 @@ test('7d: a card whose only fire came before COMPLETE is a loud stop, never a si
 })
 
 test('7e: Stop and Start again before the stopped card lands: its photo is still taken, and the new card still gets its own', async () => {
-  const dealer = (await dealing()) as Gated
+  const marks: Array<[string, number]> = []
+  const dealer = (await dealing({ onMark: (name: string, card: number) => marks.push([name, card]) })) as Gated
+  let completes = 0 // the hopper keeps dealing: every START gets its COMPLETE after 420 ms
+  rig.saver = () => { completes += 1 }
   await advance(300) // card 1 is in the air
   await dealer.stop()
-  void dealer.start() // waits for card 1's COMPLETE, then deals card 2
-  await advance(130 + 50) // COMPLETE at 420, START 2 goes out
-  expect(starts()).toBe(2)
-  await advance(160) // card 1 settles on the stand at about 560 ms, while START 2 is in the air
-  expect(dealer.mayPhotograph?.()).toBe(true)
-  dealer.photoTaken(ok) // card 1's photo
-  expect(dealer.mayPhotograph?.()).toBe(false) // card 2 has not landed
-  await advance(COMPLETE[1])
-  expect(dealer.mayPhotograph?.()).toBe(true) // card 2 landed and is unphotographed
-  dealer.photoTaken(ok)
-  await advance(DEAL_GAP_MS + 10)
-  expect(starts()).toBe(3)
+  await advance(50)
+  void dealer.start()
+  const pushesAtPhoto: number[] = []
+  for (let card = 1; card <= 3; card += 1) {
+    for (let waited = 0; completes < card && waited < 3_000; waited += 5) await advance(5)
+    await advance(145)
+    dealer.sighted?.(true) // the card lands
+    await advance(305) // the photo comes 450 ms after the COMPLETE
+    pushesAtPhoto.push(starts())
+    expect.soft(dealer.mayPhotograph?.(), `card ${card} was refused its photo`).toBe(true)
+    dealer.photoTaken(ok)
+    await flush()
+  }
+  expect(pushesAtPhoto, 'a card was pushed on top of one that had no photo yet').toEqual([1, 2, 3])
+  // the first photo is the stopped run's card (0), and the new run counts its own two
+  expect(marks.filter(([name]) => name === 'photo-taken').map(([, card]) => card)).toEqual([0, 1, 2])
+  expect(read(dealer).cards).toBe(2)
   await dealer.stop()
 })
 
@@ -768,21 +841,44 @@ test('7h: an owed photo expires after SAVE_WAIT_MS: a Start after that gates its
   expect(starts()).toBe(2)
   expect(dealer.mayPhotograph?.()).toBe(false)
   await dealer.stop()
+
+  // a Start already waiting when the debt runs out pushes nothing onto a card that may be there, and says why
+  for (const landed of [true, false]) { // the card was seen to land, or only something moved
+    const sign = landed ? 'a landing' : 'movement'
+    const held = (await dealing()) as Gated
+    await advance(300)
+    await held.stop()
+    void held.start()
+    await advance(265) // COMPLETE at 420, then the stand moves and no fire ever comes
+    held.sighted?.(landed)
+    await advance(SAVE_WAIT_MS_FOR_TEST + 100)
+    expect.soft(`${starts()} pushes, ${read(held).state}, ${read(held).said}`, `${sign} with no photo`)
+      .toBe(`1 pushes, stopped, ${SAID_NO_PHOTO}`)
+    void held.start() // Start works again at once
+    await advance(0)
+    expect.soft(read(held).state, `Start after ${sign} with no photo`).toBe('dealing')
+    await held.stop()
+  }
 })
 
-test('7i: the new run\'s own COMPLETE ends what the stopped card was owed', async () => {
+test('7i: a waiting Start goes when the stopped push brought no card, and the card it deals counts for it', async () => {
   const dealer = (await dealing()) as Gated
   await advance(300)
   await dealer.stop()
   void dealer.start()
-  await advance(130) // card 1's COMPLETE; START 2 goes out
-  expect(dealer.mayPhotograph?.()).toBe(true) // card 1 landed and is owed
-  await advance(COMPLETE[1]) // card 2's COMPLETE; card 1's photo never came
-  dealer.photoTaken(ok) // this is card 2's photo
+  await advance(120 + LANDING_WAIT_MS - 100) // COMPLETE at 420, and no sign of a card
+  expect(starts(), 'pushed before the camera had its time to see the stopped card').toBe(1)
+  await advance(200)
+  expect(starts(), 'the Start was lost').toBe(2)
+  await advance(420)
+  expect(dealer.mayPhotograph?.()).toBe(true)
+  dealer.photoTaken(ok)
   await advance(DEAL_GAP_MS + 10)
-  expect(starts()).toBe(3) // it counted for card 2
+  expect(starts()).toBe(3)
+  expect(read(dealer).cards, 'the card counted for the stopped run, not the new one').toBe(1)
   await dealer.stop()
 })
+
 
 type Entry = { t: number; at: number; event: string; detail?: string; card?: number }
 type Log = { entries: Entry[]; dropped: number }
@@ -793,9 +889,9 @@ test('the log starts at Connect and holds every write and reply, and the stop re
   const dealer = await connected(EMPTY_HOPPER)
   expect(lines(dealer)).toEqual(['connect', 'connected'])
   void dealer.start()
-  await advance(5_000)
+  await advance(12_000)
   const got = lines(dealer)
-  expect(got.filter((l) => l === 'sent MOTOR:START')).toHaveLength(4)
+  expect(got.filter((l) => l === 'sent MOTOR:START')).toHaveLength(6)
   expect(got.filter((l) => l === 'reply MOTOR:COMPLETE')).toHaveLength(3)
   expect(got.slice(-2)).toEqual(['reply MOTOR:END', 'stop end'])
 })
@@ -895,7 +991,8 @@ test('SYNTHETIC: a write that fails is logged', async () => {
 
 test('SYNTHETIC: no photo after COMPLETE, a failed save and an unmount each log their reason', async () => {
   const stops = (d: unknown) => lines(d).filter((l) => l.startsWith('stop '))
-  const silent = await connected(PACED_10, 0, false)
+  const silent = (await connected(PACED_10, 0, false)) as Saver
+  rig.saver = () => void silent.mayPhotograph?.() // the card lands, and no photo is taken
   void silent.start()
   await advance(5_000)
   expect(stops(silent)).toEqual(['stop no-photo'])
@@ -919,4 +1016,381 @@ test('SYNTHETIC: no photo after COMPLETE, a failed save and an unmount each log 
 test('a file with no frames names no trigger', () => {
   const file = JSON.parse(new MotionTrace({}, 'motion').toJSON({ dropped: 0, entries: [] })) as { trigger?: string }
   expect(file.trigger).toBeUndefined()
+})
+
+/* ---- the camera has the last word, and the dispenser's small faults mend themselves ----
+ * Manual mode: each START is answered by hand, at the times the two traces with a dispenser log show. The camera is
+ * `mayPhotograph` then `photoTaken`, as the screen calls them for a card that landed. A shake is refused by the
+ * trigger (`motion.spec.ts`), so the dealer never hears of one. */
+type Marks = string[]
+async function byHand(marks: Marks = []): Promise<Saver> {
+  timers = []
+  reset([])
+  rig.manual = true
+  const dealer = (createDealer as unknown as (o?: unknown) => Saver)({ onMark: (name: string) => marks.push(name) })
+  await dealer.connect()
+  await flush()
+  void dealer.start()
+  await advance(0)
+  return dealer
+}
+/** Waits, a step at a time, for START number `n`. */
+async function pushed(n: number, limit = 6_000): Promise<boolean> {
+  for (let waited = 0; starts() < n && waited < limit; waited += 25) await advance(25)
+  return starts() >= n
+}
+async function say(word: string, afterMs: number): Promise<void> {
+  await advance(afterMs)
+  emit(word)
+  await flush()
+}
+/** The camera sees the card land `afterMs` from now. True when the dealer let it take the photo. */
+async function lands(dealer: Saver, afterMs = 400): Promise<boolean> {
+  await advance(afterMs)
+  if (dealer.mayPhotograph?.() !== true) return false
+  dealer.photoTaken(ok)
+  await flush()
+  return true
+}
+const heard = (dealer: unknown, marks: Marks) => [...marks, ...logOf(dealer).entries.map((e) => `${e.event} ${e.detail ?? ''}`)].join('\n')
+
+test('CLEARED is not a fault: the push stays unanswered, no photo before COMPLETE, and dealing goes on', async () => {
+  const dealer = await byHand()
+  await say('MOTOR:CLEARED', 1_068) // the first trace: START 57,075 ms, CLEARED 58,143
+  expect(read(dealer).state, 'CLEARED ended the run').toBe('dealing')
+  expect(dealer.mayPhotograph?.(), 'a photo before COMPLETE is the card already on the stand').toBe(false)
+  await advance(4_500) // past 5 s from START, inside 5 s from CLEARED
+  expect(read(dealer).state, 'the silence clock did not start again at CLEARED').toBe('dealing')
+  expect(starts(), 'a second push while one is unanswered').toBe(1)
+  await say('MOTOR:COMPLETE', 0)
+  expect(await lands(dealer), 'the landed card was refused').toBe(true)
+  expect(await pushed(2, DEAL_GAP_MS + 10), 'dealing did not go on').toBe(true)
+  // a known sequence too: CLEARED, CLEARED, END is one push that moved nothing
+  await say('MOTOR:CLEARED', 500)
+  await say('MOTOR:CLEARED', 700)
+  await say('MOTOR:END', 300)
+  expect(await pushed(3), 'no push after CLEARED, CLEARED, END').toBe(true)
+  expect(read(dealer).cards).toBe(1)
+  expect(rig.overlaps).toBe(0)
+  await dealer.stop()
+})
+
+test('END is not proof of an empty hopper: a card sets the count back, and three in a row end the run', async () => {
+  const marks: Marks = []
+  const dealer = await byHand(marks)
+  let n = 0
+  for (const word of ['END', 'END', 'card', 'END', 'END', 'END']) {
+    n += 1
+    expect(await pushed(n), `push ${n} never went out`).toBe(true)
+    if (word === 'END') await say('MOTOR:END', 540)
+    else {
+      await say('MOTOR:COMPLETE', 415)
+      expect(await lands(dealer), 'the card after two ENDs was refused').toBe(true)
+    }
+  }
+  await advance(10_000)
+  expect(starts(), 'a push after three in a row moved nothing').toBe(6)
+  expect(read(dealer).state).toBe('stopped')
+  expect(read(dealer).said).toBe('Out of cards after 1')
+  expect(heard(dealer, marks), 'the trace holds no word of a repeated push').toMatch(/repeat|retry|again/i)
+})
+
+test('Stop after an END ends it at once: the pushes the dealer makes by itself stop too', async () => {
+  const dealer = await byHand()
+  await say('MOTOR:END', 540)
+  expect(read(dealer).state, 'one END ended the run').toBe('dealing')
+  await dealer.stop()
+  await advance(10_000)
+  expect(starts()).toBe(1)
+  expect(read(dealer).state).toBe('stopped')
+})
+
+test('a COMPLETE with no landing is an empty push: it counts no card, and three end the run', async () => {
+  const marks: Marks = []
+  const dealer = await byHand(marks)
+  let n = 0
+  for (const ms of [793, 937, 1_222]) { // the three COMPLETEs of the sitting that brought no card
+    n += 1
+    expect(await pushed(n), `push ${n} never went out`).toBe(true)
+    await say('MOTOR:COMPLETE', ms)
+    await advance(600) // a photo follows COMPLETE by up to 591 ms: nothing is pushed before that
+    expect(starts(), 'pushed before the camera had its time').toBe(n)
+  }
+  await advance(10_000)
+  expect(starts()).toBe(3)
+  expect(read(dealer).said).toBe('Out of cards after 0')
+  expect(marks, 'a photo of a card that never landed').not.toContain('photo-taken')
+  expect(heard(dealer, marks), 'the trace holds no word of an empty push').toMatch(/empty/i)
+})
+
+test('a stopped run owes no photo for a COMPLETE that brought no card', async () => {
+  const marks: Marks = []
+  const dealer = await byHand(marks)
+  await say('MOTOR:COMPLETE', 1_222) // the second trace: START 75,980 ms, COMPLETE 77,202, no card
+  await advance(2_154) // Stop at 79,356 ms
+  await dealer.stop()
+  await advance(478)
+  void dealer.start()
+  await advance(1_100) // past the settle time of a push that was still out at Stop
+  await advance(600) // the first shake of the new run, before its COMPLETE
+  expect(dealer.mayPhotograph?.(), 'the shake is saved as the stopped run\'s card').toBe(false)
+  await dealer.stop()
+})
+
+/* A signal of the camera's that proves no card is still not proof that there is none: nothing is pushed on it. */
+test('movement that may be a card holds the next push, after a COMPLETE whenever it came and after an END when it fired', async () => {
+  for (const when of ['before COMPLETE', 'after COMPLETE', 'after the wait for a landing']) {
+    const dealer = await byHand()
+    await advance(300)
+    if (when === 'before COMPLETE') dealer.sighted?.(false)
+    await say('MOTOR:COMPLETE', 115)
+    if (when !== 'before COMPLETE') {
+      await advance(when === 'after COMPLETE' ? 200 : LANDING_WAIT_MS + 10) // the second lands inside DEAL_GAP_MS
+      dealer.sighted?.(false)
+    }
+    await advance(10_000)
+    expect.soft(`${starts()} pushes, ${read(dealer).cards} cards, ${read(dealer).said}`, `movement ${when}`).toBe(`1 pushes, 0 cards, ${SAID_NO_PHOTO}`)
+  }
+  // a card that is photographed already holds nothing: the same movement after it lets the next push go
+  const dealer = await byHand()
+  await say('MOTOR:COMPLETE', 415)
+  expect(await lands(dealer)).toBe(true)
+  dealer.sighted?.(false)
+  expect(await pushed(2, DEAL_GAP_MS + 10), 'a photographed card held the next push').toBe(true)
+  await dealer.stop()
+
+  // after an END a fire is a card: with no photo for it, dealing stops and pushes nothing on it
+  const fired = await byHand()
+  await say('MOTOR:END', 415)
+  await advance(10)
+  expect(fired.mayPhotograph?.(), 'the fire after END was refused its photo').toBe(true)
+  await advance(10_000)
+  expect.soft(`${starts()} pushes, ${read(fired).said}`, 'a fire after END with no photo').toBe(`1 pushes, ${SAID_NO_PHOTO}`)
+
+  // END says no card left the hopper: a jolt after it holds nothing, and neither does a press
+  const jolts: Array<[string, (d: Saver) => void]> = [
+    ['a jolt', (d) => d.sighted?.(false)],
+    ['a press', (d) => expect(d.mayPhotograph?.(false), 'a press after END was let photograph').toBe(false)],
+  ]
+  for (const [what, act] of jolts) {
+    const jolted = await byHand()
+    await say('MOTOR:END', 415)
+    await advance(10)
+    act(jolted)
+    expect.soft(await pushed(2, DEAL_GAP_MS + 10), `${what} after END held the next push`).toBe(true)
+    await jolted.stop()
+  }
+
+  // the fire comes after an END while the card before it is still saving: it is photographed, and no START 3 yet
+  const saving = await byHand()
+  await say('MOTOR:COMPLETE', 415)
+  await advance(400)
+  expect(saving.mayPhotograph?.()).toBe(true)
+  let answer = () => {}
+  void saving.photoTaken(() => new Promise<void>((resolve) => { answer = resolve }))
+  expect(await pushed(2, DEAL_GAP_MS + 10), 'push 2 never went out').toBe(true)
+  await say('MOTOR:END', 540)
+  expect(await lands(saving), 'the card that fired after END was refused').toBe(true)
+  expect(read(saving).cards).toBe(2)
+  await advance(1_000)
+  expect(starts(), 'a push while the first photo is unsaved').toBe(2)
+  answer()
+  expect(await pushed(3, DEAL_GAP_MS + 10), 'dealing did not go on after the save').toBe(true)
+  await saving.stop()
+})
+
+test('a fire the dealer refuses is no landing: END after it counts no card', async () => {
+  const stopped = await byHand()
+  await advance(100)
+  await stopped.stop()
+  expect(stopped.mayPhotograph?.()).toBe(false)
+  await say('MOTOR:END', 100)
+  expect.soft(read(stopped).said, 'a refused ask with the push out counted a card').toBe('Stopped after 0 cards')
+
+  const dealer = await byHand()
+  await advance(100)
+  expect(dealer.mayPhotograph?.()).toBe(false) // a fire before COMPLETE
+  for (let n = 1; n <= 3; n += 1) {
+    expect(await pushed(n), `push ${n} never went out after the refused fire`).toBe(true)
+    await say('MOTOR:END', 540)
+  }
+  await advance(10_000)
+  expect(`${starts()} pushes, ${read(dealer).said}`).toBe('3 pushes, Out of cards after 0')
+})
+
+/* A push that was out at Stop owes a photo to a later run only for a card. The later run's asks are presses. */
+test('a COMPLETE with no landing leaves a stopped run owed only for the wait for a landing', async () => {
+  for (const stopAt of [100, 620]) { // Stop before the COMPLETE at 420 ms, and after it
+    const dealer = await byHand()
+    if (stopAt < 420) {
+      await advance(stopAt)
+      await dealer.stop()
+      await say('MOTOR:COMPLETE', 420 - stopAt)
+    } else {
+      await say('MOTOR:COMPLETE', 420)
+      await advance(stopAt - 420)
+      await dealer.stop()
+    }
+    await advance(LANDING_WAIT_MS + 100)
+    void dealer.start()
+    await advance(0)
+    expect.soft(dealer.mayPhotograph?.(false), `Stop at ${stopAt} ms: the debt outlived the wait, so a shake is saved as its card`).toBe(false)
+    await dealer.stop()
+  }
+})
+
+test('a card the camera sees land for a stopped run is owed its photo from that landing', async () => {
+  // it lands after the COMPLETE, with the next run already begun
+  const later = await byHand()
+  await advance(100)
+  await later.stop()
+  void later.start()
+  await say('MOTOR:COMPLETE', 320)
+  await advance(LANDING_WAIT_MS - 100)
+  later.sighted?.(true)
+  await advance(2_500) // inside SAVE_WAIT_MS of the landing
+  expect.soft(later.mayPhotograph?.(false), 'a landing after the COMPLETE did not keep the photo owed').toBe(true)
+  await later.stop()
+
+  // it lands before the COMPLETE, well after the Stop
+  const early = await byHand()
+  await advance(100)
+  await early.stop()
+  await advance(900)
+  early.sighted?.(true)
+  await say('MOTOR:COMPLETE', 0)
+  void early.start()
+  await advance(2_500)
+  expect.soft(early.mayPhotograph?.(false), 'a landing before the COMPLETE did not keep the photo owed').toBe(true)
+  await early.stop()
+})
+
+/* EVERY ORDER, THREE PUSHES DEEP. One word per push. A landed card is photographed once; a push that moved none
+ * saves nothing; never two pushes unanswered; three empty in a row end the run. The words of `OVER` end a run, so
+ * they come last in an order. */
+const ON = ['card', 'cleared', 'end', 'empty', 'late', 'seen-end', 'end-fire', 'restart'] as const
+const OVER = ['fault', 'early', 'maybe', 'stop', 'silence', 'lost', 'unsaved'] as const
+type Word = (typeof ON)[number] | (typeof OVER)[number]
+/** The empty pushes in a row after `word`. */
+const streakAfter = (streak: number, word: Word) =>
+  word === 'end' || word === 'empty' ? streak + 1 : word === 'card' || word === 'cleared' || word === 'late' || word === 'seen-end' || word === 'end-fire' || word === 'restart' ? 0 : streak
+const BEFORE: Word[][] = [[], ...ON.map((a) => [a]), ...ON.flatMap((a) => ON.map((b) => [a, b]))]
+// a `late` or `end-fire` card comes after its push was read as empty: as the third empty one in a row the run is over first
+const ORDERS: Word[][] = BEFORE.flatMap((head) => [...ON, ...OVER].map((last) => [...head, last]))
+  .filter((order) => !(order.length === 3 && (order[2] === 'late' || order[2] === 'end-fire') && order.slice(0, 2).reduce(streakAfter, 0) === 2))
+
+/** Plays one order and names what went wrong, or null. */
+async function play(order: Word[]): Promise<string | null> {
+  const dealer = await byHand()
+  let cards = 0
+  let streak = 0
+  let n = 0
+  let over: Word | 'out' | null = null
+  for (const word of order) {
+    n += 1
+    if (!(await pushed(n))) return `push ${n} never went out`
+    if (word === 'end') await say('MOTOR:END', 540)
+    else if (word === 'fault') await say('MOTOR:ERROR', 300)
+    else if (word === 'silence') await advance(5_001)
+    else if (word === 'lost') {
+      disconnect()
+      await flush()
+    } else if (word === 'empty') {
+      await say('MOTOR:COMPLETE', 937)
+      await advance(600)
+      if (starts() > n) return `push ${n}: pushed before the camera had its time`
+    } else if (word === 'early' || word === 'maybe') {
+      // `early`: a fire before COMPLETE. `maybe`: movement after it that is not proven to be no card.
+      await advance(300)
+      if (word === 'early') dealer.mayPhotograph?.()
+      await say('MOTOR:COMPLETE', 115)
+      if (word === 'maybe') {
+        await advance(200)
+        dealer.sighted?.(false)
+      }
+      await advance(10_000)
+      if (starts() > n) return `push ${n}: a card was pushed on top of one with no photo`
+      if (read(dealer).said !== SAID_NO_PHOTO) return `push ${n}: said "${read(dealer).said}", with no photo and no stop for it`
+    } else if (word === 'late') {
+      await say('MOTOR:COMPLETE', 415)
+      await advance(LANDING_WAIT_MS + 10) // taken for empty, inside DEAL_GAP_MS of the next push
+      dealer.sighted?.(true)
+      await advance(DEAL_GAP_MS + 10) // no fire yet: the landing alone holds the next push
+      if (starts() > n) return `push ${n}: a card was pushed on top of one that landed late`
+      if (!(await lands(dealer, 10))) return `push ${n}: the late card's photo was refused`
+      cards += 1
+    } else if (word === 'end-fire') {
+      // END, then the card fires with no landing before the next START
+      await say('MOTOR:END', 415)
+      if (!(await lands(dealer, 10))) return `push ${n}: the card that fired after END was refused`
+      if (dealer.mayPhotograph?.() === true) return `push ${n}: a second photo of one card`
+      cards += 1
+    } else if (word === 'seen-end') {
+      await advance(300)
+      dealer.sighted?.(true)
+      await say('MOTOR:END', 115)
+      if (!(await lands(dealer))) return `push ${n}: the landed card's photo was refused after END`
+      cards += 1
+    } else if (word === 'stop' || word === 'restart') {
+      // Stop with the push out, and for `restart` Start again: the card lands and is owed its photo
+      await advance(100)
+      void dealer.stop()
+      if (word === 'restart') {
+        await advance(50)
+        void dealer.start()
+      }
+      await say('MOTOR:COMPLETE', 270)
+      await advance(DEAL_GAP_MS + 10)
+      if (starts() > n) return `push ${n}: a new run pushed before the stopped card was photographed`
+      if (!(await lands(dealer))) return `push ${n}: the stopped card's photo was refused`
+      // a press, since a fire here would be a signal on the new push; once stopped, a hand may photograph again
+      if (word === 'restart' && dealer.mayPhotograph?.(false) === true) return `push ${n}: a second photo of one card`
+      cards = word === 'restart' ? 0 : cards + 1 // a new run counts its own cards
+    } else if (word === 'unsaved') {
+      await say('MOTOR:COMPLETE', 415)
+      await advance(400)
+      if (dealer.mayPhotograph?.() !== true) return `push ${n}: the landed card's photo was refused`
+      void dealer.photoTaken(() => Promise.reject(new Error('no'))).catch(() => {})
+      await flush()
+      cards += 1
+    } else {
+      if (word === 'cleared') {
+        await say('MOTOR:CLEARED', 1_068)
+        if (read(dealer).state !== 'dealing') return `push ${n}: CLEARED ended the run`
+        if (starts() > n) return `push ${n}: pushed again while unanswered`
+        await say('MOTOR:COMPLETE', 568)
+      } else await say('MOTOR:COMPLETE', 415)
+      if (!(await lands(dealer))) return `push ${n}: the landed card's photo was refused`
+      if (dealer.mayPhotograph?.() === true) return `push ${n}: a second photo of one card`
+      cards += 1
+    }
+    streak = streakAfter(streak, word)
+    if ((OVER as readonly string[]).includes(word)) over = word
+    else if (streak === 3) over = 'out'
+    if (over !== null) break
+  }
+  if (over === null) {
+    if (!(await pushed(n + 1))) return `no push ${n + 1}: the run ended by itself`
+  } else {
+    await advance(10_000)
+    if (starts() !== n) return `a push after the run was over (${over})`
+    if (read(dealer).state === 'dealing') return `still dealing after the run was over (${over})`
+    if (over === 'out' && read(dealer).said !== `Out of cards after ${cards}`) return `said "${read(dealer).said}"`
+    if (over === 'unsaved' && !/not saved/i.test(read(dealer).said)) return `said "${read(dealer).said}"`
+  }
+  if (rig.overlaps > 0) return 'two pushes unanswered at once'
+  if (read(dealer).cards !== cards) return `counts ${read(dealer).cards} cards, ${cards} landed`
+  await dealer.stop()
+  return null
+}
+
+test('every order of the dispenser\'s words, the camera\'s and the owner\'s, three pushes deep, keeps one card one photo', async () => {
+  test.setTimeout(180_000) // a hang guard: the clock is the test's own
+  const wrong: string[] = []
+  for (const order of ORDERS) {
+    const said = await play(order)
+    if (said !== null) wrong.push(`${order.join(', ')}: ${said}`)
+  }
+  expect(ORDERS).toHaveLength(1087)
+  expect(wrong).toEqual([])
 })

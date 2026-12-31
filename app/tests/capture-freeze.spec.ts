@@ -2,7 +2,7 @@
 // Governs: D10, D164, D313, D316
 import { expect, test } from '@playwright/test'
 import { sealEveryTest, settleAnimations, expectSizedPhoto } from './shell'
-import { CARD, GAP_LUMA, armMotion, cardLanded, control, fakeBluetooth, injectScene, writes } from './dispenserRig'
+import { CARD, GAP_LUMA, armMotion, cardLanded, control, endStretchedWaits, fakeBluetooth, injectScene, stretchWaits, writes } from './dispenserRig'
 import type { CDPSession, Page } from '@playwright/test'
 import { setViewport } from './phoneSwitch'
 import { DEALING_RAIL_TILES, SAVE_WAIT_MS } from '../src/dealer'
@@ -293,15 +293,9 @@ function judge(cost: number[], long: number[][], window: number, firstAt = 0): s
 async function startDealing(page: Page, count: number, seeded = 0) {
   await observeLongTasks(page)
   await throttle(page, DRIVE_RATE)
-  /* THE DEALER'S NO-PHOTO WAIT IS A WALL-CLOCK WINDOW, AND A SLOW RUNNER CAN LAND A CARD AFTER IT. These
-   * cases assert the rail and its cost, not that the dealer stops when no photo comes (dispenser.spec.ts
-   * and the dealer's unit tests own that), so the page's one timer of exactly `SAVE_WAIT_MS` is stretched
-   * tenfold here: the drive then waits on events, never on a clock. Every other timer is untouched. */
-  await page.addInitScript((save) => {
-    const real = window.setTimeout.bind(window) as (fn: TimerHandler, ms?: number, ...args: unknown[]) => number
-    window.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) =>
-      real(fn, ms === save ? save * 10 : ms, ...args)) as typeof window.setTimeout
-  }, SAVE_WAIT_MS)
+  /* A SLOW RUNNER CAN LAND A CARD AFTER THE DEALER'S NO-PHOTO WAIT. These cases assert the rail and its cost, not that
+   * the dealer stops when no photo comes (dispenser.spec.ts and the dealer's unit tests own that). */
+  await stretchWaits(page, SAVE_WAIT_MS)
   await fakeBluetooth(page)
   const wire = await stubWire(page, count, seeded)
   await pickCameraAndBox(page)
@@ -663,6 +657,9 @@ test('dealing with fewer than 15 cards after an undo leaves the rail as it was a
     await setViewport(page, { width, height: 900 })
     await expect(control(page, 'Start dispenser')).toBeVisible()
     const before = await railShape(page)
+    /* `dealOne` empties the stand after card 15, which reads as one more card landing. The stopped dealer is owed its
+     * photo, none comes, and a Start waits until that debt ends. It is ended here, not waited out. */
+    await endStretchedWaits(page)
     await control(page, 'Start dispenser').click()
     await expect(control(page, 'Stop dispenser')).toBeVisible()
     await page.waitForTimeout(500) // keep: half a second of dealing with no card in the lens

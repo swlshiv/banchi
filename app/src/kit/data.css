@@ -99,6 +99,10 @@
 .bn-datalink.bn-datalink-line { text-decoration-color: currentColor; text-decoration-thickness: auto; text-underline-offset: 2px; }
 .bn-datalink.bn-datalink-line:hover { color: var(--bn-ink); }
 .bn-datalink.bn-datalink-line:focus-visible { outline-color: var(--bn-accent); outline-offset: calc(-1 * var(--bn-ring-w)); }
+/* `OrderLink`'s `number`, never broken: whole where its column holds it, else cut at its start so that its end shows.
+   The column narrows as far as the last part and the ellipsis: a mono face draws one `ch` a letter. */
+.bn-datalink.bn-datalink-tail { display: grid; grid-template-columns: minmax(calc((var(--bn-tail) + 1) * 1ch), max-content); align-content: center; width: fit-content; }
+.bn-datalink-tail > span { direction: rtl; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- CardLine: the name, then set, number, finish, rarity ------------------------------------- */
 .bn-cardline { display: inline-flex; min-width: 0; max-width: 100%; }
@@ -111,6 +115,13 @@
   overflow-wrap: anywhere;
 }
 .bn-cardline-name.is-unknown { color: var(--bn-ink-3); font-weight: 400; font-style: italic; }
+/* `list`: a card in a list of names. The name keeps the list's own letters and wraps whole, so two printings or two
+   conditions of one card never read alike. */
+.bn-cardline.bn-cardline-list { display: grid; }
+.bn-cardline-list .bn-cardline-name { max-width: 100%; white-space: normal; overflow: visible; font: inherit; color: inherit; }
+.bn-cardline-list .bn-cardline-facts { display: flex; color: var(--bn-ink-2); }
+/* A list that hangs from a press inside a line of small words reads in a list's letters, not the line's. */
+.bn-drop-list { color: var(--bn-ink); font-size: var(--bn-fs-md); font-weight: var(--bn-w-text); }
 .bn-cardline-facts {
   display: inline-flex;
   flex-wrap: wrap;

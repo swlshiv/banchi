@@ -215,10 +215,12 @@ export function monthOf(key: string): string {
 
 /** `Aug 28–Sep 3` for a week — `#/revenue`'s weekly strip below the month threshold. `end` is
  *  the EXCLUSIVE bound `weekStart` + 7 days already used everywhere else in this repo, so the
- *  label reads the day before it. Same month: the second date drops its own month name. */
+ *  label reads the day before it. Same month: the second date drops its own month name. A span of
+ *  one day, a week or month cut that short, reads as that day alone. */
 export function weekOf(start: Date, end: Date): string {
   const last = new Date(end)
   last.setDate(last.getDate() - 1)
+  if (start.toDateString() === last.toDateString()) return MONTH_DAY.format(start)
   const sameMonth = start.getMonth() === last.getMonth() && start.getFullYear() === last.getFullYear()
   const lastStr = sameMonth ? String(last.getDate()) : MONTH_DAY.format(last)
   return `${MONTH_DAY.format(start)}–${lastStr}`
