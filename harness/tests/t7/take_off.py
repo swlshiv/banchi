@@ -19,7 +19,7 @@ from harness.tests import Checks
 from cli import cmd_reprice
 from pipeline import corpus
 from server import capture_server, pipeline_routes, send_routes, tcg_import
-from store import files, master
+from store import db as store_db, files, master
 from store.session import Store
 from harness.tests.t7.common import (
     cid_at,
@@ -783,6 +783,11 @@ def check_correction_take_off(checks: Checks) -> None:
         with Store().write() as snapshot:
             snapshot.inventory.cards[master.position_key(3, 4)].sku = ARTICUNO_SKU
 
+    def screen_read(quantities: dict) -> dict:
+        """The Runs screen's live check over an uploaded export with a row for each SKU in `quantities`."""
+        live = _live_export_bytes(quantities).decode("utf-8")
+        return pipeline_routes.do_reconcile_live({"export": {"name": "live.csv", "content": live}, "write": True})
+
     with _case(checks, "sent again within 15 minutes"), send_portal() as portal, synced_home() as home:
         first = send_more(portal, home, (1, 2))
         second = send_more(portal, home, (3,))
@@ -806,14 +811,59 @@ def check_correction_take_off(checks: Checks) -> None:
         first = send_more(portal, home, (1, 2))
         send_more(portal, home, (3,))
         wait_passes(first)
-        live = _live_export_bytes({ARTICUNO_SKU: 2}).decode("utf-8")
-        answered = pipeline_routes.do_reconcile_live({"export": {"name": "live.csv", "content": live}, "write": True})
+        answered = screen_read({ARTICUNO_SKU: 2})
         checks.equal(
             (answered.get("wrote"), _listing_counts()[1]),
             (True, 0),
             "scope: the read wrote, and kept the stored live figure of the listing just sent",
         )
         waits("a read that held this listing back counts none of its copies")
+
+    with _case(checks, "a Runs screen read with no row for the listing"), send_portal() as portal, \
+            synced_home() as home:
+        wait_passes(send_more(portal, home, (1, 2, 3)))
+        answered = screen_read({DUNSPARCE_SKU: 0})
+        checks.equal(
+            (answered.get("wrote"), _listing_counts()),
+            (True, (3, 0)),
+            "scope: the read wrote, and its export had no row for the sent listing",
+        )
+        waits("a read with no row for this listing counts none of its copies")
+        screen_read({ARTICUNO_SKU: 0})
+        conn = store_db.connect(files.inventory_dir())
+        try:
+            read_at = store_db.live_checked_at(conn, ARTICUNO_SKU)
+            store_db.set_live_checked_at(conn, "2000-01-01T00:00:00+00:00", [ARTICUNO_SKU])
+            checks.equal(
+                store_db.live_checked_at(conn, ARTICUNO_SKU), read_at,
+                "an older export read later does not move the listing's read time back",
+            )
+        finally:
+            conn.close()
+        checks.equal(
+            (_refusal_text(correct), sku_now()),
+            (None, DUNSPARCE_SKU),
+            "control: a read whose row shows none live frees the copies",
+        )
+
+    # A listing never read: an order placed after its oldest unchecked send took a copy of that send.
+    for placed, through, label in (
+        ("2999-01-01T00:00:00+00:00", True, "an order after an unchecked send counts once: 2 may be live, 2 stay"),
+        ("2000-01-01T00:00:00+00:00", False, "an order placed before the send took none of its copies"),
+    ):
+        with just_sent(label) as (portal, stamp):
+            fourth_copy()
+            listing = Store().read().inventory.listings[ARTICUNO_SKU]
+            checks.equal(
+                (listing.live_as_of, pipeline_routes._live_read_at(ARTICUNO_SKU)),
+                (None, None),
+                f"scope, {label}: the listing was never read",
+            )
+            _open_order(ARTICUNO_SKU, 1, "O-SENT", placed_at=placed)
+            if through:
+                checks.equal((_refusal_text(correct), sku_now()), (None, DUNSPARCE_SKU), label)
+            else:
+                waits(label)
 
     with _case(checks, "marked down within 15 minutes"), send_portal() as portal, synced_home() as home:
         first = send_more(portal, home, (1, 2, 3))
