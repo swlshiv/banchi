@@ -17389,17 +17389,18 @@ for (const width of [1440, 820]) {
     const { store, sell, unsell } = sellableStore()
     await open(page, BOXES, store, () => PRICING, movesOnSale((undo) => (undo ? unsell('2/1') : sell('2/1'))))
     const row = copyRow(page, CARD_1)
-    const press = row.getByRole('button', { name: /^Mark Sold/ })
-    /* The row stands at the window's foot, where the message comes. */
-    await press.evaluate((el) => el.scrollIntoView({ block: 'end' }))
-    await press.click()
+    await row.getByRole('button', { name: /^Mark Sold/ }).click()
     const undo = row.getByRole('button', { name: 'Undo sale:' })
-    await expect(undo, 'scope: the sold row’s Undo stands at the window’s foot').toBeInViewport({ ratio: 0.9 })
+    await expect(undo).toBeVisible()
     await expect(receiptToast(page), 'control: the sale’s message stands').toContainText(/sold/i)
+    /* The screen's own scroll after a sale ends first. Then the person brings the sold row to the window's foot, where
+       the message stands. */
+    await settled(page)
+    await undo.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+    await settled(page)
     await settleAnimations(page)
     await afterPaint(page)
-    await expect
-      .poll(() => covered(page, [['the row’s Undo', undo], ['the row’s ruler', row.locator('.position-bar')]]), { message: 'the sale’s message covers these' })
-      .toEqual([])
+    await expect(undo, 'scope: the sold row’s Undo stands at the window’s foot').toBeInViewport({ ratio: 0.9 })
+    expect(await covered(page, [['the row’s Undo', undo], ['the row’s ruler', row.locator('.position-bar')]]), 'the sale’s message covers these').toEqual([])
   })
 }
