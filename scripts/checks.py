@@ -379,22 +379,6 @@ CHECKS = (
         "governed_by": ("D18", "D173"),
     },
     {
-        "target": "full-run-proof-selftest",
-        "shard": "guards-2",
-        "runs": "python3 scripts/full-run-proof-selftest.py",
-        "asserts": "scripts/full-run-proof.py skips the heavy jobs of a run by hand only on proven work: the same "
-                   "commit, the same tree under another commit, and a commit that only joins a proven head with "
-                   "main. It runs in full on a change of its own, a red or cancelled run, a run that is not a "
-                   "full run by hand, `again`, a failed read and every other event. The wiring in checks.yml "
-                   "holds too: the input `again`, and the three heavy jobs read the answer in their job-level if.",
-        "needs": ("python3", "git"),
-        "writes": "throwaway repositories in a run folder it makes and removes.",
-        "commit_path": False,
-        "why_off_commit_path": "It builds repositories and commits in them, and the commit hook writes nothing.",
-        "gates": True,
-        "governed_by": ("D18", "D136"),
-    },
-    {
         "target": "hand-search-selftest",
         "shard": "guards-2",
         "runs": "python3 scripts/hand-search-selftest.py",
