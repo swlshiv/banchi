@@ -2325,18 +2325,18 @@ test('pressing the pause button moves nothing else on the screen (D313)', async 
    * 3 of 40 at 12 workers). One second ahead is always in the page's future. */
   await page.clock.pauseAt(Date.now() + 1000)
   await armMotion(page)
-  /* THE SECOND CONFOUND, measured (scrollY 84 -> 0 in every failing run, layout heights
-   * identical before and after): opening the Trigger field scrolls the page down to bring the
-   * open list into view (`OpenField`'s own effect), and the scroll stays after it closes. The
-   * click below then makes PLAYWRIGHT scroll the pause button back into view, which moves the
-   * shutter by exactly that offset — the test's own actionability scroll, not the control.
-   * Whether the field scrolls depends on layout at open time, hence intermittent. Bringing the
-   * button into view BEFORE the first measurement makes the click scroll nothing. */
-  await pauseplay(page).scrollIntoViewIfNeeded()
-  const before = await shutter(page).boundingBox()
+  /* The shutter's place is read on the page, not in the window. Opening the Trigger field can leave the page scrolled
+   * (`OpenField` brings its list into view), and the click below may scroll it back to reach the pause button. That
+   * scroll moves every box in the window and nothing on the page. */
+  const place = () =>
+    shutter(page).evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      return { x: box.x + window.scrollX, y: box.y + window.scrollY, width: box.width, height: box.height }
+    })
+  const before = await place()
   await pauseplay(page).click()
-  const after = await shutter(page).boundingBox()
-  expect(after).toEqual(before)
+  await expect(pauseplay(page), 'scope: the press paused motion').toHaveClass(/is-paused/)
+  expect(await place(), 'the pause press moved the shutter').toEqual(before)
 })
 
 /* THE RACE ITSELF, WITH NO `await expect` BETWEEN THE CLICK AND THE KEY. The cases above
