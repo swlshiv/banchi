@@ -48,7 +48,7 @@ from typing import Dict, List, Optional
 from cli import cmd_prices, runs
 from pipeline import corpus, decisions, pricing, reprice, tcgcsv
 from store import db as store_db
-from store import files, master, sendclaims
+from store import files, master, records, sendclaims
 from store.session import Store
 
 DIRNAME = "markdowns"
@@ -79,8 +79,8 @@ def _markdowns_dir() -> Path:
 #: Where the one-press listing send keeps its receipts (`server/send_routes.py`), named here
 #: because `published_recently` below reads them. A publish from that press is as unknown to
 #: Export From Live as a markdown's, so the lag guard has to see both.
-SENDS = "sends"
-SEND_RECEIPT = "send.json"
+SENDS = records.SENDS_DIR
+SEND_RECEIPT = records.SEND_RECEIPT
 
 
 #: How long after a publish TCGplayer's own live export cannot be trusted about the SKUs that

@@ -26,11 +26,11 @@ from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 from identify import batch
 from identify.pidalive import pid_alive
 from pipeline import games
-from store import clock, files, photos
+from store import clock, files, photos, records
 
-MANIFEST = "manifest.json"
+MANIFEST = records.MANIFEST
 # What a run printed, as the Runs screen shows it. The app's child prints into it; a resume appends.
-CONSOLE = "console.log"
+CONSOLE = records.CONSOLE
 # The per-run flock a manifest write holds. Apart from any press's own lock (`match.lock`): this one guards one read-modify-write.
 MANIFEST_LOCK = "manifest.lock"
 IDENTIFICATIONS = "identifications.json"

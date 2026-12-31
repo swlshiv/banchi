@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""What happened at a time: one line of time from every record `store/records.py` lists.
+
+  python3 scripts/what-happened.py [screen] <date | from..to> [HH:MM] [--span 15]
+
+Dates and times are US Central. With HH:MM it shows everything within --span minutes either side of it. A
+date or a range alone shows the worst presses, loads, slow inputs, freezes, slow requests and errors.
+With a screen, the browser's lines for other screens are left out.
+
+It reads the main checkout, from a worktree too, and the store read-only. It writes nothing, and prints at
+most 200 lines of the records, each scrubbed of secrets.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+from datetime import date, datetime, time, timedelta, timezone
+from pathlib import Path
+from typing import Dict, List, NamedTuple, Optional, Tuple
+
+TREE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(TREE))
+
+from server import ports  # noqa: E402
+from store import clock, db, files, records  # noqa: E402
+
+CAP = 200
+#: How many files one entry names, for a record that is many files.
+NAMED_FILES = 3
+#: What a bare date or a range lists. `file` is a record with no line times.
+WORST = ("file", "error", "slow", "press", "load", "slow-input", "freeze", "dropped")
+
+_FIELD = re.compile(r'([\w-]+)=("(?:[^"\\]|\\.)*"|\S+)')
+_ERROR = re.compile(r'Traceback \(most recent|^Exception in thread|\bunhandled \w+|^[\w.]*(?:Error|Exception): |HTTP/1\.\d" 5\d\d ')
+_NAMED_TIME = re.compile(r"(\d{8}-\d{6})")
+
+
+class Entry(NamedTuple):
+    at: datetime
+    record: str
+    text: str
+    kind: str = "line"
+    screen: str = ""
+    weight: float = 0.0
+
+
+class Window(NamedTuple):
+    start: datetime
+    end: datetime
+
+    def holds(self, at: datetime) -> bool:
+        return self.start <= at <= self.end
+
+
+def aware(moment: datetime) -> datetime:
+    """A time with no zone is the Mac's own, which is the owner's."""
+    return moment if moment.tzinfo else moment.replace(tzinfo=clock.CENTRAL)
+
+
+def local(moment: datetime) -> str:
+    return f"{moment.astimezone(clock.CENTRAL):%Y-%m-%d %H:%M:%S.%f}"[:-3]
+
+
+def main_checkout() -> Path:
+    """The checkout that holds the live store: the parent of git's common folder, from a worktree too."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    try:
+        found = subprocess.run(
+            ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=TREE, env=env,
+            capture_output=True, text=True, check=True, timeout=30,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return TREE
+    return Path(found).parent if found else TREE
+
+
+def roots(main: Path) -> Dict[str, Path]:
+    home = os.environ.get(files.HOME_ENV, "").strip()
+    return {
+        "tree": main,
+        "home": Path(home).expanduser().resolve() if home else main,
+        "machine": ports.machine_dir(),
+    }
+
+
+def number(value: str) -> float:
+    found = re.match(r"-?\d+(?:\.\d+)?", value.strip('"'))
+    return float(found.group(0)) if found else 0.0
+
+
+def line_entry(record: records.Record, at: datetime, rest: str) -> Entry:
+    """What kind of line this is, its screen, and how bad it is beside others of its kind."""
+    kind, screen, weight = "line", "", 0.0
+    word = rest.split(" ", 1)[0]
+    if rest.startswith(records.SLOW_PREFIX):
+        kind = "slow"
+        found = re.search(r"\btotal=([\d.]+)s", rest)
+        weight = float(found.group(1)) * 1000 if found else 0.0
+    elif word in records.BROWSER_KINDS:
+        fields = dict(_FIELD.findall(rest))
+        kind, screen = word, fields.get("screen", "").strip('"')
+        if kind == "load":
+            weight = number(fields.get("net", "0")) + number(fields.get("draw", "0"))
+        else:
+            weight = number(fields.get({"press": "done", "dropped": "dropped"}.get(kind, "ms"), "0"))
+    elif _ERROR.search(rest) or (record.name.endswith("-job") and re.search(r"\bfailed\b", rest)):
+        kind = "error"
+    return Entry(at, record.name, rest, kind, screen, weight)
+
+
+# ------------------------------------------------------------------------------------ the records
+
+
+def paths_of(record: records.Record, where: Dict[str, Path]) -> List[Path]:
+    """The record's files, oldest turned one first."""
+    root = where[record.root]
+    found = sorted(root.glob(record.path)) if "*" in record.path else [root / record.path]
+    if record.kind == records.LINES:
+        found = [records.turned(path, n) for path in found for n in range(records.TURNED_KEPT, 0, -1)] + found
+    return [path for path in found if path.is_file()]
+
+
+def read_lines(record: records.Record, paths: List[Path], window: Window) -> Tuple[List[Entry], List[Path], Optional[datetime]]:
+    """`(entries in the window, files with no line times, the record's first time)`. A line with no time
+    of its own takes the time of the line before it."""
+    entries: List[Entry] = []
+    untimed: List[Path] = []
+    first: Optional[datetime] = None
+    for path in paths:
+        at: Optional[datetime] = None
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            for raw in handle:
+                moment, rest = records.read_line(raw.rstrip("\n"))
+                if moment is not None:
+                    at = aware(moment)
+                    first = at if first is None else min(first, at)
+                if at is not None and rest.strip() and window.holds(at):
+                    entries.append(line_entry(record, at, rest.strip()))
+        if at is None and path.stat().st_size:
+            untimed.append(path)
+    return entries, untimed, first
+
+
+def line_count(path: Path) -> int:
+    with open(path, "rb") as handle:
+        data = handle.read()
+    return data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
+
+
+def file_entry(record: records.Record, paths: List[Path], where: Path, window: Window) -> List[Entry]:
+    """One entry for a record with no line times: each file's name, its time and its line count. A file
+    holds nothing of the window if it was last written before it, and one named for its moment only if
+    that moment is inside. Of the files written after the window, the first one may have run through it."""
+    dated: List[Tuple[datetime, Path]] = []
+    for path in paths:
+        if record.kind == records.NAMED:
+            found = _NAMED_TIME.search(path.name)
+            if not found:
+                continue
+            at = datetime.strptime(found.group(1), "%Y%m%d-%H%M%S").replace(tzinfo=timezone.utc)
+            if not window.holds(at):
+                continue
+        else:
+            at = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+            if at < window.start:
+                continue
+        dated.append((at, path))
+    dated.sort()
+    inside = [one for one in dated if one[0] <= window.end]
+    held = inside + [one for one in dated if one[0] > window.end][:1]
+    if not held:
+        return []
+    named = []
+    for at, path in held[-NAMED_FILES:]:
+        count = line_count(path)
+        named.append(f"{os.path.relpath(path, where)}, written {local(at)[:16]}, {count} line{'' if count == 1 else 's'}")
+    more = f", and {len(held) - NAMED_FILES} more files" if len(held) > NAMED_FILES else ""
+    return [Entry(held[-1][0], record.name, f"no line times: {'; '.join(named)}{more}", "file")]
+
+
+def read_table(record: records.Record, conn: sqlite3.Connection, window: Window) -> Tuple[List[Entry], Optional[datetime]]:
+    moment, *shown = record.columns
+    table = record.path
+    # A stamp is text, so the bounds are a day wide of the window, and each row is judged as a time.
+    low = (window.start - timedelta(days=1)).astimezone(timezone.utc).isoformat()
+    high = (window.end + timedelta(days=1)).astimezone(timezone.utc).isoformat()
+    card = ", payload" if table == "events" else ""
+    try:
+        first = clock.parse(conn.execute(f"SELECT MIN({moment}) FROM {table}").fetchone()[0])  # noqa: S608
+        rows = conn.execute(
+            f"SELECT {moment}, {', '.join(shown)}{card} FROM {table} WHERE {moment} >= ? AND {moment} < ?",  # noqa: S608
+            (low, high),
+        ).fetchall()
+    except sqlite3.Error:
+        return [], None  # an older store that has no such table
+    entries = []
+    for row in rows:
+        at = clock.parse(row[0])
+        if at is None or not window.holds(at):
+            continue
+        if card:
+            try:
+                held = json.loads(row[-1])
+            except ValueError:
+                held = {}
+            words = [str(value) for value in row[1:-1] if value] + [str(held.get("name") or "")]
+        else:
+            words = [f"{column}={value}" for column, value in zip(shown, row[1:]) if value is not None]
+        entries.append(Entry(at, record.name, " ".join(word for word in words if word), "event"))
+    return entries, first
+
+
+def read_stamps(record: records.Record, paths: List[Path], window: Window) -> List[Entry]:
+    entries = []
+    for path in paths:
+        if datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) < window.start:
+            continue  # written before the window: it holds no stamp of it
+        try:
+            held = json.loads(path.read_text("utf-8"))
+        except (OSError, ValueError):
+            continue
+        for key, value in held.items() if isinstance(held, dict) else ():
+            if (key == "at" or key.endswith("_at")) and isinstance(value, str):
+                at = clock.parse(value.replace("Z", "+00:00"))
+                if at is not None and window.holds(at):
+                    entries.append(Entry(at, record.name, f"{path.parent.name} {key}", "event"))
+    return entries
+
+
+def gather(main: Path, window: Window) -> Tuple[List[Entry], List[str]]:
+    """Every record's entries in the window, and what a reader has to know about the records."""
+    where = roots(main)
+    entries: List[Entry] = []
+    notes: List[str] = []
+    store = where["home"] / files.INVENTORY_DIRNAME / db.DB_NAME
+    conn = db.open_read_only(store) if store.is_file() else None
+    try:
+        for record in records.RECORDS:
+            first = None
+            if record.kind == records.UNREAD:
+                notes.append(f"{record.name}: this command cannot read one. It is {record.apart}; "
+                             f"use Save Trace and hand the file over.")
+            elif record.kind == records.NEVER:
+                continue
+            elif record.kind == records.TABLE:
+                if conn is not None:
+                    found, first = read_table(record, conn, window)
+                    entries += found
+            else:
+                paths = paths_of(record, where)
+                if record.kind == records.LINES:
+                    found, untimed, first = read_lines(record, paths, window)
+                    entries += found + file_entry(record, untimed, where[record.root], window)
+                elif record.kind == records.STAMPS:
+                    entries += read_stamps(record, paths, window)
+                else:
+                    entries += file_entry(record, paths, where[record.root], window)
+            if first is not None and first > window.start:
+                notes.append(f"{record.name} starts {local(first)[:16]}, later than asked.")
+    finally:
+        if conn is not None:
+            conn.close()
+    return entries, notes
+
+
+# ------------------------------------------------------------------------------------ the answer
+
+
+def worst(entries: List[Entry]) -> List[Entry]:
+    """At most CAP of them, the worst of each kind in turn, so no kind crowds out another."""
+    queues = [
+        sorted((e for e in entries if e.kind == kind), key=lambda e: (e.weight, e.at), reverse=True)
+        for kind in WORST
+    ]
+    chosen: List[Entry] = []
+    for rank in range(max((len(queue) for queue in queues), default=0)):
+        chosen += [queue[rank] for queue in queues if rank < len(queue)]
+    return chosen[:CAP]
+
+
+def asked(words: List[str], span: int) -> Tuple[str, Window, Optional[datetime]]:
+    """`(screen, window, the asked moment)` from `[screen] <date | from..to> [HH:MM]`."""
+    screen = "" if re.match(r"\d{4}-\d\d-\d\d", words[0]) else words[0]
+    rest = words[1:] if screen else words
+    if not 1 <= len(rest) <= 2:
+        raise ValueError("give a date or a range, then at most a time")
+    days, _, until = rest[0].partition("..")
+    first, last = date.fromisoformat(days), date.fromisoformat(until or days)
+    if last < first:
+        raise ValueError("the range ends before it starts")
+    if len(rest) == 1:
+        start = datetime.combine(first, time(), clock.CENTRAL)
+        end = datetime.combine(last + timedelta(days=1), time(), clock.CENTRAL) - timedelta(microseconds=1)
+        return screen, Window(start, end), None
+    if until:
+        raise ValueError("a time goes with one date, not with a range")
+    moment = datetime.combine(first, time.fromisoformat(rest[1]), clock.CENTRAL)
+    return screen, Window(moment - timedelta(minutes=span), moment + timedelta(minutes=span)), moment
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("words", nargs="+", metavar="[screen] <date | from..to> [HH:MM]")
+    parser.add_argument("--span", type=int, default=15, help="minutes either side of HH:MM (15)")
+    args = parser.parse_args(argv)
+    try:
+        screen, window, moment = asked(args.words, args.span)
+    except ValueError as exc:
+        parser.error(str(exc))
+
+    main_tree = main_checkout()
+    records.secrets(main_tree / ".env")  # the live checkout's settings, so its secrets are cut too
+    entries, notes = gather(main_tree, window)
+    if screen:
+        entries = [e for e in entries if e.screen in ("", screen)]
+    if moment is None:
+        entries = [e for e in entries if e.kind in WORST]
+        shown, which = worst(entries), "the worst of each kind"
+    else:
+        shown = sorted(entries, key=lambda e: abs(e.at - moment))[:CAP]
+        which = "the nearest to the time asked"
+
+    for entry in sorted(shown, key=lambda e: e.at):
+        print(records.clean(f"{local(entry.at)} {entry.record} {entry.text}"))
+    if not shown:
+        print("nothing in the records for that time")
+    if len(entries) > len(shown):
+        print(f"cut {len(entries) - len(shown)} lines: the {len(shown)} shown are {which}")
+    for note in notes:
+        print(records.clean(note))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
