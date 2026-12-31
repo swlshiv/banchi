@@ -13,7 +13,7 @@
  * WHAT IT RUNS AGAINST. The files `make demo-static` wrote, served on this checkout's own dev
  * origin under the demo's base path, exactly as a static host serves them (every request under
  * the base path is answered from `dist-demo/` and nothing reaches Vite). With
- * `DEMO_PREVIEW_URL` set — for example `http://localhost:4173` while `make demo-preview`
+ * `DEMO_PREVIEW_URL` set — for example the URL that `make demo-preview` prints, while it
  * runs — each file is fetched from that preview server instead, so the same assertions read
  * what the preview serves. Either way the page itself talks to its own origin and to one named
  * outside host, `tcgplayer-cdn.tcgplayer.com` (see the allow-list below), and
