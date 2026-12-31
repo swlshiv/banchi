@@ -764,6 +764,11 @@ function isSold(copy: SearchCopy, soldKeys: ReadonlySet<string>): boolean {
   return copy.state === SOLD || copy.state === RETIRED || soldKeys.has(copy.key)
 }
 
+/** Is this copy still in its box: not sold, retired or moved, on the wire or by a press of this screen's? */
+export function isInBox(copy: SearchCopy, soldKeys: ReadonlySet<string>): boolean {
+  return !isSold(copy, soldKeys) && !isDeparted(copy.place) && copy.state !== 'moved'
+}
+
 /* A pooled copy — a count, not a location (D24). `!== false` so an older server's blocks keep
    reading as located. */
 function isPooled(copy: SearchCopy): boolean {
@@ -872,7 +877,7 @@ function OwnerRows({
      `CardHero.tsx`'s Details draw every one of those facts. */
 
   /* AN ORDER CAN ONLY WANT A COPY STILL IN ITS BOX, AND ONLY BY SKU. */
-  const inBox = (copy: SearchCopy) => !isSold(copy, soldKeys) && !isDeparted(copy.place) && copy.state !== 'moved'
+  const inBox = (copy: SearchCopy) => isInBox(copy, soldKeys)
   const owed = group.sku === null ? null : (claims?.get(group.sku) ?? null)
   const unread = group.sku === null ? null : ordersUnread
   /* One sentence per card: on the row the walk stands on, else on the first copy still in its box. */

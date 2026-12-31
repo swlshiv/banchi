@@ -1,1 +1,0 @@
-- floating-warning-covers-capture: the halt title "Captures stopped — that section is gone." in `app/src/CaptureScreen.tsx` can read as the section shown near it.

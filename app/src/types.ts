@@ -766,6 +766,9 @@ export type QueueRead = {
   matcher_pick?: { name: string | null; number: string | null; set: string | null; reason: string } | null
   /** True when the free reader named the card: it matched a picture and read no number. Absent otherwise. */
   free_reader?: boolean
+  /** True where a newer read disagreed with what the run matched (`cli/resolve.py` `newer_read_entry`). Absent
+   *  otherwise. */
+  declined?: boolean
 }
 
 /** One card waiting for a human. `store/queues.py:QueueEntry`, minus the two Python

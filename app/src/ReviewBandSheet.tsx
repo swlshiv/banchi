@@ -3,7 +3,7 @@ import type { MatchSweepCard, MatchSweepDetail } from './types'
 import { describeFailure, failureTone, fetchGameExport, needsSignIn, previewUrl, serverDidNotAnswer, type Failure } from './server'
 import { titleCase } from './CardHero'
 import { NO_REASON, NO_REASON_OFF, TURN_ON_READER, unreadGroup } from './reasons'
-import { Button, EmptyState, Loading, Notice, Sheet, Slot } from './kit'
+import { Button, EmptyState, Loading, Notice, ServerSaid, Sheet, Slot } from './kit'
 import { SignInNotice, useSignIn } from './SignIn'
 import './ReviewBandSheet.css'
 
@@ -180,10 +180,9 @@ function Row({ card, kind }: { readonly card: MatchSweepCard; readonly kind: Mat
       </a>
       {/* The reader's own words for the cause, outside the row's link so each has its own press. */}
       {(card.cause ?? '') === '' ? null : (
-        <details className="rbs-said bn-said">
-          <summary>What the server said</summary>
+        <ServerSaid className="rbs-said">
           <p>{card.cause}</p>
-        </details>
+        </ServerSaid>
       )}
     </li>
   )

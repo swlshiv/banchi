@@ -54,7 +54,7 @@ import { PositionBar } from './PositionBar'
 import { localDay } from './dates'
 import { placePartsOf, placeUnread, placeWordsOf, sayPlace } from './position'
 import { Button, DidYouMean, Icon, Logo, Modal, Page, QueuedNote, ShipTo, useOverlayLayer, useScreenKeys, useUndoHotkey } from './kit'
-import { isQueued, queueWrite, sayQueued, writeOut, writesAnswered, writesInLine, type LineJob } from './writeLine'
+import { isQueued, queueWrite, sayQueued, UNDO_ALREADY_WAITING, writeOut, writesAnswered, writesInLine, type LineJob } from './writeLine'
 import { UNNAMED_BOX } from './kit/data'
 import { useSearch } from './useSearch'
 import { useKeptPhoto, usePhotoWidth } from './cardCrop'
@@ -1439,8 +1439,9 @@ export function Fulfillment() {
   /** The card whose undo is out now, so a second press on it sends nothing. */
   const undoOut = useRef<string | null>(null)
   /** The card whose Undo is waiting, and the write it waits for. It keys on the card, not the control: a receipt that
-   *  moves from the sheet to Pulled today while its undo waits keeps the state. */
-  const [queued, setQueued] = useState<{ readonly key: string; readonly ahead: string } | null>(null)
+   *  moves from the sheet to Pulled today while its undo waits keeps the state. `refused` is the card of an Undo
+   *  pressed while this one waits, and goes when the waiting one goes out. */
+  const [queued, setQueued] = useState<{ readonly key: string; readonly ahead: string; readonly refused?: string } | null>(null)
   /** The last failed sale, until it moves to the receipt (below). */
   const [trouble, setTrouble] = useState<Said | null>(null)
   /** The copies refused for good: an order canceled or a line stood down after the list was read, or a card the owner
@@ -2116,7 +2117,11 @@ export function Fulfillment() {
   const doUndo = useCallback(
     (card: Sellable, fromKey = false) => {
       const ahead = writeOut(LINE)
-      if (undoWaiting.current !== null && isQueued(undoWaiting.current)) return
+      if (undoWaiting.current !== null && isQueued(undoWaiting.current)) {
+        /* His own screen draws no toast, so the refused press is said beside the Undo he pressed. */
+        setQueued((held) => (held === null ? held : { ...held, refused: card.key }))
+        return
+      }
       if (ahead === 'undo' && undoOut.current === card.key) return
       if (ahead !== null) setQueued({ key: card.key, ahead })
       let mine: LineJob | null = null
@@ -2411,13 +2416,26 @@ export function Fulfillment() {
    * `Done` list's own rows below (`ff-done`), each with its own Undo where `canUndo` allows
    * one — the door the comment always meant. Dismissible, since NO CLOCK (UN-5) otherwise
    * leaves it on screen until a newer sale bumps it. */
+  /* The words a place draws about the Undo that waits (D329): where an Undo was refused it says so, else the waiting
+   * card's place says what it waits for. `here` is whether a card is drawn in that place. */
+  const undoNote = (id: string, here: (key: string) => boolean, waits: (ahead: string) => string) => {
+    if (queued === null) return null
+    const refused = queued.refused !== undefined && here(queued.refused)
+    if (!refused && !here(queued.key)) return null
+    return <QueuedNote id={id}>{refused ? UNDO_ALREADY_WAITING : waits(queued.ahead)}</QueuedNote>
+  }
+  const sheetNote =
+    newest?.canUndo !== true
+      ? null
+      : undoNote('ff-queued-note-sheet', (key) => key === newest.card.key, (ahead) => sayQueued(wordsFor(ahead)))
+
   const sheet =
     newest === null ? null : (
       <div className="ff-sheet" role="status" aria-live="polite" ref={sheetNode}>
         <div
           className="fulfillment-panel ff-receipt"
           key={newest.card.key}
-          data-queued={newest.canUndo && queued?.key === newest.card.key ? 'true' : undefined}
+          data-queued={sheetNote === null ? undefined : 'true'}
         >
           <span className="ff-receipt-icon" data-tone={newest.canUndo ? 'ok' : 'note'}>
             {newest.canUndo ? <CheckMark /> : <Icon name={newest.missed === undefined ? 'info' : 'alert'} size={24} />}
@@ -2458,9 +2476,7 @@ export function Fulfillment() {
           )}
           {/* THE WORDS OF A QUEUED UNDO (D329), where the receipt's first line stands: out of the flow, so the sheet does
               not grow on the press (D313). */}
-          {!newest.canUndo || queued?.key !== newest.card.key ? null : (
-            <QueuedNote id="ff-queued-note-sheet">{sayQueued(wordsFor(queued.ahead))}</QueuedNote>
-          )}
+          {sheetNote}
           {/* A sale that did not become his stays said under a newer receipt, on its own row, so Undo stays beside the
               card it takes back. */}
           {underLines(
@@ -2915,8 +2931,10 @@ export function Fulfillment() {
                   </h2>
                   {/* THE WORDS OF A QUEUED ROW UNDO (D329): a row has no free room, so they sit on the heading line, out of
                       the flow, and the mark shows which row. */}
-                  {queued === null || !group.rows.some((sale) => sale.card.key === queued.key && sale.canUndo) ? null : (
-                    <QueuedNote id="ff-queued-note-head">{`Undo waits for the ${wordsFor(queued.ahead)} to save`}</QueuedNote>
+                  {undoNote(
+                    'ff-queued-note-head',
+                    (key) => group.rows.some((sale) => sale.card.key === key && sale.canUndo),
+                    (ahead) => `Undo waits for the ${wordsFor(ahead)} to save`,
                   )}
                 </div>
                 {/* FINDING #1's OTHER HALF: the sheet only ever draws one sale. Every other one,
@@ -3077,7 +3095,7 @@ export function Fulfillment() {
                           {/* THE BOX BY ITS NAME ALONE (D259): no number tile and no
                               "Box N", which is the store's key and not a label on the drawer. */}
                           <span className="ff-box-text">
-                            <span className="fulfillment-say ff-box-name" data-typed>{group.name ?? 'Unnamed Box'}</span>
+                            <span className="fulfillment-say ff-box-name" data-typed={group.name === null ? undefined : true}>{group.name ?? UNNAMED_BOX}</span>
                             <span className="fulfillment-say ff-box-count">
                               {count(group.cards.length, 'Card', 'Cards')}
                             </span>

@@ -145,3 +145,8 @@ export function writeOut(screen: string = SHARED): string | null {
 export function sayQueued(what: string): string {
   return `Waits for the ${what} to save.`
 }
+
+/** The words of an Undo pressed while another Undo waits its turn: the press sends nothing. */
+export const UNDO_ALREADY_WAITING = 'An Undo is already waiting.'
+/** The same press where a screen says it in a toast (`toastOnce`, so a held key stacks nothing). */
+export const UNDO_WAITING_TOAST = { kind: 'refusal', title: 'Nothing was sent', body: UNDO_ALREADY_WAITING, about: 'undo-already-waiting' } as const

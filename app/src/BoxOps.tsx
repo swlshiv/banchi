@@ -1166,7 +1166,7 @@ function BoxSheet({
                   `the ${count(selection.length, 'Selected Card', 'Selected Cards')}`
                 ) : (
                   <>
-                    All {count(record.cards, 'Card', 'Cards')} (<span data-typed>{record.name ?? UNNAMED_BOX}</span>)
+                    All {count(record.cards, 'Card', 'Cards')} ({record.name === null ? UNNAMED_BOX : <span data-typed>{record.name}</span>})
                   </>
                 )
               }

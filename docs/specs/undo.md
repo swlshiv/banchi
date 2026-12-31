@@ -77,6 +77,9 @@ says so. A toast's Undo and a Try Again wait behind another Undo too, and so doe
 under a layer. A row's Undo is off while a write on another card is out. A `U` on the screen itself sends nothing while
 any Undo is out or waiting.
 
+While an Undo waits, a `U` on Inventory or Review, and any Undo pressed on Cards to pull, sends nothing and says that
+one is already waiting (`UNDO_ALREADY_WAITING` in `app/src/writeLine.ts`).
+
 The walk is short, and a wrong pull is noticed at once. So the fast path undoes the newest pull. Anything
 older belongs to the slow path.
 

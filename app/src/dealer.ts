@@ -42,6 +42,10 @@ type Command = (typeof ALLOWED)[number]
 /** Pause after COMPLETE before the next START (about 0.6 s a card, the pace motion was tuned on). */
 /** The newest tiles the Recent rail draws while the dispenser deals: three rows of its five columns. */
 export const DEALING_RAIL_TILES = 15
+/** The Recent rail's grid columns: `.capture-undo-list`'s `repeat(5, ...)` and the spacer's row count read the same five. */
+export const RAIL_COLUMNS = 5
+/** The most older tiles one idle moment draws once dealing stops: five rows. */
+export const BACKFILL_TILES = RAIL_COLUMNS * 5
 
 /** The pause before the next START, once the push is answered and any card it brought is photographed. */
 export const DEAL_GAP_MS = 50

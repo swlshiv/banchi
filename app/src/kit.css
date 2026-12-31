@@ -1577,6 +1577,16 @@ button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through
   animation: bn-shimmer var(--bn-t-shimmer) var(--bn-ease-loop) infinite;
 }
 @keyframes bn-shimmer { to { transform: translateX(100%); } }
+/* THE SHIMMER OF A LINE OF TEXT IS THE LINE'S OWN GROUND, so it stops at the words on every wrapped line. The sweep
+   above covers a box: an inline span clips none of it, and a `clip-path` on one keeps only its first line. */
+.bn-skeleton-text::after { content: none; }
+.bn-skeleton-text {
+  background: linear-gradient(90deg, transparent 25%, var(--bn-line-strong) 50%, transparent 75%) no-repeat var(--bn-line);
+  background-size: 200% 100%;
+  background-position-x: 150%;
+  animation: bn-shimmer-text var(--bn-t-shimmer) var(--bn-ease-loop) infinite;
+}
+@keyframes bn-shimmer-text { to { background-position-x: -50%; } }
 
 /* ---- progress ------------------------------------------------------------------------ */
 .bn-progress { height: 6px; border-radius: 3px; background: var(--bn-track); overflow: hidden; }

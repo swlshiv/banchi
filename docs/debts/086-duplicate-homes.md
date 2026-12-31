@@ -5,7 +5,7 @@
 - **App:**
   - Percent formats in PriceMovers, PriceTrend and Revenue.
   - About 40 bare `toLocaleString()` calls beside the kit's fixed 'en-US'.
-  - A hand-rolled `<details>` at 8 sites, because the kit has no disclosure.
+  - A hand-rolled `<details>` at 10 sites outside the kit, because the kit has no general disclosure. Eight open the screen's own content. Two are the Capture stop's folds (`app/src/CaptureScreen.tsx` `capture-halt-details`), which keep their own chevron look, and whose camera form is titled Details; the kit's `ServerSaid` draws neither.
 - **Not fixed because** none gives a wrong answer today, and the drifted copies came first.
 - **Closes when** each item calls its one home, or carries a written reason in the `capability homes` registry.
 

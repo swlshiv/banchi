@@ -85,8 +85,8 @@ import {
   useScreenKeys,
   PHONE_WIDTH,
 } from './kit'
-import { toast } from './kit/toast'
-import { isQueued, queueWrite, sayQueued, writeOut, writesInLine, type LineJob } from './writeLine'
+import { toast, toastOnce } from './kit/toast'
+import { isQueued, queueWrite, sayQueued, UNDO_WAITING_TOAST, writeOut, writesInLine, type LineJob } from './writeLine'
 import { saveHolder, type Save, type SaveEvent, type Unsaved } from './reviewSaves'
 import { LogWell } from './RunsLog'
 import { useRereadOnWrite } from './afterWrite'
@@ -280,7 +280,11 @@ function sentence(entry: QueueEntryWire): Segment[] {
     }
 
     case 'ambiguous_no_signal':
-      return [say('No finish recorded, and the photograph didn\'t settle it — every listing below is possible.')]
+      /* A newer read that changed the finish queues the card under this reason, marked `declined` with the finish it
+         found (`cli/resolve.py` `newer_read_entry`). A finish was recorded there, so it is named. */
+      return entry.read.declined === true && detected !== null
+        ? [say('A newer read of this card found '), claim(detected), say(', not the finish it matched before — every listing below is possible.')]
+        : [say('No finish recorded, and the photograph didn\'t settle it — every listing below is possible.')]
 
     case 'duplicate_condition': {
       const duplicate = duplicatedCondition(entry.candidates)
@@ -1977,7 +1981,11 @@ export function ReviewQueue() {
         setHolding(saves.held())
         return
       }
-      if (writeOut(LINE) === 'undo' || undoIsWaiting()) return
+      if (undoIsWaiting()) {
+        toastOnce(UNDO_WAITING_TOAST)
+        return
+      }
+      if (writeOut(LINE) === 'undo') return
       const ahead = writeOut(LINE) ?? (writesInLine(LINE) > 0 ? 'answer' : null)
       if (ahead !== null) {
         setQueued({ key: receipt.key, ahead })

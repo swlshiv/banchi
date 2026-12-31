@@ -82,7 +82,7 @@ import { captureBoxLabel } from './runScope'
 import { GAP_MINUTES } from './storeHistory'
 import { useChangedElsewhere, WriteOut } from './changedElsewhere'
 import { Button, ConfirmSheet, Icon, IconButton, Kbd, Notice, Page, Pill, Slot, Stat, useScreenKeys } from './kit'
-import { DEALING_RAIL_TILES, SAID_NO_PHOTO, dealerSupported, useDealer, type Dealer } from './dealer'
+import { BACKFILL_TILES, DEALING_RAIL_TILES, RAIL_COLUMNS, SAID_NO_PHOTO, dealerSupported, useDealer, type Dealer } from './dealer'
 import { matchQuery } from './kit/match'
 import { toast } from './kit/toast'
 import { placePartsOf } from './position'
@@ -1465,10 +1465,6 @@ function Track({
 /** One tile the rail drew last time, with what it was drawn from. */
 type RailEntry = { target: UndoTarget; nonce: string; spans: boolean; el: ReactNode }
 
-/** The Recent rail's grid columns: `.capture-undo-list`'s `repeat(5, ...)` and the spacer's row count read the same five. */
-const RAIL_COLUMNS = 5
-/** The most older tiles one idle moment draws once dealing stops: five rows. */
-const BACKFILL_TILES = RAIL_COLUMNS * 5
 /** A backfill step's cost is about its tiles times the tiles already drawn (each new tile is laid out and observed
  *  against the whole list), so a step draws `BACKFILL_COST / drawn` tiles, between 3 and `BACKFILL_TILES`: every
  *  step is about the same length: 3 tiles at 800 drawn, `BACKFILL_TILES` while 72 or fewer are drawn. */
@@ -7506,7 +7502,7 @@ export function CaptureScreen() {
                 {halt.expired === true
                   ? `Captures stopped — your section pick${stopBox === null ? '' : ` for ${stopBox}`} expired.`
                   : halt.ordinal === null || stopGone
-                  ? `Captures stopped — that section${stopBox === null ? '' : ` of ${stopBox}`} is gone.`
+                  ? `Captures stopped — your picked section${stopBox === null ? '' : ` of ${stopBox}`} is gone.`
                   : `Captures stopped — section ${stopSpan?.section ?? halt.ordinal}${stopName === null ? '' : ` (${stopName})`}${stopBox === null ? '' : ` of ${stopBox}`} changed after a re-space.`}
               </h2>
               <p className="capture-halt-message">
@@ -7547,14 +7543,17 @@ export function CaptureScreen() {
               </Button>
             </div>
           </div>
-          <details className="capture-halt-details">
-            <summary>
-              <Icon name="chevronRight" size={14} />
-              What the server said
-            </summary>
-            <p className="capture-halt-message capture-halt-server">{halt.text}</p>
-            {halt.code === null ? null : <p className="capture-halt-code">{halt.code}</p>}
-          </details>
+          {/* The screen raises an expired pick's stop by itself, so there are no server words to draw. */}
+          {halt.expired === true ? null : (
+            <details className="capture-halt-details">
+              <summary>
+                <Icon name="chevronRight" size={14} />
+                What the server said
+              </summary>
+              <p className="capture-halt-message capture-halt-server">{halt.text}</p>
+              {halt.code === null ? null : <p className="capture-halt-code">{halt.code}</p>}
+            </details>
+          )}
           {unsavedPanel}
         </section>
       ) : null}

@@ -45,6 +45,7 @@ import {
   unconfirmedMoveUndo,
   unconfirmedSaid,
   unconfirmedSale,
+  unconfirmedSaleUndo,
   type Unconfirmed,
   cardAim,
   cardThatLeft,
@@ -52,7 +53,7 @@ import {
 import { BoxBrowse, SAYS_BOXES_UNREAD, scrollWithin, type Row, type WalkTo } from './BoxBrowse'
 import { BoxShelf, ShelfSwitch, type InventoryView } from './BoxShelf'
 import { useViewParam } from './kit/viewState'
-import { CardLocations, GoToNow, hiddenCopies, layoutsOf, MarkSoldButton, OrdersUnreadNotice, UndoSaleButton, clearFreshSale, markFreshSale, undoShownFor, type OrdersUnread } from './CardLocations'
+import { CardLocations, GoToNow, hiddenCopies, isInBox, layoutsOf, MarkSoldButton, OrdersUnreadNotice, UndoSaleButton, clearFreshSale, markFreshSale, undoShownFor, type OrdersUnread } from './CardLocations'
 import { claimsBySku, type CopyClaim } from './orderBuyers'
 import { CANNOT_FOLLOW, inTopTenth, movedName, useMarketRead, type HeroFigures, type MovedWhere } from './CardHero'
 import { InventorySets } from './InventorySets'
@@ -85,11 +86,11 @@ import {
 } from './kit'
 import { UNNAMED_BOX } from './kit/data'
 import { markFor } from './kit/rarityMarks'
-import { clearToastAction, dismissToast, toast, ToastPress, toastStands } from './kit/toast'
+import { clearToastAction, dismissToast, toast, toastOnce, ToastPress, toastStands } from './kit/toast'
 import { rememberHideSold, storedHideSold } from './deviceMemory'
 import { RANK_IS_CURRENT, stalenessSentence, type FrozenRank } from './frozenRank'
 import { afterWrite, rereadNow, useRereadOnWrite } from './afterWrite'
-import { isQueued, queueWrite, sayQueued, writeOut, type LineJob } from './writeLine'
+import { isQueued, queueWrite, sayQueued, UNDO_WAITING_TOAST, writeOut, type LineJob } from './writeLine'
 import { Dialog as Overlay } from './kit/overlay'
 import './Inventory.css'
 
@@ -530,13 +531,13 @@ function copyPlaceName(copy: SearchCopy): string {
 
 /* A WRITE THAT GOT NO ANSWER MAY HAVE COMMITTED, so `unconfirmed` says it (from `server.ts`, given the card's name and the copy's place). Any other
    failure is the server's "no", and its own sentence stands. */
-function reportWrite(err: unknown, copy: SearchCopy, name: string | null, unconfirmed: (name: string, place: string) => Unconfirmed): void {
+function reportWrite(err: unknown, place: string, name: string | null, unconfirmed: (name: string, place: string) => Unconfirmed): void {
   const failure = describeFailure(err)
   if (!gotNoAnswer(err)) {
     report(failure)
     return
   }
-  const said = unconfirmedSaid(failure, () => unconfirmed(name ?? 'This card', copyPlaceName(copy)))
+  const said = unconfirmedSaid(failure, () => unconfirmed(name ?? 'This card', place))
   toast({ kind: 'refusal', tone: failureTone(failure), title: said.title, body: said.body })
 }
 
@@ -986,7 +987,7 @@ function InventoryWalk({
           tellLeft(how, { key: copy.key, box: copy.place.box }, seat.cid, `This press did not mark ${seat.name ?? 'this card'} sold.`, drawnPlace(copy), true)
           return
         }
-        reportWrite(err, copy, selected?.card.name ?? null, unconfirmedSale)
+        reportWrite(err, copyPlaceName(copy), selected?.card.name ?? null, unconfirmedSale)
       } finally {
         setBusyKey(null)
       }
@@ -1056,7 +1057,7 @@ function InventoryWalk({
           tellLeft(how, { key: copy.key, box: copy.place.box }, seat.cid, `This press did not retire ${seat.name ?? 'this card'}.`, drawnPlace(copy))
           return
         }
-        reportWrite(err, copy, selected?.card.name ?? null, (name, place) => unconfirmedCopyWrite('retirement', name, place, ROW_CONTROL_SEEN.retire))
+        reportWrite(err, copyPlaceName(copy), selected?.card.name ?? null, (name, place) => unconfirmedCopyWrite('retirement', name, place, ROW_CONTROL_SEEN.retire))
       } finally {
         setBusyKey(null)
       }
@@ -1137,7 +1138,7 @@ function InventoryWalk({
           setMoveRefused(moveRefusal(describeFailure(err), sectionLabel))
           return
         }
-        reportWrite(err, copy, selected?.card.name ?? null, unconfirmedCopyMove)
+        reportWrite(err, copyPlaceName(copy), selected?.card.name ?? null, unconfirmedCopyMove)
       } finally {
         setBusyKey(null)
       }
@@ -1346,7 +1347,7 @@ function InventoryWalk({
                 showCard(receipt.key, receipt.box)
               }
               toast({ kind: 'refusal', tone: 'warn', ...said, keep: true, action: onScreen.current ? { label: 'Show It Again', onPress: again } : undefined })
-            } else report(describeFailure(err))
+            } else reportWrite(err, receipt.place, receipt.name, unconfirmedSaleUndo)
             setBusyKey(null)
             return
           }
@@ -1390,7 +1391,11 @@ function InventoryWalk({
     (receipt: Receipt, byKey = false) => {
       const ahead = writeOut(LINE)
       const waiting = undoWaiting.current.size > 0
-      if (byKey && (ahead === 'undo' || waiting)) return
+      if (byKey && waiting) {
+        toastOnce(UNDO_WAITING_TOAST)
+        return
+      }
+      if (byKey && ahead === 'undo') return
       if (undoOut.current === receipt || undoWaiting.current.has(receipt)) return
       if (ahead !== null || waiting) {
         const behind = ahead ?? 'undo'
@@ -1555,7 +1560,10 @@ function InventoryWalk({
           /* HOW STALE THE ORDER IS, counted over the copies THIS card holds: `frozen` is the
              screen's, and a sentence saying `3 copies stale` would count somebody else's cards. */
           rerank: {
-            say: stalenessSentence(heroGroup.copies.filter((copy) => frozen.has(copy.key)).length),
+            /* A sale with no answer is held whether or not it saved, so only a held copy that has left counts. */
+            say: stalenessSentence(
+              heroGroup.copies.filter((copy) => frozen.has(copy.key) && (!isInBox(copy, soldKeys) || retiredKeys.has(copy.key))).length,
+            ),
             onRerank: rerank,
           },
         }
