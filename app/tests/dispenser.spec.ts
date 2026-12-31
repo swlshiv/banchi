@@ -6,7 +6,7 @@ import { expectRetrySavingFirst, pageLoads, sealEveryTest, unloadPrevented } fro
 import { afterPaint } from './motionSettled'
 import { setViewport } from './phoneSwitch'
 import type { Page } from '@playwright/test'
-import { CARD, armMotion, cardLanded, control, crossLens, failedSave, fakeBluetooth, injectScene, slowCapture, stretchWaits, throttleCpu, writes } from './dispenserRig'
+import { CARD, GAP_LUMA, armMotion, cardLanded, control, crossLens, failedSave, fakeBluetooth, injectScene, slowCapture, stretchWaits, throttleCpu, writes } from './dispenserRig'
 import type { Reply } from './dispenserRig'
 import { LANDING_WAIT_MS, SAVE_WAIT_MS } from '../src/dealer'
 
@@ -255,9 +255,9 @@ const sceneTo = (page: Page, base: number) =>
     ;(window as unknown as { __scene: { base: number } }).__scene.base = b
   }, base)
 
-/** One of the motion readout's counts (`empty`, `fires`): the screen's own tally of its verdicts. The
+/** One of the motion readout's counts (`empty`, `fires`, `uniform`): the screen's own tally of its verdicts. The
  *  readout is in the page even while the Tuning panel is shut. */
-const hudCount = (page: Page, name: 'empty' | 'fires') =>
+const hudCount = (page: Page, name: 'empty' | 'fires' | 'uniform') =>
   page.locator('.capture-motion-hud').getByText(new RegExp(`^${name} \\d+$`))
 
 /** Card 1 fires and its save is held; card 2 is photographed behind it (queued, in memory).
@@ -849,6 +849,9 @@ test('a dealing stop after one empty-stand settle offers Re-baseline, and gives 
   expect(capturePosts).toBe(0)
 })
 
+/** How a run of no cards ends: the steps in it are safe to follow in their order. */
+const OUT_OF_NONE = 'Out of cards after 0. Card on the stand? Pause motion, take it off, resume, then start.'
+
 /* The false alarm the test above must not buy: arming on an empty stand books one empty-stand
    verdict, so a stop where nothing reached the lens (an empty tray) must not blame the baseline.
    Every push completes with no landing, so the run ends as an empty hopper. */
@@ -859,10 +862,38 @@ test('a dealing stop with nothing past the lens runs out of cards and offers no 
   await start.click()
   // six empty pushes, each a COMPLETE and then the wait for a landing; the cap is well above that
   // a card that lay there when motion was armed hides every push, so a run of none says what to do about one
-  const out = 'Out of cards after 0. If a card is on the stand, take it off, then press Re-baseline.'
-  await expect(page.locator('.capture-controls').getByText(out, { exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('.capture-controls').getByText(OUT_OF_NONE, { exact: true })).toBeVisible({ timeout: 30_000 })
   expect((await writes(page)).filter((w) => w === 'MOTOR:START')).toHaveLength(6)
   await expect(page.locator('.capture-stage-warn[role="alert"]').filter({ hasText: 'empty stand' })).toHaveCount(0)
+})
+
+/* A card that lay there when motion was armed is the baseline, so taking it off while motion is armed would
+   photograph the empty stand. The line's steps, pressed in its order, must take no photo. */
+test('with a card on the stand at arm time, following the run-of-none line in its order takes no photo', async ({ page }) => {
+  test.setTimeout(90_000) // two runs of six empty pushes
+  await ready(page, true)
+  const wire = await slowCapture(page, 0) // a save succeeds, so a wrong photo does not halt the run before it is read
+  const pause = control(page, 'Pause motion (Space)')
+  const resume = control(page, 'Resume motion (Space)')
+  const start = control(page, 'Start dispenser')
+  const said = page.locator('.capture-dealer-said')
+  // the card is laid while motion is paused, so motion is armed on it
+  await pause.click()
+  await sceneTo(page, CARD)
+  await resume.click()
+  await expect(hudCount(page, 'empty'), 'the card was not taken as the baseline').toHaveText('empty 1')
+  await start.click()
+  await expect(said).toHaveText(OUT_OF_NONE, { timeout: 30_000 })
+  expect(wire.posts(), 'scope: the card under the baseline was photographed').toBe(0)
+
+  await pause.click()
+  await sceneTo(page, GAP_LUMA) // the card is taken off
+  await resume.click()
+  await expect(hudCount(page, 'empty'), 'the empty stand was not taken as the baseline').toHaveText('empty 1')
+  await start.click()
+  await expect(said).toHaveText(/^Dealing/)
+  await expect(said).toHaveText(OUT_OF_NONE, { timeout: 30_000 })
+  expect(wire.posts(), 'the empty stand was photographed').toBe(0)
 })
 
 /* The warning belongs to the dealt card's verdict, not to the stop line, which stands until the
@@ -962,11 +993,13 @@ test('the saved dispenser log says for each push how far the picture moved and w
 /* A STAND THAT DIFFERS FROM THE ARMED BASELINE is said in the open at a Start. The baseline may itself hold a card,
  * so the words claim none, and the line's own Re-baseline clears it. That button is off while the dispenser deals or a
  * Start waits, and the line says so: a press then could make a dealt card the empty picture. Those words do not make
- * the line taller, since it lies over the camera view. */
+ * the line taller, since it lies over the camera view. A baseline that the camera takes again by itself, after its
+ * exposure steps, clears the line too. */
 const STANDS = {
   empty: 'Start with empty on the stand does not ask to clear it',
   laid: 'Start with a card on the stand asks to clear it',
   taken: 'armed with a card on the stand, Start after it is taken off claims no card, and its Re-baseline clears the line',
+  stepped: 'the line goes when the card is lifted as the exposure steps, and the camera takes the baseline again',
 } as const
 for (const [stand, title] of Object.entries(STANDS)) {
   test(title, async ({ page }) => {
@@ -979,7 +1012,12 @@ for (const [stand, title] of Object.entries(STANDS)) {
     await expect(start).toBeEnabled({ timeout: 5_000 })
     await expect(hudCount(page, 'empty'), 'armed on the empty stand').toHaveText('empty 1')
     if (stand !== 'empty') {
-      await crossLens(page, CARD)
+      if (stand === 'stepped') {
+        // a dim card: lifting it is no landing, which would clear the line by itself
+        await page.evaluate(() => {
+          ;(window as unknown as { __scene: { faint: number } }).__scene.faint = 61
+        })
+      } else await crossLens(page, CARD)
       await expect.poll(wire.posts, { message: 'the card laid by hand was not photographed' }).toBe(1)
     }
     if (stand === 'taken') {
@@ -1015,6 +1053,19 @@ for (const [stand, title] of Object.entries(STANDS)) {
     await line.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished))) // its entrance moves the box
     const dealing = await height()
     await control(page, 'Stop dispenser').click()
+    if (stand === 'stepped') {
+      await expect(again, 'the line stayed off after the dispenser stopped').toBeEnabled({ timeout: 5_000 })
+      await expect(hudCount(page, 'uniform'), 'scope: a step was read before the card was lifted').toHaveText('uniform 0')
+      // the card is lifted and the exposure steps in one draw: the stand is the armed one at a new gain
+      await page.evaluate(() => {
+        const scene = (window as unknown as { __scene: { faint: number; gain: number } }).__scene
+        scene.faint = 0
+        scene.gain = 1.9
+      })
+      await expect(hudCount(page, 'uniform'), 'the lifted card was not read as a step of the exposure').toHaveText('uniform 1')
+      await expect(line, 'the line stayed after the camera took the baseline again').toHaveCount(0, { timeout: 5_000 })
+      return
+    }
     if (stand === 'laid') {
       // the stopped push has had no word yet, so a Start now waits for it; a second press takes it back
       await start.click()
