@@ -134,7 +134,8 @@ card's photo is taken.
   stop of a dealing run with its reason code (`StopReason`). `empty-push` is a COMPLETE that brought no card,
   and `push-again` is a push the dealer makes by itself. A refused shake is a `suppressed:shake` verdict in the
   trace. `camera` is one push as the camera saw it, from its first frame to the next START: `moved` is the
-  largest frame-to-frame difference, and `detail` is `landed`, `shake` (the last photo's picture still),
+  largest frame-to-frame difference, and `detail` is `landed` (seen to land, or photographed), `fired` (the
+  trigger asked for a photo, with no card seen), `shake` (the last photo's picture still),
   `baseline` (the armed stand), `unsettled` (movement that never settled) or `no movement`. After a run it
   grows only while the stopped push is owed its photo. `scripts/score-trace.py summary` prints them in one line: pushes, slow pushes, empty pushes, CLEARED,
   shakes refused and photos. It starts at the first Connect of the page,
@@ -164,10 +165,11 @@ card's photo is taken.
 
 ## Screen
 
-- A Start that finds something on the stand, against the armed baseline, says "Take the card off the stand." over
-  the viewfinder. It does not hold the Start: after a stop in mid-stack the dealt cards lie there too. The line
-  goes when the stand reads empty or a landing changes what is there. Another stage warning takes its place.
-  A card that lay there when motion was armed is the baseline, so it cannot be told.
+- A Start that finds the stand unlike the armed baseline says "Clear the stand, then press Re-baseline." over
+  the viewfinder, with a Re-baseline button. A card that lay there when motion was armed is the baseline, so the
+  words claim no card: the stand differs once that card is taken off. The line does not hold the Start: after a
+  stop in mid-stack the dealt cards lie there too. It goes when the stand reads as it did at arm time, or a
+  landing changes what is there. Another stage warning takes its place.
 - One full-width kit `Button` `size="lg"` under the shutter in `.capture-controls`. Labels:
   "Connect dispenser", "Connecting", "Start dispenser", "Stop dispenser".
 - One reserved status line in a kit `Slot`, always present (D313, nothing moves). Lines:
@@ -186,7 +188,7 @@ card's photo is taken.
   loop, no React) and `useDealer({halted, dropped, ready, armed})` returning
   `{state, cards, said, waiting, connect, start, stop, sighted, watched, mayPhotograph, photoTaken, photosSaved, log}`. `state` is `idle | connecting | connected | dealing |
   stopped | error`.
-- `app/src/motion.ts`: the landing, the shake, and whether something is on the stand.
+- `app/src/motion.ts`: the landing, the shake, and whether the stand differs from the armed one.
 - `app/src/CaptureScreen.tsx`: one hook call and the control. No `server.ts` function, no server change.
 
 ## Tests

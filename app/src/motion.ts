@@ -512,8 +512,8 @@ export type MotionControls = {
    *  the stand is empty, and a machine that re-baselined on its own judgement would be
    *  making the same claim from nothing that `cardLumaFloor` made from a constant. */
   rebaseline(): void
-  /** Whether the last frame shows something on the stand that the armed baseline did not. A card that lay there
-   *  when the trigger was armed IS the baseline, so it cannot be told. */
+  /** Whether the last frame differs from the armed baseline. It does not say which of the two holds a card: a card
+   *  that lay there when the trigger was armed IS the baseline. */
   standTaken(): boolean
 }
 

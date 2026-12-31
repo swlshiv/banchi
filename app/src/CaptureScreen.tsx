@@ -4232,8 +4232,8 @@ export function CaptureScreen() {
   /* The dispenser's `sighted`: the trigger saw what may be a card, so no card is pushed on top of it. */
   const sightedRef = useRef<Dealer['sighted']>(() => {})
   const watchedRef = useRef<Dealer['watched']>(() => {}) // the dispenser's log of what the camera saw
-  /* A Start found something on the stand: said until the stand reads empty, or a landing changes what is there. */
-  const [cardOnStand, setCardOnStand] = useState(false)
+  /* A Start found the stand unlike the armed baseline: said until it reads as armed, or a landing changes it. */
+  const [standChanged, setStandChanged] = useState(false)
   /* A press that takes no photo says why, under the dispenser button. The line replaces the dealer's
    * own in a slot that already holds two lines, so nothing moves (D313). The dealer's refusal lasts a
    * few seconds; the camera's stands until the camera is ready, any other until the next photo. */
@@ -5493,13 +5493,13 @@ export function CaptureScreen() {
         DEFAULT_PARAMS,
         (t, d, dBase, luma, event, cells, moving) => {
           if (event !== null) setNoCardDealt(event === 'suppressed:no-card' && dealingRef.current)
-          if (event === 'suppressed:no-card') setCardOnStand(false)
+          if (event === 'suppressed:no-card') setStandChanged(false)
           watchedRef.current(d, event, moving)
           traceRef.current?.record(t, d, dBase, luma, event, cells)
         },
         motionControls,
         (landed) => {
-          if (landed) setCardOnStand(false)
+          if (landed) setStandChanged(false)
           sightedRef.current(landed)
         },
       ),
@@ -7566,11 +7566,15 @@ export function CaptureScreen() {
               </div>
             ) : null}
 
-            {/* Asked, never enforced: after a stop in mid-stack the dealt cards lie there too. */}
-            {!emptyStand && !haltShown && missedNow === 0 && triggerMode !== 'manual' && cardOnStand ? (
+            {/* Asked, never enforced: after a stop in mid-stack the dealt cards lie there too. The words claim no
+                card: where one lay at arm time, the stand that differs is the empty one. */}
+            {!emptyStand && !haltShown && missedNow === 0 && triggerMode !== 'manual' && standChanged ? (
               <div className="capture-stage-warn" role="alert">
                 <Icon name="alert" size={16} />
-                <p className="capture-refused">Take the card off the stand.</p>
+                <p className="capture-refused">Clear the stand, then press Re-baseline.</p>
+                <Button size="sm" icon="refresh" onClick={() => motionControls.current?.rebaseline()}>
+                  Re-baseline
+                </Button>
               </div>
             ) : null}
 
@@ -8258,7 +8262,7 @@ export function CaptureScreen() {
               onClick={() => {
                 if (dealer.state === 'dealing' || dealer.waiting) return void dealer.stop()
                 if (!dealerIdle) return void dealer.connect()
-                setCardOnStand(motionControls.current?.standTaken() === true)
+                setStandChanged(motionControls.current?.standTaken() === true)
                 void dealer.start()
               }}
             >

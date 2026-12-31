@@ -96,12 +96,13 @@ export interface DealerEntry {
 }
 /* A `camera` entry is filled in as the push's frames come. */
 type Written = { -readonly [K in keyof DealerEntry]: DealerEntry[K] }
-/** What the camera made of a push: a card that landed, else its last settle (`shake`: the last photo's picture
- *  still; `baseline`: the armed stand), else movement that never settled, else none. */
-export type CameraSaid = 'landed' | 'shake' | 'baseline' | 'unsettled' | 'no movement'
+/** What the camera made of a push: a card that landed or was photographed, else its last settle (`fired`: the
+ *  trigger asked for a photo, which alone is no card; `shake`: the last photo's picture still; `baseline`: the armed
+ *  stand), else movement that never settled, else none. */
+export type CameraSaid = 'landed' | 'fired' | 'shake' | 'baseline' | 'unsettled' | 'no movement'
 const SETTLED_AS: Partial<Record<MotionEvent, CameraSaid>> = {
-  fire: 'landed',
-  'fire:rescued': 'landed',
+  fire: 'fired',
+  'fire:rescued': 'fired',
   'suppressed:shake': 'shake',
   'suppressed:unchanged': 'shake',
   'suppressed:no-card': 'baseline',
@@ -341,6 +342,7 @@ export function createDealer({
   /* A card is there: the camera saw it arrive, or photographed it. */
   const arrived = (of: Push) => {
     of.seen = true
+    if (of.camera !== null) of.camera.detail = 'landed' // no later frame of this push may come to say so
     if (of.answer === 'end' || of.answer === 'empty') of.answer = 'complete'
   }
   /* The camera saw movement that may be a card. A `landed` one is a card: it counts, and it takes back an END. One
