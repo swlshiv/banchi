@@ -2110,6 +2110,31 @@ test.describe('Capture asks about a new section after a pause', () => {
     await expect(askFor(page, 15), 'the ask returns at the next pause, with the count moved on').toBeVisible()
   })
 
+  test('a replayed capture does not restart the 10-second pause: it saved no new card', async ({ page }) => {
+    await page.clock.install()
+    await open(page, { spans: sectionsHolding([5, 5, 13]) })
+    const saved = page.waitForResponse((r) => r.request().method() === 'POST' && /\/capture$/.test(r.url()))
+    await captureAs(page, 24)
+    const first = (await (await saved).json()) as Record<string, unknown>
+    /* The installed clock also runs in real time. A restarted pause would need 8 more seconds here, which is past
+     * the 2 seconds the last assert waits. */
+    await page.clock.runFor(8_000)
+
+    // The server holds this id already: it answers the first card again, with `created: false`.
+    await page.route(/\/capture$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...first, created: false }) }),
+    )
+    const replayed = page.waitForResponse((r) => r.request().method() === 'POST' && /\/capture$/.test(r.url()))
+    await page.keyboard.press('c')
+    await (await replayed).finished()
+    await afterPaint(page)
+
+    await expect(page.locator('.capture-replayed'), 'control: the screen took the answer as a replay').toBeVisible()
+
+    await page.clock.runFor(2_000)
+    await expect(ask(page), 'the ask 10 seconds after the card that was saved').toBeVisible({ timeout: 2_000 })
+  })
+
   test('Not Now hides the ask until 10 more cards are in the section', async ({ page }) => {
     await page.clock.install()
     await open(page, { spans: sectionsHolding([5, 5, 13]) })
