@@ -1007,8 +1007,6 @@
         ".shipping-chip { z-index: 2 }"
       ],
       "lh": [
-        ".shipping-card-foot { line-height: 1.45 }",
-        ".shipping-caveats p { line-height: 1.5 }",
         ".shipping-chip-says { line-height: 1.35 }",
         ".shipping-empty-note { line-height: 1.5 }",
         ".shipping-file-meta { line-height: 1.45 }",
@@ -1018,14 +1016,12 @@
         "@container shipping-file (max-width: 439px) .shipping-left-room { line-height: 1.45 }"
       ],
       "ring": [
-        ".shipping-chip-unjudged { outline-offset: -1.5px }",
-        ".shipping-chip-unjudged { outline: 1.5px solid var(--bn-warn) }",
+        ".shipping-chip-unjudged[data-holds] { outline-offset: -1.5px }",
+        ".shipping-chip-unjudged[data-holds] { outline: 1.5px solid var(--bn-warn) }",
         ".shipping-drop:has(> input:focus-visible) { outline-offset: 3px }",
         ".shipping-drop:has(> input:focus-visible) { outline: 2px solid var(--bn-accent) }",
         ".shipping-file-card-gone { outline-offset: -1.5px }",
         ".shipping-file-card-gone { outline: 1.5px solid var(--bn-warn) }",
-        ".shipping-guide-unjudged { outline-offset: -1.5px }",
-        ".shipping-guide-unjudged { outline: 1.5px solid var(--bn-warn) }",
         ".shipping-pick:has(> input:focus-visible) { outline-offset: 2px }",
         ".shipping-pick:has(> input:focus-visible) { outline: 2px solid var(--bn-accent) }"
       ],
@@ -1033,13 +1029,12 @@
         ".shipping-chip-count { letter-spacing: -0.02em }"
       ],
       "weight": [
-        ".shipping-caveats summary { font-weight: 600 }",
         ".shipping-chip-count { font-weight: 800 }",
         ".shipping-chip-label { font-weight: 700 }",
         ".shipping-drop-link { font-weight: 600 }",
         ".shipping-drop-title { font-weight: 700 }",
         ".shipping-figure { font-weight: 600 }",
-        ".shipping-file-meta.shipping-note-warn, .shipping-file-meta.shipping-note-danger { font-weight: 600 }",
+        ".shipping-file-meta.shipping-note-warn { font-weight: 600 }",
         ".shipping-file-name { font-weight: 600 }",
         ".shipping-file-title { font-weight: 600 }",
         ".shipping-guide-label { font-weight: 700 }",

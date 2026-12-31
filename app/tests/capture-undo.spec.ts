@@ -6,7 +6,7 @@ import { expectRetrySavingFirst, raiseRefusal, sealEveryTest, unloadPrevented } 
 import type { Page, Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { setViewport } from './phoneSwitch'
-import { linesSaying } from './canvasCamera'
+import { installCanvasCamera, linesSaying } from './canvasCamera'
 
 /* THE UNDO STACK ON THE CAPTURE SCREEN — the owner's ask of 2026-08-29: "a list of 10 rather
  * than the one I can see right now", with `U` still undoing the most recent.
@@ -158,25 +158,7 @@ async function open(
      `navigator.mediaDevices` at call time, so replacing the two methods is enough — and the
      stream is a real MediaStream, so the <video> gets metadata and `ready` flips exactly as
      it does with a Cam Link. */
-  await page.addInitScript(() => {
-    const canvas = document.createElement('canvas')
-    canvas.width = 640
-    canvas.height = 360
-    const context = canvas.getContext('2d')
-    if (context !== null) {
-      context.fillStyle = 'rgb(180,180,180)'
-      context.fillRect(0, 0, 640, 360)
-    }
-    const stream = canvas.captureStream(30)
-    const media = navigator.mediaDevices as unknown as {
-      enumerateDevices: () => Promise<unknown[]>
-      getUserMedia: () => Promise<MediaStream>
-    }
-    media.enumerateDevices = async () => [
-      { deviceId: 'canvas', kind: 'videoinput', label: 'Canvas Cam Link', groupId: 'g' },
-    ]
-    media.getUserMedia = async () => stream
-  })
+  await installCanvasCamera(page)
 
   await page.route(/\/games$/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(GAMES) }),

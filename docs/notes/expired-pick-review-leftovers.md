@@ -1,1 +1,1 @@
-- expired-pick-review-leftovers: from review round 3 of the expired-pick stop, none blocking. (4) The expired halt shows its own text under "What the server said". (5) The ask's live region is hidden until it shows; no screen reader was run. (6) No test covers a replayed capture and the ask's pause.
+- expired-pick-review-leftovers: from review round 3 of the expired-pick stop, none blocking. (4) The expired halt shows its own text under "What the server said". (5) The ask's live region is hidden until it shows; no screen reader was run.

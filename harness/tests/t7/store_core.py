@@ -1713,24 +1713,28 @@ def check_photo_reclaim(checks: Checks) -> None:
         checks.equal(_unrecorded(keys), [], "with every record saying so")
 
     # ONE PHOTOGRAPH THAT CANNOT BE READ IS NAMED AND KEPT, AND THE REST ARE RECLAIMED.
-    with isolated_home():
-        keys = _sold_box()
-        stuck = photo_of(3, 3)
-        stuck.chmod(0)
-        try:
-            checks.ok(not os.access(stuck, os.R_OK), "the fixture: the third photograph cannot be read")
-            receipt = answers(
-                checks,
-                lambda: capture_server.do_reclaim_box_photos(3, reclaim_press(3)),
-                "a reclaim with one unreadable photograph answers",
-            )
-            if receipt is not None:
-                checks.equal(receipt["keys"], ["3/1", "3/2"], "the two readable photographs are reclaimed")
-                checks.equal(receipt.get("unreadable"), ["3/3"], "and the answer names the one that was not")
-            checks.ok(stuck.is_file(), "the unreadable photograph is still there")
-            checks.equal(_unrecorded(keys), [], "and nothing gone is unrecorded")
-        finally:
-            stuck.chmod(0o644)
+    if os.geteuid() == 0:
+        # Root reads a mode-0 file, so there is no unreadable photograph to build.
+        checks.skip("t7-photo-reclaim-unreadable-as-root", "root reads a file of any mode")
+    else:
+        with isolated_home():
+            keys = _sold_box()
+            stuck = photo_of(3, 3)
+            stuck.chmod(0)
+            try:
+                checks.ok(not os.access(stuck, os.R_OK), "the fixture: the third photograph cannot be read")
+                receipt = answers(
+                    checks,
+                    lambda: capture_server.do_reclaim_box_photos(3, reclaim_press(3)),
+                    "a reclaim with one unreadable photograph answers",
+                )
+                if receipt is not None:
+                    checks.equal(receipt["keys"], ["3/1", "3/2"], "the two readable photographs are reclaimed")
+                    checks.equal(receipt.get("unreadable"), ["3/3"], "and the answer names the one that was not")
+                checks.ok(stuck.is_file(), "the unreadable photograph is still there")
+                checks.equal(_unrecorded(keys), [], "and nothing gone is unrecorded")
+            finally:
+                stuck.chmod(0o644)
 
     # ONE CARD RECLAIMED ELSEWHERE: the refusal's verb agrees with one.
     with isolated_home():

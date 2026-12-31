@@ -17,6 +17,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Optional, Sequence
 
+from store import records
+
 # The store's root. Defaults to the repo, overridable so the inventory and its photos can
 # live on a different disk from the code — the same knob D15 gives the image mirror, for
 # the same reason: where bulk state lands is the operator's call, not the repo's.
@@ -104,7 +106,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 ACTIVITY_PATH = (".serve", "activity")
 # The supervisor's two notes about an install, which `GET /status` reads: the app build's verdict,
 # and the mark of an owed `pip install`.
-APP_BUILD_PATH = (".serve", "app-build.json")
+APP_BUILD_PATH = (".serve", records.APP_BUILD)
 PIP_OWED_PATH = (".serve", "pip-owed")
 
 
@@ -230,9 +232,11 @@ def exclusive(directory: Path, timeout: float = LOCK_TIMEOUT_SECONDS, *, name: s
     """
     import fcntl
 
+    from identify.pidalive import open_lock
+
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / name
-    handle = open(path, "a+")  # noqa: SIM115 — the flock lives as long as this fd stays open
+    handle = open_lock(path)  # the flock lives as long as this fd stays open
     if name == LOCK_NAME and timeout > 0:
         timeout = max(0.0, timeout - getattr(_lock_waited, "spent", 0.0))
         _lock_waited.spent = 0.0

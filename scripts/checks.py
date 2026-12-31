@@ -188,7 +188,7 @@ CHECKS = (
         "runs": "python3 scripts/revert-audit.py branch",
         "asserts": "What this branch would land on origin/main — the clean merge's tree, or "
                    "the branch's diff off the merge-base when the merge conflicts — puts no "
-                   "file back the way main had it before a commit in main's last 60, unless a "
+                   "file back the way main had it before a commit in main's last 250, unless a "
                    "commit on the branch names that file. A partial reversal beside real edits "
                    "is a note. On main itself, and in a clone with no origin/main, it allows "
                    "and says so.",

@@ -1,1 +1,0 @@
-- worktree-create-timeout-margin: Two small gaps left by PR 1156 review. (1) `janitor.py`'s `live_in` ignores `Oracle.unreadable`, the same as `teardown`, so an unreadable session record never keeps a tree. (2) No selftest case proves `live_in` excludes the leaving session's own ancestors (replacing its `family` with an empty set still passes). Seen: 2026-12-02 x1

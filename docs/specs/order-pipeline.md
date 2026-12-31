@@ -232,7 +232,8 @@ of the file. The download asks the ledger again, so a cancel that reaches it aft
 left out too.
 
 **All three corners or none.** An order that needs more positions than the label has corners
-gets none, and it is counted unstamped. There is no fourth corner to say "and two more", and a
+gets none, and it is counted unstamped. The answer names it in `over_limit`, and the card says how
+many parcel orders need more than three. There is no fourth corner to say "and two more", and a
 pick list sliced to fit reads as a complete one. That is the wrong-shelf failure that
 `pipeline/pirateship.py` refuses to enforce a stamp LENGTH over, one register up. So this rule
 leaves some real orders unstamped, and that is the reopening condition and not a defect to
@@ -517,7 +518,7 @@ reads "not a Pirate Ship column" invites the fix of adding it to the column set.
 the reason does not. `check_no_insurance` runs over the row's own keys on the way out of
 `render`. A row that reached the writer by another path still has to pass it.
 
-**The Shipping lane's "Needs a look" group has a solid warning border (B15, built).** It is the group of unjudged orders above.
+**The Shipping lane's "Needs a look" group has a solid warning border while it holds an order (B15, built).** It is the group of unjudged orders above.
 
 ---
 

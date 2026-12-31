@@ -814,7 +814,7 @@ def check_raw_motion(report: Report) -> None:
 SHELL_SHEETS = frozenset({"App.css", "base.css", "kit.css", "tokens.css"})
 
 # At and above this the shell has a sidebar to subtract, and how much depends on `data-rail`.
-# Below it `App.css` rails unconditionally between 768 and 1023, so a viewport question and a
+# Below it `App.css` rails unconditionally between 640 and 1023, so a viewport question and a
 # column question differ by a constant and either one is answerable.
 COLUMN_FLOOR = 1024
 
@@ -839,7 +839,7 @@ def read_widths(text: str) -> Widths:
     it with no repository — the filesystem is not where this can be wrong.
 
     COMMENTS COME OFF FIRST, and here that matters more than anywhere else this file reads CSS:
-    these stylesheets argue in prose ABOUT their breakpoints. `App.css` writes "768-1023px" in
+    these stylesheets argue in prose ABOUT their breakpoints. `App.css` writes "640-1023px" in
     three comments that are not rules. `strip_css_comments` replaces a comment with as many
     newlines as it spanned, so a `file:line` in a finding still points at the rule.
     """

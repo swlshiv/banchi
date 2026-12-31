@@ -698,7 +698,7 @@ test('a step that clips more than three quarters of the plate is DECLINED, and t
  * watch region's pixels at each verdict. A frame between two verdicts is one of those two pictures plus a
  * checkerboard that gives the recorded `d`: the earlier picture up to the last moving frame, the later from there. */
 const TRACE_DIR = new URL('../../harness/traces/', import.meta.url)
-/** The three shakes, by trace and verdict time (ms): the only verdicts of the twelve traces that are no card. */
+/** The three shakes, by trace and verdict time (ms): the only verdicts of the thirteen traces that are no card. */
 const SHAKES: Record<string, number[]> = {
   'motion-trace-2026-12-28T00-22-31-998Z.json': [58257.6],
   'motion-trace-2026-12-28T00-29-29-014Z.json': [76806.9, 80440.4],
@@ -747,9 +747,9 @@ function replay(rows: Row[], verdicts: Array<{ t: number; frame: string }>, star
 const near = (a: number, b: number) => Math.abs(a - b) <= 250
 const named = (event: string) => (event.startsWith('fire') ? 'fire' : /shake/i.test(event) ? 'shake' : event)
 
-test('no real card of the twelve kept traces is refused as a shake, and each of the three shakes is', () => {
+test('no real card of the thirteen kept traces is refused as a shake, and each of the three shakes is', () => {
   const names = readdirSync(TRACE_DIR).filter((n) => n.endsWith('.json')).sort()
-  expect(names).toHaveLength(12)
+  expect(names).toHaveLength(13)
   const lost: string[] = []
   const shakes: string[] = []
   for (const name of names) {

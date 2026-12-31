@@ -774,12 +774,14 @@ const DEPARTED = {
 
 /* A notice that names a card links to it: `#/review?position=<card>`. */
 test('a link that names a card opens Review on it, and the queue goes on in its own order', async ({ page }) => {
-  const sent = await open(page, REVIEW, [], CATALOG_ROWS, () => null, () => false, '.review-card', `${VIEW_ROUTE}?position=2%2F3`)
+  const named = REVIEW.map((one) => ({ ...one, cid: `cid-${one.index}` }))
+  const sent = await open(page, named, [], CATALOG_ROWS, () => null, () => false, '.review-card', `${VIEW_ROUTE}?position=2%2F3`)
   const writes = () => sent.filter((s) => s.method === 'POST')
 
   await page.locator('.review-candidate').first().click()
   await expect.poll(() => writes().length).toBe(1)
   expect(writes()[0]?.url, 'the first answer is for the card the link named').toContain('/review/2/3/answer')
+  expect(writes()[0]?.body, 'the answer names the card it is about').toMatchObject({ cid: 'cid-3' })
 
   await page.locator('.review-candidate').first().click()
   await expect.poll(() => writes().length).toBe(2)
