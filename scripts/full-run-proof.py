@@ -116,7 +116,7 @@ def main() -> int:
         try:
             commit = os.environ["GITHUB_SHA"]
             held = on_main(commit)
-            proof = None if held else proven(commit)
+            proof = proven(commit)
         # Any failure to answer is the same answer: run everything.
         except Exception as error:
             say(f"Whether this work has a green full run is not known, so the run goes on in full: {error}")

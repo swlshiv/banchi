@@ -308,6 +308,8 @@ def commit_that_main_holds(repo: Repo) -> None:
     runs_in_full(repo, tip, "main's own commit on a proven parent")
     repo.run(tip)
     runs_in_full(repo, tip, "main's own commit that a run has proven")
+    repo.move_main("merged-later.txt")
+    runs_in_full(repo, tip, "a commit of main behind its tip")
 
 
 def change_of_its_own(repo: Repo) -> None:
