@@ -147,14 +147,17 @@ whole repo:
 - An owner's Opus grant goes in `.claude/settings.local.json`. <!-- ste-disable-line STALE003 -->
 - A builder commits and pushes its branch after every pass, even red. Each commit message ends with `Done:` and
   `Next:` lines, so a lane resumes from its branch alone.
+  **NOT MECHANIZED:** a machine cannot tell a builder from the owner, so no hook checks these lines.
 - Read `docs/decisions/` before you propose an architecture change (`scripts/decision-context.py` finds the entry,
   `ls docs/decisions/` lists them).
 - A design lands in `docs/specs/`, or in the decision that owns it.
+  **NOT MECHANIZED:** a machine cannot tell which spec or decision owns a design, so no check reads where it landed.
 - The page writer copies the page's data to `waiting/` on the record branch (D327, the waiting page is committed). Shared record
   `waiting-data-in-repo` and skill `waiting-page` give the rest.
 - One session has full purview over Banchi work: `local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4`. When it needs something that another
   Banchi session is on, it says what that session lands and what it takes over. It is expected to do nearly all of the work itself.
 - When compacting, also keep the fixture schema facts.
+  **NOT MECHANIZED:** a machine cannot tell which facts a compaction must keep.
 - Archive a finished lane with no ask of the owner. Who archives it: claude-settings decision `session-tiers`, Archive.
 
 ### Writing a brief

@@ -1,0 +1,1 @@
+- pin-anthropic-floor: `requirements.txt` holds `anthropic` at 0.69 or newer (`anthropic>=0.69`). Reason: no reason recorded. The line's comment names the use, the Batch API transport, not the floor. Commit 005673ba4 added the line and names no version.

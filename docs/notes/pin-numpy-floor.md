@@ -1,0 +1,1 @@
+- pin-numpy-floor: `requirements.txt` holds `numpy` at 1.21 or newer (`numpy>=1.21`). Reason: no reason recorded. The line's comment names the use, not the floor. Commit 41221f6b4 added the line and names no version.

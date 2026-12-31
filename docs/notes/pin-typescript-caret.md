@@ -1,0 +1,1 @@
+- pin-typescript-caret: `app/package.json` holds `typescript` at `^5.9.0`, the 5.x line. Reason: no reason recorded. Commit d1cde5907 added the line and names no version. The lock file holds 5.9.3.

@@ -1,0 +1,1 @@
+- pin-node-22: `.tool-versions` holds node at 22. Reason: no reason recorded. Commit d1faeaa7a1 moved the Node and Python versions into this file and says the versions stay the same. A search of docs, scripts and the Makefile found no reason.
