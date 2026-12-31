@@ -2805,7 +2805,8 @@ export function BoxBrowse({
                   if (next !== hideSold) onHideSold()
                 },
                 label: 'In stock only',
-                count: hiddenBySold,
+                /* A zero here leaves out the rows in other boxes, so the live press draws no figure. */
+                count: hiddenBySold > 0 ? hiddenBySold : undefined,
                 empty: nothingToHide,
                 defaultChecked: true,
               }

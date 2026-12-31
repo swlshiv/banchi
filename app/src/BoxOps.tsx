@@ -381,7 +381,7 @@ const OUT_SAID: Readonly<Record<Out, { readonly running: string; readonly wait: 
   claims: { running: 'Applying…', wait: 'Wait for the claims to be applied.' },
   move: { running: 'Moving…', wait: 'Wait for the Move to finish.' },
   release: { running: 'Releasing…', wait: 'Wait for the Release to finish.' },
-  reclaim: { running: 'Reclaiming…', wait: 'Wait for the Reclaim to finish.' },
+  reclaim: { running: 'Deleting…', wait: 'Wait for Delete Sold Photos to finish.' },
   delete: { running: 'Deleting…', wait: 'Wait for the Delete to finish.' },
 }
 
@@ -2249,7 +2249,7 @@ function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: 
       const stale = gotNoAnswer(err) || failed.code === 'nothing_to_reclaim'
       const left = stale && stillOpen(pressedOn) ? await getBoxPhotos(box).catch(() => null) : null
       if (!stillOpen(pressedOn)) {
-        sayFailedAway(record, err, 'reclaim from', 'Some photographs may already be gone. Open Manage on that box and press Delete Sold Photos to count what is left.')
+        sayFailedAway(record, err, 'delete of sold photos from', 'Some photographs may already be gone. Open Manage on that box and press Delete Sold Photos to count what is left.')
       } else if (!gotNoAnswer(err)) {
         if (stale) setPlan(left)
         setTrouble(failed)
@@ -2258,7 +2258,7 @@ function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: 
         const next = left === null ? 'Close this sheet and open Delete Sold Photos to count what is left.' : 'What is left has been counted again.'
         setTrouble({
           ...failed,
-          title: unconfirmedWrite('reclaim', '').title,
+          title: unconfirmedWrite('delete of sold photos', '').title,
           message: `Some photographs may already be gone. ${storeFaultSentence(failed) ?? next}`,
           detail: failed.message,
         })
@@ -2279,13 +2279,13 @@ function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: 
           title={
             none
               ? `Nothing was deleted from ${record.name ?? UNNAMED_BOX}.`
-              : `Reclaimed ${count(receipt.reclaimed, 'photograph', 'photographs')} from ${record.name ?? UNNAMED_BOX}, ${byteSize(receipt.bytes)}.`
+              : `Deleted ${count(receipt.reclaimed, 'photograph', 'photographs')} from ${record.name ?? UNNAMED_BOX}, ${byteSize(receipt.bytes)}.`
           }
           code={none ? undefined : receipt.keys.join(', ')}
         >
           {none ? '' : "Records stay sold; each keeps its photograph's digest. No undo."}
           {receipt.already_reclaimed > 0
-            ? ` ${count(receipt.already_reclaimed, 'card', 'cards')} had been reclaimed before.`
+            ? ` ${count(receipt.already_reclaimed, 'photograph', 'photographs')} had been deleted before.`
             : ''}
           {kept > 0
             ? ` ${count(kept, 'photograph', 'photographs')} could not be read, so ${kept === 1 ? 'it was' : 'they were'} kept.`
@@ -2339,15 +2339,15 @@ function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: 
             )}
           </p>
 
-          {loading ? <p className="bn-field-hint">Counting what a reclaim would delete…</p> : null}
+          {loading ? <p className="bn-field-hint">Counting what would be deleted…</p> : null}
 
           {plan === null ? null : (
             <Notice tone={plan.reclaimable.cards === 0 ? 'info' : 'warn'} code={counted?.code} detail={counted?.message}>
               {plan.reclaimable.cards === 0 ? (
                 <>
-                  Nothing to reclaim: no sold card in {record.name ?? UNNAMED_BOX} still has a photograph on disk
+                  Nothing to delete: no sold card in {record.name ?? UNNAMED_BOX} still has a photograph on disk
                   {plan.reclaimed.cards > 0
-                    ? ` — ${count(plan.reclaimed.cards, 'was', 'were')} reclaimed already`
+                    ? ` — ${count(plan.reclaimed.cards, 'was', 'were')} deleted already`
                     : ''}
                   .
                 </>
@@ -2358,7 +2358,7 @@ function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: 
                     {byteSize(plan.reclaimable.bytes)}, would go
                   </strong>
                   {plan.reclaimed.cards > 0
-                    ? ` (${count(plan.reclaimed.cards, 'card', 'cards')} reclaimed already)`
+                    ? ` (${count(plan.reclaimed.cards, 'photograph', 'photographs')} deleted already)`
                     : ''}
                   . Untouched: the {count(plan.on_hand_photos, 'photograph', 'photographs')} of
                   cards still on hand, and every retired card's.

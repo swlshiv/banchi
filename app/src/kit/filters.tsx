@@ -342,7 +342,8 @@ export function HideToggle({
   readonly checked: boolean
   readonly onChange: (next: boolean) => void
   /** How many rows this hides, drawn on the control itself (FLT-16: "with no count" was the
-   *  defect on Orders' checkbox). Omit only when the count is not yet known. */
+   *  defect on Orders' checkbox). Omit when the count is not yet known, or when a zero would say nothing beside a
+   *  press that still hides rows elsewhere. */
   readonly count?: number
   /** There is nothing this could hide: it stands off, says so and draws no figure. A caller whose `count` is the rows
    *  hidden right now says this itself, since that count can be zero with rows still to hide. */
