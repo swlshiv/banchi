@@ -1634,6 +1634,9 @@ browser-scope-selftest:
 # The browser shard plan (`scripts/browser-scope.py`'s `plan_shards`, `shard`, `shard-refresh`) on a
 # narrowed run, on the CLI line and on the refreshed table (D136). Reads the
 # spec files and the times table; nothing here writes and no process is left running. COST: about 2 seconds.
+full-run-proof-selftest:
+	python3 scripts/full-run-proof-selftest.py
+
 browser-scope-shard-selftest:
 	@python3 scripts/guard-scope.py classify --target browser-scope-shard-selftest --base origin/main; rc=$$?; \
 	if [ $$rc -ne $(SKIP_CODE) ]; then \
