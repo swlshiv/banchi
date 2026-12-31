@@ -1129,7 +1129,7 @@ test('Stop after an END ends it at once: the pushes the dealer makes by itself s
 })
 
 /** How a run that dealt no card ends; a run that dealt cards says only their count. */
-const SAID_OUT_OF_NONE = 'Out of cards after 0. If a card is on the stand, take it off, then press Re-baseline.'
+const SAID_OUT_OF_NONE = 'Out of cards after 0. Card on the stand? Pause motion, take it off, resume, then start.'
 
 test('a COMPLETE with no landing is an empty push: it counts no card, and six end the run', async () => {
   const marks: Marks = []
