@@ -2145,7 +2145,7 @@ function MovePanel({
     <Overlay kind="dialog" label={`Move: ${copyPlaceName(copy)}`} onClose={onCancel} className="inventory-confirm">
       <div className="inv-dialog-head">
         <span className="bn-eyebrow">Move</span>
-        <h2 className="inv-dialog-title">Which box, and which section, does this copy go to?</h2>
+        <h2 className="inv-dialog-title">Move This Copy</h2>
       </div>
       <div className="inv-dialog-body">
         <div className="inventory-refused" data-refused={refused === null ? undefined : 'true'}>
@@ -2284,7 +2284,7 @@ function RetirePanel({
             >
               <span className="inventory-retire-text">
                 <span className="inventory-retire-label">{label}</span>
-                <span className="inventory-retire-said">{said}</span>
+                
               </span>
             </button>
           ))}
