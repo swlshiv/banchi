@@ -1567,7 +1567,7 @@ button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through
   background: var(--bn-line);
   min-height: 12px;
 }
-.bn-skeleton-text { color: transparent; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.bn-skeleton-text { color: transparent; -webkit-box-decoration-break: clone; box-decoration-break: clone; clip-path: inset(0); }
 .bn-skeleton::after {
   content: '';
   position: absolute;
