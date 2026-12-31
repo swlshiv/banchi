@@ -998,7 +998,7 @@ function ReclaimedPhoto({ row, stockImage }: { row: Row; stockImage: string | nu
     return (
       <div className="bn-photo browse-stock">
         <img src={stockImage} alt="" loading="lazy" onError={() => setFailed(true)} />
-        <span className="browse-stock-label">Stock photo, not your copy</span>
+        <span className="browse-stock-label">Stock photo, not your copy</span><p>Photograph deleted after the sale</p>
       </div>
     )
   }

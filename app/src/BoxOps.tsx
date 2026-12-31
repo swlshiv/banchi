@@ -730,7 +730,7 @@ function BoxSheet({
         whole="Whole Box"
         /* A move reaches on-hand cards only, and Claims reaches sold records too: the two figures differ, and each
            says what it counts. */
-        noun={editing === 'move' ? { one: 'on Hand', many: 'on Hand' } : undefined}
+        noun={{ one: 'on Hand', many: 'on Hand' }}
         sections={pool}
         picked={narrowed}
         onChange={(next, fresh) => {
@@ -2350,7 +2350,7 @@ function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: 
                 <>
                   Nothing to delete: no sold card in {record.name ?? UNNAMED_BOX} still has a photograph on disk
                   {plan.reclaimed.cards > 0
-                    ? ` — ${count(plan.reclaimed.cards, 'was', 'were')} deleted already`
+                    ? ` — gone`
                     : ''}
                   .
                 </>
