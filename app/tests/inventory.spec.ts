@@ -14442,7 +14442,21 @@ test('a take-off the server says has changed is not offered for a second press',
   await expect(refusedCorrection(page).getByRole('button', { name: /take \d|try again/i }), 'the stale button takes a second press').toHaveCount(0)
 })
 
-test('the same refusal twice leaves one take-off toast', async ({ page }) => {
+test('a take-off the live read cannot count says the server sentence and offers another try', async ({ page }) => {
+  const said = "TCGplayer's live list has no current count for this listing. Nothing was sent."
+  await open(page, BOXES, STORE, () => PRICING, SALE, {
+    correct: () => stillLive([ROOM()]),
+    catalog: ADAPTATRON_LOOKUP,
+    takeOff: async () => ({ status: 409, body: { error: { code: 'take_off_uncounted', message: said } } }),
+  })
+  await pickAdaptatron(page)
+  await refusedCorrection(page).getByRole('button', { name: 'Take 2 Copies Off TCGplayer' }).click()
+
+  await expect(takeOffLines(page), 'the toast does not say why the listing was not counted').toContainText(said)
+  await expect(refusedCorrection(page).getByRole('button', { name: 'Try again' }), 'no second try is offered').toBeVisible()
+})
+
+test('the same refusal twice leaves one take-off toast',async ({ page }) => {
   let refusals = 0
   await open(page, BOXES, STORE, () => PRICING, SALE, {
     correct: () => stillLive([ROOM()], `Refusal number ${(refusals += 1)}.`),

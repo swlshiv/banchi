@@ -2945,9 +2945,18 @@ def _group_answer_sent_copies(checks: Checks) -> None:
             said,
         )
         checks.ok(
-            "Reload the queue and filter again" in said,
-            "and a refusal that is not about an unlisted card keeps its reload",
+            "Reload the queue" not in said,
+            "a group refused only for a live copy asks for no reload, which cannot help it",
             said,
+        )
+        checks.equal(
+            _refusal_data(
+                lambda: capture_server.do_review_group_answer(
+                    {"answers": [member(75, "7400011"), member(76, "7400012")]}
+                )
+            ).get("stale"),
+            False,
+            "and `data.stale` is false where every refusal is a copy still live",
         )
         checks.equal(
             _listing_and_card("75/1", "7400001"),
@@ -2962,6 +2971,24 @@ def _group_answer_sent_copies(checks: Checks) -> None:
         checks.ok(
             last_event("75/1").get("event") != "answered",
             "and the passing member has no answer line",
+        )
+
+        # A card with no queue entry beside the live one: that one a reload can help.
+        capture_server.do_capture(capture_payload(82))
+
+        def mixed():
+            return capture_server.do_review_group_answer(
+                {"answers": [member(76, "7400012"), member(82, "7400012")]}
+            )
+
+        _code, said = _refusal_text(mixed) or ("", "")
+        checks.ok(
+            "Reload the queue and filter again" in said and "TCGplayer" in said,
+            "beside a member the screen is behind on, the reload is still asked and the live copy still said",
+            said,
+        )
+        checks.equal(
+            _refusal_data(mixed).get("stale"), True, "and `data.stale` is true for the member a reload can help"
         )
 
     # Five copies on hand, three live, so two are spare: a group of two goes, a group of three waits.
