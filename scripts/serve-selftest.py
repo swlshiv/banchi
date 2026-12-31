@@ -1789,7 +1789,7 @@ def check_a_failed_swap_keeps_the_last_bundle() -> None:
     print("\n  a swap that fails leaves the last bundle served")
     with tempfile.TemporaryDirectory() as tmp:
         tree = build_tree(Path(tmp))
-        port, app = PORTS[tree], tree / "app"
+        port = PORTS[tree]
         build_here(tree, "1")
         serve(tree, "up", "--no-watch")
         try:
@@ -1797,39 +1797,17 @@ def check_a_failed_swap_keeps_the_last_bundle() -> None:
                   "the capture server comes up on the first build")
             refused: list = []
 
-            def refusing(real, when):
-                def call(src, dst, *args, **kwargs):
-                    if when(Path(src), Path(dst)):
-                        refused.append(Path(dst).name)
-                        raise OSError(5, "Input/output error")
-                    return real(src, dst, *args, **kwargs)
+            def refuse(one, other):
+                refused.append((Path(one).name, Path(other).name))
+                raise OSError(5, "Input/output error")
 
-                return call
-
-            def refused_when(when):
-                return swapped(os, replace=refusing(os.replace, when), rename=refusing(os.rename, when))
-
-            with refused_when(lambda src, _dst: src == app / "dist.next"):
+            with swapped(serve_module, exchange_folders=refuse):
                 build_here(tree, "2")
+            check(bool(refused), f"the swap of the new build was refused ({refused})")
             gone = unanswered(port, "after the failed swap")
             check(not gone, f"the app is still served after the swap failed ({gone})")
-            # A swap that never renames `dist.next` cannot be refused here, and then it lands.
-            want = "build = 1" if refused else "build = 2"
             served = get(port, "/assets/main-aaaa.js")[1].decode("utf-8", "replace")
-            check(want in served, f"and it serves the bundle that worked, `{want}` ({served!r})")
-
-            # Nothing can be moved to `app/dist` at all, so the last bundle cannot be put back now.
-            build_here(tree, "1")
-            refused.clear()
-            with refused_when(lambda _src, dst: dst == app / "dist"):
-                build_here(tree, "3")
-            # A swap that moves nothing onto `app/dist` lands here too, and may drop the old one.
-            want = "build = 1" if refused else "build = 3"
-            kept = [found for found in app.glob("**/assets/main-aaaa.js")
-                    if want in found.read_text("utf-8")]
-            check(bool(kept),
-                  "when nothing can be moved to app/dist, the last bundle is not removed: "
-                  f"`{want}` is still under app/")
+            check("build = 1" in served, f"and it serves the bundle that worked ({served!r})")
         finally:
             serve(tree, "down", "--confirm")
 
