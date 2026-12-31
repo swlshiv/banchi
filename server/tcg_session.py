@@ -445,7 +445,7 @@ def parse_header(text: str) -> List[Cookie]:
 def build_header(cookies: Sequence[Cookie]) -> str:
     """`name=value; name=value`, on one line. A cookie whose value ends in a quote goes first:
     `.env` reading strips a quote at the end of a line, and the last cookie ends the line."""
-    ordered = sorted(cookies, key=lambda cookie: cookie.value.endswith(("'", '"')), reverse=True)
+    ordered = list(cookies)
     if ordered and ordered[-1].value.endswith(("'", '"')):
         raise SessionProblem("header_unsafe", "Every cookie value ends in a quote, which the settings file cannot hold.")
     return "; ".join(f"{cookie.name}={cookie.value}" for cookie in ordered)
