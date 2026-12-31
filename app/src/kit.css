@@ -1023,8 +1023,8 @@ button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through
 .bn-switch {
   display: inline-block;
   position: relative;
-  width: 14px;
-  height: 8px;
+  width: 36px;
+  height: 20px;
   border-radius: var(--bn-r-full);
   background: var(--bn-ink-4);
   transition: background-color var(--bn-t-fast) var(--bn-ease);
