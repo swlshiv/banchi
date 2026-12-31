@@ -1,7 +1,7 @@
 # D214 — Sales shows gross, never profit
 
 Kind: build
-Plan: docs/decisions/D214-sales-shows-gross-never-profit.md#d214--sales-shows-gross-never-profit (web)
+Plan: docs/decisions/D214-sales-gross-never-profit.md#d214--sales-shows-gross-never-profit (web)
 
 **Ruling: `#/revenue`, labeled Sales, shows gross revenue only. It never shows profit, fees or cost.** The screen reads the order ledger that already exists. Nothing here is new data.
 

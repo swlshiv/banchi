@@ -12,7 +12,7 @@ Read on main 4bf1b311d. 3 points stand, 13 lines are done, 1 are ruled, 0 rest o
 
 ## Ruled
 
-- You ruled on September 23 that each tab title is the two kanji and the screen name in small letters, and main does that (app/src/tabTitle.ts `tabTitle`). (D275 screens-inherit-page-scaffold; his own words: yes)
+- You ruled on September 23 that each tab title is the two kanji and the screen name in small letters, and main does that (app/src/tabTitle.ts `tabTitle`). (D275 screens-use-page-scaffold; his own words: yes)
 
 ## Must survive
 
