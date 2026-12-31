@@ -1,7 +1,7 @@
 // Protects: The Capture section picker fills its row, steps with the bracket keys, sends S with the right section, falls back plainly on a stale pick, and never moves the shutter.
 // Governs: D313, D128, D164, D260, D264
 import { expect, test, type Locator, type Route } from '@playwright/test'
-import { sealEveryTest, unloadPrevented } from './shell'
+import { expectRetrySavingFirst, sealEveryTest, unloadPrevented } from './shell'
 import { stubMatched } from './routeFixtures'
 import { settleFonts } from './fontsReady'
 import type { Page } from '@playwright/test'
@@ -442,7 +442,8 @@ async function open(
         six = 'undeclared'
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sixRow('undeclared')) })
       }
-      spans = spans.filter((s) => s.div !== div)
+      // The sections after a closed one count one down, as the store numbers them.
+      spans = spans.filter((s) => s.div !== div).map((s, i) => ({ ...s, section: i + 1 }))
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -521,10 +522,12 @@ const cardN = (n: number) => new RegExp(`\\bcard ${n}(?!\\d)`, 'i')
 const headerNext = (page: Page) =>
   page.locator('.capture-odo .bn-stat').filter({ hasText: /next/i }).locator('.bn-stat-value')
 
-/** While a stop asks which section to use, the Section row draws no section as chosen and no next number. */
-async function expectRowNotChosen(page: Page): Promise<void> {
-  await expect.soft(sectionRow(page), 'the Section row does not ask for a section').toContainText('Choose a section')
-  await expect.soft(sectionRow(page), 'the Section row draws a section as chosen').not.toContainText(/Section\s*\d+ of \d+/)
+/** While a stop asks which section to use, the Section row shows the section that stands now, asks no second
+ *  question and draws no next number. */
+async function expectRowUnderStop(page: Page, stands: string): Promise<void> {
+  await expect.soft(sectionRow(page), 'the Section row asks the question a second time').not.toContainText('Choose a section')
+  await expect.soft(sectionRow(page), 'the Section row does not show the section that stands now').toContainText(stands)
+  await expect.soft(sectionRow(page), 'the Section row does not read the next card as unknown').toContainText('next card ?')
   await expect.soft(sectionRow(page), 'the Section row draws a next card number').not.toContainText(/next card \d/)
 }
 
@@ -963,7 +966,7 @@ test('a divider put in front by another window: Keep follows the divider he pick
   // NOTHING WAS WRITTEN, and there is no bare "Resume captures" for this halt.
   await expect(halted(page)).toContainText('Nothing was written')
   await expect(page.getByRole('button', { name: 'Resume captures' })).toHaveCount(0)
-  await expectRowNotChosen(page)
+  await expectRowUnderStop(page, 'Section 4 of 4')
   const keep = halted(page).getByRole('button', { name: /^Keep / })
   await expect(keep).toBeEnabled()
   await expect.soft(keep, 'the press names the section by the number it had before').toHaveText('Keep section 3')
@@ -2836,7 +2839,7 @@ test('U on an S whose pick has since expired brings no pick back without the sto
   const posts = capturePosts(page)
   await page.keyboard.press('c')
   await expect(halted(page), 'U stamped the old pick fresh').toContainText('your section pick expired')
-  await expectRowNotChosen(page)
+  await expectRowUnderStop(page, 'Section 3 of 3')
   expect(posts).toEqual([])
 })
 
@@ -2914,7 +2917,10 @@ test('under a section stop a held photo waits for the section, and the words and
   await page.keyboard.press('c')
   const retry = page.getByRole('button', { name: 'Retry saving' })
   const notice = page.locator('.capture-unsaved')
-  await expect(notice).toContainText('Press Retry saving.')
+  // The server's stop names the press and holds it, so the notice only says which photo is not saved.
+  await expect(halted(page).locator('.capture-halt-text')).toContainText('then press Retry saving')
+  await expect(notice).toContainText('Nothing after it was sent.')
+  await expect.soft(notice, 'the notice says the press a second time').not.toContainText('Press Retry saving.')
   const undoNote = page.locator('.capture-undo-note')
   // With no section stop, U waits on the save and says so.
   await page.keyboard.press('u')
@@ -3086,6 +3092,33 @@ for (const [name, code, way, when] of [
     await expect(halted(page)).toHaveCount(0)
   })
 }
+
+test('a lost camera over a held photo that can be sent holds Retry saving first, before and after the reopen', async ({ page }) => {
+  await open(page)
+  await page.route(/\/capture$/, (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'server_error', message: 'The server failed.' } }),
+    }),
+  )
+  await page.keyboard.press('c')
+  // Takes the server's banner down, so the lost camera can raise its own.
+  await halted(page).getByRole('button', { name: 'Resume captures' }).click()
+  await expect(halted(page)).toHaveCount(0)
+  await motionOn(page)
+  await page.evaluate(async () => {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: true })
+    stream.getVideoTracks()[0]!.dispatchEvent(new Event('ended'))
+  })
+  await expect(halted(page)).toContainText('the camera stopped sending video')
+  await expect.soft(halted(page).locator('.capture-halt-text'), 'the words do not name Retry saving first').toContainText('Press Retry saving first.')
+  const reopen = halted(page).getByRole('button', { name: 'Reopen the camera' })
+  await expectRetrySavingFirst(halted(page), reopen)
+  await reopen.click()
+  await expect(halted(page).locator('.capture-resume-go'), 'scope: the camera is back').toBeEnabled()
+  await expect(halted(page).getByRole('button', { name: 'Retry saving' }), 'the camera is back and the keyboard left Retry saving').toBeFocused()
+})
 
 /* A held photo that only a reload clears drops the line, so the other box's card is put by first. */
 for (const [name, code, apart, when] of [
@@ -6436,15 +6469,40 @@ for (const size of RAIL_SIZES) {
   })
 }
 
-test('a section stop says once that captures stopped, and holds its presses itself', async ({ page }) => {
+for (const by of ['', ', and an option key in its list answers it'] as const) test(`a section stop says once that captures stopped, and holds its presses itself${by}`, async ({ page }) => {
   await pickRaresThenExpire(page)
+  const posts = capturePosts(page) as Posted[]
   await page.keyboard.press('c')
   await expect(halted(page).getByRole('button', { name: 'Keep Rares' }), 'scope: the stop holds its first press').toBeVisible()
   await expect(halted(page).getByRole('button', { name: 'Use the last section' })).toBeVisible()
   await expect(page.locator('.capture-block'), 'a Setup block repeats the stop').toHaveCount(0)
   const said = await page.evaluate(() => document.body.innerText.match(/captures stopped/gi)?.length ?? 0)
   expect(said, '"Captures stopped" is said more than once').toBe(1)
-  await expect(sectionRow(page), 'the Section row is a third press on the one question').toBeDisabled()
+  await expect(sectionRow(page), 'the Section row is not live under the stop').toBeEnabled()
+  await expectRowUnderStop(page, 'Section 3 of 3')
+
+  // A step is no answer. The stored pick shows a move that the row would not.
+  const stored = await storedPick(page, 'bid:15')
+  expect(stored, 'scope: the expired pick is still stored').toMatchObject({ div: '6' })
+  await page.keyboard.press('[')
+  await afterPaint(page)
+  expect.soft(await storedPick(page, 'bid:15'), '`[` picked a section under the stop').toEqual(stored)
+  await page.keyboard.press(']')
+  await afterPaint(page)
+  expect.soft(await storedPick(page, 'bid:15'), '`]` picked a section under the stop').toEqual(stored)
+  await expect(halted(page), 'a step took the stop down').toBeVisible()
+
+  await sectionRow(page).click()
+  const first = page.locator('.capture-opt').filter({ hasText: /Section 1 of 3/ })
+  await expect(first, 'the Section list does not open under the stop').toBeVisible()
+  await expect.soft(page.locator('.capture-opt[aria-pressed="true"]'), 'the list marks a section as chosen').toHaveCount(0)
+  if (by === '') await first.click()
+  else await page.keyboard.press('1')
+  await expect(halted(page), 'the pick did not answer the stop').toHaveCount(0)
+  await expect(sectionRow(page)).toContainText('Section 1 of 3')
+  await page.keyboard.press('c')
+  await expect.poll(() => posts.length).toBe(1)
+  expect(posts[0], 'the next card does not go to the section picked').toMatchObject({ section: '1' })
 })
 
 test('an open Section list closes when a section stop comes', async ({ page }) => {
