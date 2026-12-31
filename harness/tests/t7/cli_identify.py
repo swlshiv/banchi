@@ -3780,6 +3780,34 @@ def check_catalog_set_rarity_match(checks: Checks) -> None:
     def matched(query: str):
         return capture_server._catalog_matches(catalog, "riftbound", query)
 
+    # WHAT HE TYPES IS NOT THE QUEUE'S OFFER: the search keeps the export's order among rows that the
+    # card's claims and the text do not separate, a promo listed first included.
+    base = next(r for r in export.rows if r[tcgcsv.CONDITION_COLUMN] == "Near Mint")
+    invented = tuple(
+        dict(base, **{
+            tcgcsv.SKU_COLUMN: sku, tcgcsv.SET_COLUMN: set_name, tcgcsv.CONDITION_COLUMN: condition,
+            tcgcsv.NAME_COLUMN: "Zorblat Keeper", tcgcsv.NUMBER_COLUMN: "001/298",
+        })
+        for sku, set_name, condition in (
+            ("promo-normal", "Riftbound Organized Play Promotional Cards", "Near Mint"),
+            ("promo-foil", "Riftbound Organized Play Promotional Cards", "Near Mint Foil"),
+            ("base-normal", "Origins", "Near Mint"),
+            ("base-foil", "Origins", "Near Mint Foil"),
+        )
+    )
+    claimed = join.IdentifiedCard(
+        position=join.Position(box=1, index=1), name="Zorblat Keeper", number="001/298",
+        metadata_finish=("foil",), game="riftbound",
+    )
+    checks.equal(
+        [row["sku"] for row in capture_server._catalog_matches(
+            join.Catalog.from_export(tcgcsv.Export(header=export.header, rows=invented), "riftbound"),
+            "riftbound", "Zorblat Keeper", claimed,
+        )],
+        ["promo-foil", "base-foil", "promo-normal", "base-normal"],
+        "the catalog search orders by the claim alone, then the export: no promo moves down",
+    )
+
     unfiltered = matched("Calm Rune")
     checks.equal(
         sorted({row["set"] for row in unfiltered}),
@@ -9421,11 +9449,14 @@ def check_join_lock_held_answers_running(checks: Checks) -> None:
 
 
 def check_match_cut_off_by_a_restart_is_tried_again(checks: Checks) -> None:
-    """A join killed by a signal (a restart stops the server's process group) leaves no standing problem."""
+    """A join killed by a signal (a restart stops the server's process group) leaves no standing problem, and so does
+    a join that ran and recorded nothing. The match answers why, and a price refresh counts neither as joined."""
+    from cli import cmd_join
+
     checks.note("")
     checks.note("MATCH CUT OFF — a killed join is asked again by itself; a refusing join still stands")
     not_waiting = {"ran": False, "reason": "not_waiting", "summary": {}}
-    for box, name, exit_code in ((5, "t7-killed", -15), (6, "t7-refused", 1)):
+    for box, name, exit_code in ((5, "t7-killed", -15), (6, "t7-refused", 1), (7, "t7-unrecorded", 0)):
         with isolated_home() as home, _stand_in_portal():
             caps = Path(home) / f"{name}-caps"
             _paid_caps(caps, [(box, 1)])
@@ -9433,7 +9464,9 @@ def check_match_cut_off_by_a_restart_is_tried_again(checks: Checks) -> None:
             _as_child(run.directory)
             with mock.patch.object(pipeline_routes, "do_run_match", return_value=not_waiting):
                 _run_press_with_log(run, caps, {f"{box}/1": DUNSPARCE_PAYLOAD})
-            step = {"ok": False, "exit_code": exit_code, "console": ""}
+            step = {"ok": exit_code == 0, "exit_code": exit_code, "console": ""}
+            if exit_code == 0:  # the join ran, and cards added while it ran kept it from being recorded
+                step["sentence"] = cmd_join.NOT_RECORDED_LINE
             with mock.patch.object(pipeline_routes, "do_pipeline_export", return_value={"file": "live.csv"}), \
                     mock.patch.object(pipeline_routes, "do_pipeline_step", return_value=step) as joined:
                 first = pipeline_routes.do_run_match(run.directory.name, {})
@@ -9452,6 +9485,20 @@ def check_match_cut_off_by_a_restart_is_tried_again(checks: Checks) -> None:
                     ((refreshed.get("steps") or {}).get("join") or {}).get("message"),
                     "A match was stopped before it finished. Banchi tries it again.",
                     "the refresh says a stopped match is tried again")
+            elif exit_code == 0:
+                checks.equal(
+                    (first.get("ok"), first.get("reason"), (first.get("problem") or {}).get("message")),
+                    (False, "not_recorded", cmd_join.NOT_RECORDED_LINE),
+                    "a join that recorded nothing is not answered as a match, and says why")
+                checks.ok(not standing, "it leaves no problem on the run", repr(standing))
+                checks.equal((second.get("ran"), joined.call_count), (True, 2), "and the next automatic match joins it again")
+                with mock.patch.object(pipeline_routes, "do_pipeline_export", return_value={"file": "live.csv"}), \
+                        mock.patch.object(pipeline_routes, "do_pipeline_step", return_value=step):
+                    refreshed = pipeline_routes.do_prices_refresh(history=None)
+                said = (refreshed.get("steps") or {}).get("join") or {}
+                checks.equal(
+                    (said.get("joined"), said.get("message")), (0, cmd_join.NOT_RECORDED_LINE),
+                    "the refresh does not count an unrecorded join as joined")
             else:
                 checks.equal(
                     (second.get("reason"), joined.call_count), ("problem_stands", 1),
@@ -10917,9 +10964,22 @@ def check_paid_retry_that_did_not_arrive_keeps_the_run_open(checks: Checks) -> N
                         f"{label}: a retry matches what is saved",
                     )
                     continue
+                bare = pipeline_routes.do_pipeline_step(name, "join", {"dry_run": True})
+                sentence = bare.get("sentence") or ""
+                checks.ok(
+                    bare["ok"] is False and bool(sentence) and "--export" not in sentence,
+                    f"{label}: a preview with no price file answers a sentence for the screen, with no flag in it",
+                    repr((bare["ok"], bare.get("sentence"), bare["console"])),
+                )
                 fetched = [pipeline_routes.do_pipeline_export(name, {})["file"]]
                 preview = pipeline_routes.do_pipeline_step(name, "join", {"fetched": fetched, "dry_run": True})
                 checks.equal(said(preview), (True, code), f"{label}: a preview leaves the problem said")
+                figures = preview.get("counts")
+                checks.ok(
+                    isinstance(figures, dict) and any(isinstance(n, int) and n > 0 for n in figures.values()),
+                    f"{label}: a preview answers typed counts of what the match would do",
+                    repr(figures),
+                )
                 no_export = {"exports": [{"name": "other.csv", "content": "a,b\n1,2\n"}]}
                 refused = pipeline_routes.do_pipeline_step(name, "join", no_export)
                 checks.equal(said(refused), (False, code), f"{label}: a refused join leaves the problem said")
@@ -13378,12 +13438,25 @@ def check_worklist_join_and_send_agree_card_by_card(checks: Checks) -> None:
         newer_read("3/2", "Dunsparce", "120", "reverse_holo")
         newer_read("3/3", "Pikachu", "025", "normal")
 
+        previewed = pipeline_routes.do_pressed_step(name, "join", {"cards": keys, "dry_run": True})
+        checks.equal(
+            (previewed.get("ok"), (previewed.get("counts") or {}).get("queued_main")), (True, 1),
+            "a preview counts the card the join would send to Review over a newer read",
+        )
+
         pressed = pipeline_routes.do_pressed_step(name, "join", {"cards": keys})
         checks.equal(pressed.get("ok"), True, "Join Again joins the batch (control)")
         held = Store().read().inventory.cards
         checks.equal(
             [held[key].sku for key in keys], [goes, None, goes, kept, unpriced],
             "only the declined card has no listing after the join (control)",
+        )
+
+        asked = [e for e in Store().read().review.open_entries if e.position in keys]
+        checks.equal(
+            (sorted(e.position for e in asked), runs.open_run(run.directory).manifest["counts"].get("queued_main")),
+            (["3/2"], 1),
+            "the join's own count of what it sent to Review holds the card it declined over a newer read",
         )
 
         work = pipeline_routes.do_pipeline_worklist([name])
@@ -13884,9 +13957,16 @@ def check_paid_collect_by_place_asks_the_photograph(checks: Checks) -> None:
             ("done", True, True),
             "the run is finished, and says that no card was written",
         )
+        checks.equal(summary.get("nothing_answered"), False, "control: answers came back, so it does not say none did")
         checks.ok(
             "no answer was written to a card" in _said_text(said) and "as an empty slot" not in _said_text(said),
             "the press prints that no answer was written to a card, and nothing of an empty slot", _said_text(said),
+        )
+        printed = [line for said_line in map(str, said) for line in said_line.splitlines() if line.startswith("no card")]
+        checks.ok(
+            bool(printed) and max(map(len, printed)) <= 100,
+            "each `no card` line fits the log's width, its reason and remedy on their own lines",
+            "\n".join(printed),
         )
         # Review reads only the open sitting's cards, so the run says when one of its places is outside it.
         read_run = getattr(capture_server, "do_run_detail", pipeline_routes.do_pipeline_run)
@@ -13897,6 +13977,37 @@ def check_paid_collect_by_place_asks_the_photograph(checks: Checks) -> None:
         ):
             with mock.patch.object(capture_server, "_open_sitting", lambda _inventory, keys=sitting: keys):
                 checks.equal(read_run(run.directory.name).get("outside_sitting"), outside, label)
+
+
+def check_paid_collect_with_every_place_refused_and_no_answer(checks: Checks) -> None:
+    """Every place refused and every read errored: no card to join and no answer to keep. The run is finished, not a
+    match that stopped, whose Try Again could never work."""
+    with isolated_home(), _stand_in_portal():
+        _capture_cards(2)
+        client = _StubClient(lambda *_a: _errored())
+
+        def take_both_out() -> None:
+            _undo_capture(2)
+            _undo_capture(1)
+
+        client.messages.batches.during[1] = take_both_out
+        _press_box(client)
+        run = runs.latest()
+        saved = run.read_identifications()
+        checks.equal(
+            (sorted(saved.get("cards") or {}), sorted(saved.get("no_card") or {}), run.manifest.get("collected")),
+            ([], [], True),
+            "the run is collected and holds no card and no answer (control)",
+        )
+        pipeline_routes.do_run_match(run.directory.name, {})
+        summary = pipeline_routes._summary(run.directory)
+        checks.equal(
+            (summary.get("phase"), summary.get("nothing_to_join"), summary.get("nothing_written"),
+             summary.get("match_problem")),
+            ("done", True, True, None),
+            "the run is finished, says no card was written, and names no stopped match",
+        )
+        checks.equal(summary.get("nothing_answered"), True, "and it says that no answer came back")
 
 
 def check_paid_gone_card_line_says_what_happened(checks: Checks) -> None:
@@ -14342,6 +14453,7 @@ CHECKS = (
     check_paid_folder_resume_follows_the_recorded_card,
     check_paid_resume_of_a_run_with_no_card_record_names_a_gone_card,
     check_paid_collect_by_place_asks_the_photograph,
+    check_paid_collect_with_every_place_refused_and_no_answer,
     check_paid_gone_card_line_says_what_happened,
     check_paid_changed_card_is_named_once,
     check_paid_press_against_a_locked_store_says_so,

@@ -1800,6 +1800,19 @@ export function Gallery() {
                   405 SKUs read a live count for the first time.
                 </Notice>
               </Spec>
+              <Spec label="a press's answer" says="What a press answered, on the ground of its pill's tone: ok, warn and danger.">
+                <div className="kit-stack">
+                  <div className="bn-result bn-result-ok kit-result">
+                    <Pill tone="ok" icon="check">Match finished</Pill>
+                  </div>
+                  <div className="bn-result bn-result-warn kit-result">
+                    <Pill tone="warn" icon="alert">Match not recorded</Pill>
+                  </div>
+                  <div className="bn-result bn-result-danger kit-result">
+                    <Pill tone="danger" icon="alert">Match refused</Pill>
+                  </div>
+                </div>
+              </Spec>
             </div>
           </Section>
 
