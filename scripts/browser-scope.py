@@ -1650,7 +1650,7 @@ def shard_drift(files: Sequence[str]) -> int:
     try:
         runs, _ = _read_reports(files)
         if not runs:
-            print("no `design-check-times-N/design-check.json`, so the table is not checked")
+            print("::warning::no `design-check-times-N/design-check.json`, so the shard times table was not checked")
             return 0
         specs = all_specs()
         said = drift_warning(specs, load_spec_times(), _run_times(runs, specs), matrix_shards())
@@ -1661,7 +1661,7 @@ def shard_drift(files: Sequence[str]) -> int:
                 with open(summary, "a", encoding="utf-8") as handle:
                     handle.write(said + "\n")
     except (OSError, ValueError) as error:
-        print(f"shard-drift could not read the run: {error}")
+        print(f"::warning::the shard times table was not checked: shard-drift could not read the run: {error}")
     return 0
 
 

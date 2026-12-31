@@ -995,18 +995,26 @@ jobs:
           retention-days: 30
 
       # A WARNING WHEN THE SHARD TIMES TABLE IS FAR OFF, never a red run, so the step swallows its own
-      # failure. Its gate is the pass record's: a green run of the full suite.
+      # failure as a warning. Its gate is the pass record's: a green run of the full suite. A long
+      # sitting is skipped in the script (the `if:` may hold the gate answer alone): its 300-capture case
+      # skews the times, and `shard-refresh` is never fed one.
       - name: Say when the shard times table is far off
         if: steps.gate.outputs.record == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          # as `design-check` sets it
+          BANCHI_LONG_SITTING: ${{ (github.event.schedule == '47 4 1 * *' || inputs.long_sitting) && '1' || '' }}
         run: |
+          if [ -n "$BANCHI_LONG_SITTING" ]; then
+            echo "a long sitting: the shard times table is not checked"
+            exit 0
+          fi
           shopt -s nullglob
           times="$RUNNER_TEMP/shard-times"
           {
             gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -p 'design-check-times-*' -D "$times" &&
               python3 scripts/browser-scope.py shard-drift "$times"/design-check-times-*/design-check.json
-          } || echo "the shard times table is not checked"
+          } || echo "::warning::the shard times table was not checked: the download or shard-drift failed"
 
   # THE NIGHTLY ALARM. Runs only after a schedule, or a dispatch that asks for it, and only
   # when a job failed. One open issue titled as below collects every repeat as a comment, so
