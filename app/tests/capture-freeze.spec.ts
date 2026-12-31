@@ -5,6 +5,7 @@ import { sealEveryTest, settleAnimations, expectSizedPhoto } from './shell'
 import { CARD, GAP_LUMA, armMotion, cardLanded, control, endStretchedWaits, fakeBluetooth, injectScene, stretchWaits, writes } from './dispenserRig'
 import type { CDPSession, Page } from '@playwright/test'
 import { setViewport } from './phoneSwitch'
+import * as dealer from '../src/dealer'
 import { DEALING_RAIL_TILES, SAVE_WAIT_MS } from '../src/dealer'
 
 /* A LONG SITTING MUST NOT FREEZE THE MAIN THREAD. A `longtask` observer reports only tasks of
@@ -206,9 +207,9 @@ const rail = (page: Page) => page.locator('footer.capture-undo')
 const tiles = (page: Page) => rail(page).locator('.capture-undo-row')
 const lastPanel = (page: Page) => page.locator('aside.capture-last')
 
-/* THE RAIL'S BACKFILL STEP. `BACKFILL_TILES` in `app/src/CaptureScreen.tsx` is not exported, so this is the value
- * the product names (`RAIL_COLUMNS * 5`); a change there changes this too. */
-const BACKFILL_STEP = 25
+/* THE RAIL'S BACKFILL STEP is the product's own `BACKFILL_TILES`, from the module with no stylesheet that a spec can
+ * import. */
+const BACKFILL_STEP = (dealer as { readonly BACKFILL_TILES?: number }).BACKFILL_TILES as number
 /** How many tiles of backfill the cases wait for and check: a slow runner reaches it, and it holds steps drawn at 300 tiles. */
 const BACKFILL_WINDOW = 300
 /* THE CLOCK IS NOT THE BAR: a task's length moves with the runner's speed as much as with the product's, so a millisecond bound fails a slow CI runner on a correct build, and the clock-free asserts catch the defects instead: the first-batch assert fails all 801 tiles drawn at once, and the shrink assert (`SHRUNK_FROM`) fails a fixed 25-tile step. */
@@ -559,6 +560,7 @@ test('past 15 cards the rail keeps its height across Stop and nothing below it m
 })
 
 test('Stop over an 800-card sitting draws the newest 15 first and backfills in shrinking steps', async ({ page }) => {
+  expect(BACKFILL_STEP, 'app/src/dealer.ts does not export the backfill step').toBeGreaterThan(0)
   const SEEDED = 800
   test.setTimeout(300_000)
   const { dealOne } = await startDealing(page, 1, SEEDED)
