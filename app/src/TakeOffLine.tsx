@@ -199,7 +199,7 @@ export function TakeOffLine({
       </>
     )
   const says = (text: string) =>
-    listing === null ? (
+    listing !== undefined ? (
       text
     ) : (
       <>

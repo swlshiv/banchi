@@ -1968,7 +1968,7 @@ img.bn-crop[data-cropped='true'] {
 :root[data-theme='dark'] .bn-toast { background: var(--bn-surface); color: var(--bn-ink); box-shadow: var(--bn-shadow-3); }
 /* A tall toast, and a stack of them, stays inside the window: each scrolls its words, so its title and its X stay on
    screen. The 64px is the phone tab bar the stack stands above. Only a refusal gives up height to the others. */
-.bn-toasts, .bn-toast { max-height: calc(100dvh - 64px - env(safe-area-inset-bottom) - 2 * var(--bn-4)); }
+.bn-toast { max-height: calc(100dvh - 64px - env(safe-area-inset-bottom) - 2 * var(--bn-4)); }
 .bn-toasts > .bn-toast:not(.bn-toast-refusal) { flex-shrink: 0; }
 /* A dismissed toast fades and keeps its box (opacity and transform only), so the toasts beside it hold
    their places. The stack drops the boxes together once every toast has faded, and over a dialog also when it

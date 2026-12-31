@@ -1656,7 +1656,7 @@ export function ReviewQueue() {
       const { refusal, back } = kept.refused(event, false)
       /* This notice now draws the presses, so the toast that stood in for it goes. */
       const stoodIn = saveToasts.get(kept)
-      if (stoodIn !== undefined) dismissToast(stoodIn)
+      if (stoodIn !== undefined) void stoodIn
       standing(null)
       if (counted) count(counts, -save.positions.length)
       /* A card the store has moved past is never put back. A group whose check still draws its cards shows them already. */
