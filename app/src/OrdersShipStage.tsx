@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExtern
 
 import { readUpload } from './csvUpload'
 import { Button, EmptyFrame, EmptyState, Icon, IconButton, Money, Notice, OrderLink, PHONE_WIDTH, Pill, ShipTo, Slot, type IconName, type PillTone } from './kit'
-import { dismissToast, toast } from './kit/toast'
+import { dismissToast, toast, toastOnce } from './kit/toast'
 import { SHIP_LANES, hubState, loseBatch, noteSavedFile, setHub, useHub, type HubState } from './OrdersHubStore'
 import { describeFailure, fetchShippingFile, fillShippingStamps, forgetShippingExport, isServerFault, readShippingExport, shippingFileUrl, failureTone } from './server'
 import type { Failure } from './server'
@@ -381,7 +381,9 @@ export function ShipStage({
           dropFillToast()
           return
         }
-        fillToast.current = toast({
+        /* One toast for the fill, so a second press takes the first one's place and the one id held is all there is. */
+        fillToast.current = toastOnce({
+          about: 'shipping-fill',
           kind: 'status',
           icon: 'check',
           title: 'Pick locations filled',
