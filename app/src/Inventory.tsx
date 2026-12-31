@@ -2192,7 +2192,6 @@ function MovePanel({
         <h2 className="inv-dialog-title">Move This Copy</h2>
       </div>
       <div className="inv-dialog-body">
-        <CopyCard copy={copy} sections={sections} />
         <div className="inventory-refused" data-refused={refused === null ? undefined : 'true'}>
           <div className="inventory-refused-held" inert={refused !== null}>
             <p className="bn-muted">It goes to the end of the section you pick. No other card changes box.</p>
