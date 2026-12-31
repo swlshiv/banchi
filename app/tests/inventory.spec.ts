@@ -5704,7 +5704,14 @@ const FETCH_THEN_MATCH = /press Fetch your live listings.*press Match the store/
 const RELEASE_PRESS = /^Release \d+ cop(y|ies) TCGplayer does not hold$/
 /** The Danger row that deletes the photographs of sold cards, and the press inside its confirm. */
 const SOLD_PHOTOS_ROW = /(photographs|photos) of \d+ sold|^Delete Sold Photos/i
-const SOLD_PHOTOS_PRESS = /^Delete \d*.*photo/i
+const SOLD_PHOTOS_PRESS = /^Delete Photos$/
+
+/** The confirm counts the photographs above its press, so the press says only what it does. */
+async function pressDeletePhotos(page: Page) {
+  const press = page.locator('.boxops-confirm').getByRole('button', { name: SOLD_PHOTOS_PRESS })
+  await expect(press, 'the confirm has no press that reads Delete Photos').toBeVisible()
+  await press.click()
+}
 
 /** Each listing line says its state, and the held one stands first and the one that needs nothing last. */
 async function expectRowStates(within: Locator, where: string, gives: 'To Release' | 'Released') {
@@ -6015,7 +6022,7 @@ test('a reclaim that deleted no photograph says so, and keeps no digest claim', 
     route.fulfill({ json: { box: 2, reclaimed: 0, bytes: 0, keys: [], already_reclaimed: 0, unreadable: ['2/3', '2/7'], left_sold_since: 0 } }),
   )
   await page.getByRole('button', { name: SOLD_PHOTOS_ROW }).click()
-  await page.getByRole('button', { name: /^Delete 2 photographs/ }).click()
+  await pressDeletePhotos(page)
   const receipt = page.locator('.boxops-receipt')
   await expect(receipt, 'control: the receipt says why they were kept').toContainText('could not be read')
   await expect(receipt).toContainText(/nothing was deleted|no photographs? (was|were) deleted/i)
@@ -6129,7 +6136,7 @@ test('a reclaim that had to keep a photograph it could not read says so', async 
     }),
   )
   await page.getByRole('button', { name: SOLD_PHOTOS_ROW }).click()
-  await page.getByRole('button', { name: /^Delete 2 photographs/ }).click()
+  await pressDeletePhotos(page)
   const receipt = page.locator('.boxops-receipt')
   await expect(receipt).toContainText('Reclaimed 1 photograph from ME01 commons')
   await expect(receipt).toContainText(/\b(1|one) (photograph|photo)\b[^.]*(could not be read|not be read|unreadable)/i)
@@ -6144,7 +6151,7 @@ test('a reclaim says how many photographs it kept because their cards sold after
     }),
   )
   await page.getByRole('button', { name: SOLD_PHOTOS_ROW }).click()
-  await page.getByRole('button', { name: /^Delete 2 photographs/ }).click()
+  await pressDeletePhotos(page)
   const receipt = page.locator('.boxops-receipt')
   await expect(receipt).toContainText('Reclaimed 2 photographs from ME01 commons')
   await expect(receipt, 'the receipt does not say that three photographs were kept').toContainText(
@@ -7286,7 +7293,7 @@ for (const { hideSold, before, after } of [
 
     await expect.soft(meta, 'the box list counts the old place as a match').toHaveText(after === 1 ? '1 match' : `${after} matches`)
     await expect.soft(status, 'the open box counts the old place as a match').toContainText(new RegExp(`\\b${after} of \\d+ match`))
-    if (hideSold) await expect(status, 'the open box counts the moved record as a card that is here').toContainText('1 here')
+    if (hideSold) await expect(status.locator('.browse-status-text'), 'the open box draws a second count beside its matches').toHaveText(/^1 of \d+ match$/)
   })
 }
 
