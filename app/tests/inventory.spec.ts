@@ -14263,13 +14263,14 @@ test('a refused correction offers the take-off by its number, sends what it name
       status: 200,
       body: { take_off: TAKE('on_its_way', { taken_off: 2, press: false }), send: { check_after: '2026-10-27T13:00:00+00:00' } },
     }),
-    beforeGoto: () =>
-      page.route(/\/pipeline\/sends$/, async (route) => {
+    beforeGoto: async () => {
+      await page.route(/\/pipeline\/sends$/, async (route) => {
         statusReads += 1
         await route.fulfill({
           json: { sends: [], unconfirmed: { copies: 0, stamps: [] }, due: false, check_at: null, now: '2026-10-27T12:00:00+00:00' },
         })
-      }),
+      })
+    },
   })
   await pickAdaptatron(page)
   const press = refusedCorrection(page).getByRole('button', { name: 'Take 2 Copies Off TCGplayer' })
