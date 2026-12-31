@@ -3881,7 +3881,7 @@ def unchecked_sent(sku: str, listing, claims) -> Tuple[int, List[dict]]:
         if record.get("failure") or record.get("taken_back_at"):
             continue
         check, sent = record.get("check"), _copies_of(stamp, record, claims).get(sku, 0)
-        unfound = sent - (_credited(record, sku, sent) if check else 0)
+        unfound = sent
         if unfound <= 0:
             continue
         due, seen = _take_back_after(record), [listing.live_as_of]
