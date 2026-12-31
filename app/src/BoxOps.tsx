@@ -1141,10 +1141,9 @@ function BoxSheet({
                 selection.length > 0 ? (
                   `the ${count(selection.length, 'Selected Card', 'Selected Cards')}`
                 ) : (
-                  /* One element, so the press's own gap never splits the sentence. */
-                  <span>
+                  <>
                     All {count(record.cards, 'Card', 'Cards')} in <span data-typed>{record.name ?? UNNAMED_BOX}</span>
-                  </span>
+                  </>
                 )
               }
               game={sharedGame}
@@ -1768,7 +1767,8 @@ export function ClaimEditor({
           aria-describedby={armed.length === 0 ? whyId : undefined}
           onClick={submit}
         >
-          Apply to {scopeLabel}
+          {/* One element, so the press's own gap never splits the sentence. */}
+          <span>Apply to {scopeLabel}</span>
         </Button>
       </div>
     </div>
@@ -2422,6 +2422,8 @@ function DeleteBox({
   const [open, setOpen] = useState(false)
   const [trouble, setTrouble] = useState<Failure | null>(null)
   const { out } = written
+  /* A moved card's record is no card of this box: the card and its photo stay in the box it went to. */
+  const held = record.cards - record.moved
 
   /* What frees a held box is the release plan's to say, the arithmetic the delete's own refusal reads. It is read with
    * the sheet, so the words stand before the press and nothing moves under it. */
@@ -2458,7 +2460,7 @@ function DeleteBox({
         kind: 'ok',
         icon: 'trash',
         title: `${record.name ?? UNNAMED_BOX} is gone. There is no undo.`,
-        body: `${count(result.cards, 'card', 'cards')} and ${count(result.photos, 'photograph', 'photographs')} deleted.${
+        body: `${count(result.cards - record.moved, 'card', 'cards')} and ${count(result.photos, 'photograph', 'photographs')} deleted.${
           record.sold + record.retired > 0
             ? ` ${count(record.sold + record.retired, 'sold or retired record', 'sold or retired records')} stay on the Deleted boxes shelf.`
             : ''
@@ -2498,11 +2500,11 @@ function DeleteBox({
       {!open ? null : (
         <div className="boxops-confirm">
           <p className="boxops-confirm-text">
-            {record.cards === 0
+            {held === 0
               ? `Deletes ${record.name ?? UNNAMED_BOX}.`
-              : record.cards === 1
+              : held === 1
                 ? `Deletes the 1 card in ${record.name ?? UNNAMED_BOX}, its photo and the box.`
-                : `Deletes all ${count(record.cards, 'card', 'cards')} in ${record.name ?? UNNAMED_BOX}, their photos and the box.`}{' '}
+                : `Deletes all ${count(held, 'card', 'cards')} in ${record.name ?? UNNAMED_BOX}, their photos and the box.`}{' '}
             <strong>No undo.</strong>
           </p>
           <Notice tone={record.listed === 0 ? 'info' : 'warn'}>

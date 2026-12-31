@@ -1582,8 +1582,11 @@ export function BoxBrowse({
      one the walk stands on, D119, or one the frozen rank shows under a search, D313/D181) is not counted. Off, the figure
      is what a press would hide. */
   const hiddenBySold = foldable.size
-  /* Nothing to hide is no departed row on the shelf at all. */
-  const nothingToHide = !onShelf.some((row) => hasDeparted(row.card))
+  /* The toggle folds departed cards in every box (the search, the box list, the copies list), not only in the open one.
+     It has nothing to hide only when no box counts one and no row of the open box is one. */
+  const nothingToHide =
+    !boxRecords.some((record) => record.sold + record.retired + record.moved > 0) &&
+    !onShelf.some((row) => hasDeparted(row.card))
   /* The open box's figure counts each card by the search answer's copy, as the box list does, so its line and its row
      agree. The box's own cards can be newer than the answer: a sale reads them again and not the answer. */
   const counted = (row: Row) => {
@@ -3028,7 +3031,8 @@ export function BoxBrowse({
                 {anyExpanded ? 'Collapse' : 'Expand'}
               </button>
             )}
-
+            {/* A space, so the press and the count beside it are two words in the text. The row is flex and draws none. */}
+            {' '}
             {searching && loading ? <span className="browse-status-text">Looking…</span> : null}
             {/* No "nothing matches" line here when this box's own matches are zero — that
                 condition always coincides with `visible.length === 0 && filtered` below,
@@ -3533,6 +3537,7 @@ export function BoxBrowse({
                       which is what an entrance is for. `CardOps` below keeps its own key:
                       that one resets a MENU, not a fetch. */}
                   <CardPane
+                    wraps
                     row={panelRow}
                     boxRows={rows ?? undefined}
                     rereads={reloads + reloadToken}

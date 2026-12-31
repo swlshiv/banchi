@@ -179,7 +179,7 @@ that owns the screen:**
 - `lock` as Hide: Codes, 3 places → eyeOff. `lock` now means only seal or hold.
 - `tag` and `wand` as manual edits: CardOps Correct claims → pencil. `wand` stays for "let Banchi check again".
 - BoxOps rows draw one glyph each: Rename pencil, Section Names list, Claims sliders.
-- A side panel's collapse and expand press is `panelLeft`, not a chevron, which reads as Back.
+- The Inventory box rail's collapse and expand press is `panelLeft`, not a chevron, which reads as Back.
 - `package` as Move to box (BoxOps) → moveTo.
 - `download` as a TCGplayer fetch: RunPanel, Markdown and LiveReconcile → refresh. `download`
   names a file saved to disk.

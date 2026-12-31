@@ -251,6 +251,7 @@ export function DeletedPane({
   const when = (stamp: string | null) => (stamp === null ? 'not recorded' : relativeDate(stamp))
   return (
     <CardPane
+      wraps
       row={at.row}
       game={gameWord(at.row.card)}
       dimmed={dimmed}

@@ -618,7 +618,10 @@ export function CardHeroHead({
   marketUnread = null,
   standDown,
   finish,
+  wraps = false,
 }: {
+  /** The pane lets the meta line take a second line (`#/inventory`'s). `#/orders` keeps its two fixed lines. */
+  readonly wraps?: boolean
   /** The SKU's finish, where the card's own route sends none (`finishWords`). */
   readonly finish?: string | null
   /** What a Bring Back press learned (`useStandDown`). It takes the "Closed on Review" pill down before the next read. */
@@ -648,9 +651,9 @@ export function CardHeroHead({
   const place = `${card.box}/${card.index}`
   const [arrived, setArrived] = useState({ place, gone: card.state !== IDENTIFIED })
   if (arrived.place !== place) setArrived({ place, gone: card.state !== IDENTIFIED })
-  /* The line wraps in place of cutting its set and game where nothing lands on it later (D313): beside the printings chip,
-     and on a card that had left when the pane drew it. A moved card says so from its first paint. */
-  const whole = preChips != null || arrived.gone || card.state === 'moved'
+  /* In a pane that wraps, the line wraps in place of cutting its set and game where nothing lands on it later (D313):
+     beside the printings chip, and on a card that had left when the pane drew it. A moved card says so from its first paint. */
+  const whole = wraps && (preChips != null || arrived.gone || card.state === 'moved')
   /* The catalog's set first: a correction moves it and never the set hint typed at the shutter. */
   const heroParts = [number === 'none' ? null : number, card.set_name || card.set_hint, game].filter(
     (part): part is string => typeof part === 'string' && part !== '',
@@ -784,9 +787,11 @@ export type CardPaneProps = {
   readonly rereads?: number
   /** The `#/orders` walk's own: the SKU's finish, off the walk plan's take. */
   readonly finish?: string | null
+  /** Inventory's panes: the head's meta line may wrap (`CardHeroHead`). */
+  readonly wraps?: boolean
 }
 
-export function CardPane({ row, boxRows = [], game, dimmed = false, preChips, postChips, queued, actions, figures, figuresPending, figuresEmpty, figuresNote, photo, detail, standDown, onMarketRetry, rereads, finish }: CardPaneProps) {
+export function CardPane({ row, boxRows = [], game, dimmed = false, preChips, postChips, queued, actions, figures, figuresPending, figuresEmpty, figuresNote, photo, detail, standDown, onMarketRetry, rereads, finish, wraps }: CardPaneProps) {
   /* A PANE THAT DRAWS NO BAND FIGURES READS NO PRICE: its caller passes neither `figures` nor `figuresPending`
      (the deleted boxes). Inventory passes `figures` from the first paint, null until its search lands, so the
      read starts with the card. */
@@ -817,7 +822,7 @@ export function CardPane({ row, boxRows = [], game, dimmed = false, preChips, po
       data-dimmed={dimmed ? 'true' : undefined}
       inert={dimmed}
     >
-      <CardHeroHead card={row.card} game={game} preChips={preChips} postChips={postChips} actions={actions} figures={figures} figuresPending={figuresPending} figuresEmpty={figuresEmpty} figuresNote={figuresNote} market={market} marketUnread={marketUnread} standDown={standDown} finish={finish} />
+      <CardHeroHead card={row.card} game={game} preChips={preChips} postChips={postChips} actions={actions} figures={figures} figuresPending={figuresPending} figuresEmpty={figuresEmpty} figuresNote={figuresNote} market={market} marketUnread={marketUnread} standDown={standDown} finish={finish} wraps={wraps} />
       {queued}
       {/* `detail` IS THE COPIES COLUMN. `#/inventory` and the `#/orders` walk both pass it (the walk
           hands in its copy rows). A caller that omits it gets the head, the band and the photograph

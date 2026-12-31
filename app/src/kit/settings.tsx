@@ -370,7 +370,7 @@ export function Switch({
   onChange,
   className,
   ...rest
-}: Omit<InputHTMLAttributes<HTMLInputElement>, 'checked' | 'onChange' | 'type' | 'role'> & {
+}: Omit<InputHTMLAttributes<HTMLInputElement>, 'checked' | 'onChange' | 'type' | 'role' | 'disabled'> & {
   readonly checked: boolean
   readonly onChange: (next: boolean) => void
 }) {
@@ -395,7 +395,7 @@ export function WrapInput({
   onChange,
   className,
   ...rest
-}: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange' | 'rows' | 'onKeyDown'> & {
+}: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange' | 'rows' | 'onKeyDown' | 'disabled'> & {
   readonly value: string
   readonly onChange: (next: string) => void
 }) {
