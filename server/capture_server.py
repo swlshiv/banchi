@@ -1364,7 +1364,7 @@ UNDOABLE_STATES = (master.CAPTURED, master.IDENTIFIED)
 # how a request arriving twenty seconds later knows what to put back — the card itself no longer
 # holds it. The scan stops at an `unanswered` line, so a withdrawn answer is never restored twice.
 CORRECTED = master.CORRECTED
-REMOVED = "removed"
+REMOVED = queues.REMOVED
 ANSWERED = queues.ANSWERED
 # D37. Outside `master.STATES` like every other event name here — T7 asserts that, and a
 # stand-down is emphatically not a card state: the card does not move, does not change, and
