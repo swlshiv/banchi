@@ -8523,7 +8523,7 @@ export function CaptureScreen() {
                       }
                       trailWord={isFirst || isLast}
                       // The stop's answer is allowed while a photo is held: it re-aims that photo.
-                      disabled={held && !sectionAsked}
+                      disabled={held}
                       onPick={() => {
                         pickFromList(isLast ? null : (span.div ?? null))
                         closeField()
