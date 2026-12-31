@@ -847,8 +847,10 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
         {failure !== null || mapUnread === null || unreadInReceipt ? null : <Answer oneLine>{mapUnread}</Answer>}
       </div>
       {/* A refused or unanswered press answers under the bar, not in it: the bar stays at the top of the window, and a
-          notice of several lines in it would cover the boxes. A refused Confirm leaves the layout open, so a failure
-          outside it is the press that opens it. It takes a row above the first box, so it closes. */}
+          notice of several lines in it would cover the boxes. A refused Confirm leaves the layout open, except where a
+          box's cards changed (`draftIsStale`). So outside the layout a failure is that refusal, a Confirm with no
+          answer that a read shows as saved, or the press that opens it. It takes a row above the first box, so it
+          closes. */}
       {failure === null ? null : (
         <Answer>
           <Answered
@@ -880,6 +882,8 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
           canPickCards={!dirtied.has(source.box)}
           dirtied={dirtied}
           onScope={(scope) => {
+            /* A press on the lit choice keeps the picked cards and the picked box. */
+            if (scope === lifted.scope) return
             const next = { ...lifted, scope }
             setLifted(next)
             setPicked(null)
