@@ -190,7 +190,6 @@ export function createDealer({
     if (!ALLOWED.includes(text)) return Promise.reject(new Error(`payload off the allow list: ${text}`))
     const run = queue.then(() => {
       if (command === null) {
-        record('send-failed', text)
         throw new Error('no link')
       }
       record('sent', text)
