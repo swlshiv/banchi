@@ -3232,11 +3232,12 @@ export function CaptureScreen() {
 
   const toggleField = useCallback(
     (id: FieldId) => {
-      // The pickers that move where cards go stay shut while a photo is held unsaved.
-      if ((id === 'box' || id === 'section') && refuseWhileSaving(false)) return
+      /* The pickers that move where cards go stay shut while a photo is held unsaved. Under a section stop the
+       * Section list opens: a pick there is the stop's answer. */
+      if ((id === 'box' || (id === 'section' && !sectionAsked)) && refuseWhileSaving(false)) return
       setOpenField((prev) => (prev === id ? null : id))
     },
-    [refuseWhileSaving],
+    [refuseWhileSaving, sectionAsked],
   )
 
   // An entry belongs to one opening. Cleared on every change of `openField` — including to
@@ -7688,6 +7689,8 @@ export function CaptureScreen() {
                 {saveFirst ? retryPress('capture-resume') : null}
                 <Button
                   variant={saveFirst ? 'default' : 'primary'}
+                  // Behind a held photo a reload drops it, and nothing brings it back.
+                  words="irreversible"
                   size="lg"
                   icon="refresh"
                   className="capture-resume"
