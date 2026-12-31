@@ -1146,7 +1146,7 @@ export function CardDetailsSection({
   readonly correctable?: boolean
 }) {
   const [openState, setOpenState] = useState<boolean | null>(null)
-  const open = openState ?? !phone
+  const open = openState ?? false
   return (
     <details className="bn-panel browse-details" open={open} onToggle={(event) => setOpenState(event.currentTarget.open)}>
       <summary className="browse-details-summary">
