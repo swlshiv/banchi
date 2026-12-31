@@ -2438,6 +2438,40 @@ for (const { code, headline } of HALT_CODES) {
     await expect(page.locator('.capture-halt-code')).toHaveText(code)
     // The photo is held, so Capture is blocked: the advice names the press that works.
     if (code === 'store_busy') await expect(page.locator('.capture-halt-main')).toContainText('Retry saving')
+    // Retry saving takes a server stop down by itself, so the words ask for no Resume before it.
+    if (['server_busy', 'store_busy', 'store_unavailable', 'server_error'].includes(code)) {
+      const words = page.locator('.capture-halt-text')
+      await expect.soft(words, 'the words do not name Retry saving as the press').toContainText(/then press Retry saving/i)
+      await expect.soft(words, 'the words ask for Resume before Retry saving').not.toContainText(/then resume/i)
+    }
+  })
+}
+
+/* A PHOTO THAT CANNOT BE SENT STOPS THE RUN WITH A LONE CLOSE, AND ITS NOTICE, IN A NARROW COLUMN. */
+for (const size of [{ width: 1440, height: 900 }, { width: 820, height: 1180 }] as const) {
+  test(`a cannot-send stop keeps its Close at the top right and its warn mark beside the title (${size.width})`, async ({ page }) => {
+    await setViewport(page, size)
+    await open(page)
+    await refuseCapture(page, 'image_too_large')
+    await page.keyboard.press('c')
+    await expect(page.locator('.capture-halt').getByRole('button', { name: 'Close' }), 'scope: the stop holds its Close').toBeVisible()
+    await expect(page.locator('.capture-unsaved'), 'scope: the photo is held').toContainText('was not saved')
+
+    // Both boxes of a pair are read in one frame, so a scroll between two reads cannot move one of them.
+    const at = await page.evaluate(() => {
+      const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().toJSON() as DOMRect
+      return {
+        words: box('.capture-halt-text'),
+        close: box('.capture-halt-main button[aria-label="Close"]'),
+        mark: box('.capture-unsaved .bn-notice > .bn-icon'),
+        title: box('.capture-unsaved .bn-notice-title'),
+      }
+    })
+    expect(JSON.stringify([at, await page.evaluate(() => [...document.querySelectorAll('.capture-halt, .capture-unsaved, .capture-unsaved .bn-notice, .capture-unsaved .bn-notice-text')].map((e) => [e.className, e.getBoundingClientRect().width]))])).toBe('PROBE')
+    expect.soft(at.close.left, 'the Close does not stand to the right of the words').toBeGreaterThanOrEqual(at.words.right - 1)
+    expect.soft(at.close.top, 'the Close stands below the top of the words').toBeLessThanOrEqual(at.words.top + 8)
+    expect.soft(at.title.left, 'the warn mark is not to the left of its title').toBeGreaterThanOrEqual(at.mark.right - 1)
+    expect.soft(at.mark.top, 'the warn mark sits on a line above its title').toBeGreaterThanOrEqual(at.title.top - 6)
   })
 }
 
@@ -2450,6 +2484,10 @@ test('an unmapped code falls back to the honest, hedged sentence', async ({ page
     'Captures stopped — check whether that card was recorded.',
   )
   await expect(page.locator('.capture-halt-code')).toHaveText('a_code_this_roster_does_not_know')
+  // With no cause known and the photo held, Retry saving is the one press the words name.
+  const words = page.locator('.capture-halt-text')
+  await expect.soft(words, 'the words do not name Retry saving as the press').toContainText('Retry saving will not save it twice.')
+  await expect.soft(words, 'the words ask for Resume before Retry saving').not.toContainText(/resume, then/i)
 })
 
 /* F5, THE PR 2 INTEGRATION REVIEW: A DEGRADED PLACE CARRIES `box_total: 0`, AND THAT IS "NO
