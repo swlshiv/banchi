@@ -2096,42 +2096,51 @@ def check_worklist_places_flat(checks: Checks) -> None:
     """Rule 9. A box's layout is worked out once per read and its cards are read together, not once per copy."""
     checks.note("")
     checks.note("WORKLIST PLACES — one layout and one card read per box, however many copies it holds")
-    seen = {}
-    for copies in (12, 24):
-        with run_folder() as folder, isolated_home(folder):
-            seam_run(checks, [(1, n, "Articuno", "161", None) for n in range(1, copies + 1)], sections={1: [1, 6]})
-            with Store().write() as snapshot:
-                snapshot.inventory.cards[master.position_key(1, 2)].state = master.SOLD
-            pipeline_routes.do_pipeline_worklist([])
-            real, dividers = join.Position._divider, [0]
+    # A table written before the join named each place's card names none, and is read as long as its run is.
+    for form in ("a table that names its cards", "a table that names none"):
+        seen = {}
+        for copies in (12, 24):
+            with run_folder() as folder, isolated_home(folder):
+                run = seam_run(checks, [(1, n, "Articuno", "161", None) for n in range(1, copies + 1)], sections={1: [1, 6]})[0]
+                if form == "a table that names none":
+                    table = run.path(runs.PRICING)
+                    pricing = json.loads(table.read_text())
+                    for row in pricing["skus"]:
+                        for at in row["positions"]:
+                            at.pop("cid", None)
+                    table.write_text(json.dumps(pricing))
+                with Store().write() as snapshot:
+                    snapshot.inventory.cards[master.position_key(1, 2)].state = master.SOLD
+                pipeline_routes.do_pipeline_worklist([])
+                real, dividers = join.Position._divider, [0]
 
-            def counted(this, start, _real=real, _count=dividers):
-                _count[0] += 1
-                return _real(this, start)
+                def counted(this, start, _real=real, _count=dividers):
+                    _count[0] += 1
+                    return _real(this, start)
 
-            join.Position._divider = counted
-            try:
-                with _Meter() as meter:
-                    answer = pipeline_routes.do_pipeline_worklist([])
-            finally:
-                join.Position._divider = real
-            row = next(r for r in answer["skus"] if r["sku"] == ARTICUNO_SKU)
-            labels = {at["index"]: at["label"] for at in row["positions"]}
-            seen[copies] = {"sql": meter.counts["sql"], "dividers": dividers[0]}
-            checks.equal(
-                (len(labels), labels.get(3), labels.get(7)),
-                (copies, "Box 1, Section 1, Card 2", "Box 1, Section 2, Card 2"),
-                f"each of {copies} places says where its card stands, past a sold card in the box",
-            )
-    small, big = seen[12], seen[24]
-    checks.equal(
-        big["sql"], small["sql"],
-        "the read makes the same number of statements for 24 copies as for 12: the cards are not read one by one",
-    )
-    checks.equal(
-        big["dividers"], small["dividers"],
-        "the box's dividers are worked out the same number of times for 24 copies as for 12",
-    )
+                join.Position._divider = counted
+                try:
+                    with _Meter() as meter:
+                        answer = pipeline_routes.do_pipeline_worklist([])
+                finally:
+                    join.Position._divider = real
+                row = next(r for r in answer["skus"] if r["sku"] == ARTICUNO_SKU)
+                labels = {at["index"]: at["label"] for at in row["positions"]}
+                seen[copies] = {"sql": meter.counts["sql"], "dividers": dividers[0]}
+                checks.equal(
+                    (len(labels), labels.get(3), labels.get(7)),
+                    (copies, "Box 1, Section 1, Card 2", "Box 1, Section 2, Card 2"),
+                    f"{form}: each of {copies} places says where its card stands, past a sold card in the box",
+                )
+        small, big = seen[12], seen[24]
+        checks.equal(
+            big["sql"], small["sql"],
+            f"{form}: the read makes the same number of statements for 24 copies as for 12",
+        )
+        checks.equal(
+            big["dividers"], small["dividers"],
+            f"{form}: the box's dividers are worked out the same number of times for 24 copies as for 12",
+        )
 
 
 def check_worklist_ledger_index(checks: Checks) -> None:
