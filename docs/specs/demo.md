@@ -4,7 +4,7 @@ The published page (`swlshiv.github.io/banchi`) is the real front end playing ba
 wire. `.github/workflows/demo.yml` rebuilds it on every push to `main` that touches what it is
 built from.
 
-**The published store is a mirror and not an invention (D295, the public demo is the scrubbed real store; §13).** `make demo-static` installs
+**The published store is a mirror and not an invention (§13).** `make demo-static` installs
 a scrubbed recording of the owner's own real store from `demo-assets/mirror/`. `demo-seed`,
 `demo-record` and `demo` still work as a generator anyone can run on demand. They are not what
 gets published. §§2-6 and §12 describe that generator. §§1, 5-11 and 13 hold for the published
@@ -288,11 +288,9 @@ Vite inlines only environment variables prefixed `VITE_` into a client bundle. `
 every secret this repo defines, and none carries the `VITE_` prefix. So a public build cannot leak
 one by the naming convention alone.
 
-The property is also asserted over the built artifact. The "Prove nothing private reached the
-bundle" step in `.github/workflows/demo.yml` greps `dist-demo/` for two shapes after the build:
+The property is also asserted over the built artifact. The "Prove no secret reached the
+bundle" step in `.github/workflows/demo.yml` greps `dist-demo/` for one shape after the build:
 
-- A `/Users/` or `/home/` path, which is a machine-local leak. `scripts/demo_scrub.py`'s `audit` is
-  the recorder's own first line of defense, and this grep re-examines the artifact.
 - A secret value and never a secret's name: an `sk-ant-` key body, or a `TCGAuthTicket...=<value>`
   assignment.
 
@@ -315,7 +313,7 @@ issue on a failure only. A chunk file that is missing or unreadable fails `hold`
 closed), so nothing publishes and the alarm does open. The next weekly refresh, or `make demo-mirror` by hand, records against
 the current wire and ends the hold.
 
-`demo-freshness` and `demo-determinism` are retired (D295, the public demo is the scrubbed real store). They read `app/demo/bundle.json` as <!-- ste-disable-line STALE003 -->
+`demo-freshness` and `demo-determinism` are retired. They read `app/demo/bundle.json` as <!-- ste-disable-line STALE003 -->
 the invented seed's own recorder left it, which is not what the workflow publishes. The workflow
 installs the committed mirror, and `install()` rebuilds that file from the chunks for the coverage
 spec (§8a) to read.
@@ -368,11 +366,11 @@ The curator's QR clearance is not the gate. The commit is. A hook that matched o
 let a decodable synthetic QR JPEG into `demo-assets/extra/photos/`. §3's `qr-clear-check.py` closes
 that gap.
 
-## 13. The store is a mirror, not an invention (D295, the public demo is the scrubbed real store)
+## 13. The store is a mirror, not an invention
 
 The purpose: peers browse the app as if in the owner's store, on a public link. A full mirror is
 fine. Photos are capped at 512 MB. A buyer shows by full real name. An address never appears: every
-address field is blank. D295 is the decision. This section is the mechanism.
+address field is blank. This section is the mechanism.
 
 `demo-static` depends on `demo-mirror-install`. The build step is unchanged: `VITE_DEMO=1 npx vite
 build` (§6). Every reader downstream of `app/demo/bundle.json` is unchanged too: `demoServer.ts` <!-- ste-disable-line STALE003 -->
@@ -394,17 +392,16 @@ Three commands, three machines:
 `assert` over the finished recording and the shipping export. It checks no name. Every
 address-shaped field in the bundle, and the export's `Address1`, `Address2`, `City`, `State` and
 `PostalCode`, must be blank. The bundle must also hold none of the snapshot's code-card codes and
-nothing in the printed code layout, and the build leaves out every code card's photograph and code
-(D295). The failure never prints a refused value. The workflow does not repeat it.
+nothing in the printed code layout, and the build leaves out every code card's photograph and code. The failure never prints a refused value. The workflow does not repeat it.
 
 **The mirror refreshes on demand. The weekly script merges its own PR, and a session merges a mirror PR with the merge tool. The weekly job is on hold.** Any session may
-publish a refreshed mirror with no ask (D295; D042). A refresh on demand runs
+publish a refreshed mirror with no ask (D042). A refresh on demand runs
 `make demo-mirror SOURCE=<checkout>`. `make demo-mirror-agent` installs a
 launchd job on the owner's Mac (main tree only) that fires once a week, on Sunday at 04:30. `scripts/demo-mirror-daily.py` cuts a throwaway worktree from
 fresh origin/main, runs `demo-mirror`, and stops quietly when `demo-assets/mirror/` is unchanged.
 A scrub failure or any error publishes nothing and logs why to `~/.banchi/demo-mirror-daily.log`.
 Otherwise it opens a PR from `demo/mirror-refresh` and merges it on green CI, with no word asked.
-**A mirror-only PR (whole diff under `demo-assets/mirror/`) merges with no ask once the scrub assert passed and CI is green** (D295, the public demo is the scrubbed real store; D042, main moves only by pull request). The weekly script fences its own PR. Any session that opens one checks its own diff.
+**A mirror-only PR (whole diff under `demo-assets/mirror/`) merges with no ask once the scrub assert passed and CI is green** (D042, main moves only by pull request). The weekly script fences its own PR. Any session that opens one checks its own diff.
 The fence refuses a path outside it, a rename from outside, and a non-regular file. It also refuses
 a PR head that differs from the local HEAD it fenced. A red PR, or one a day old, on that branch
 is closed first. A lock file stops two runs from overlapping.

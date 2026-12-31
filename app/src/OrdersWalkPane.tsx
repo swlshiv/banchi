@@ -29,7 +29,7 @@ import { dismissToast, toast, toastOnce } from './kit/toast'
 import { withinRoundLimit } from './afterWrite'
 import { placePartsOf, placeSaid, placeWithoutCardOf, sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
 import { orderBuyerLabel, withOwed } from './orderView'
-import { ownsAWalkableBody, shippedShareOf, type CopyCounts } from './orderBuyers'
+import { hasGoneOut, ownsAWalkableBody, pickRank, shippedShareOf, type CopyCounts } from './orderBuyers'
 import { saleAbout } from './OrdersHubStore'
 import { SectionTitle } from './SectionTitle'
 import { cancel, lineDrained, queueWrite, sayQueued, writesAnswered, writesInLine, type LineJob } from './writeLine'
@@ -87,8 +87,9 @@ export type WalkUndoFn = (
  *  whose remaining (`owed` minus those sales) is smallest
  *  and still positive — the fewest-remaining-first rule, because the order closest to done is
  *  the one a single short copy is most likely to finish. Ties go to the order placed longest
- *  ago. AN OPEN ORDER COMES FIRST: a shipped order that still owes takes a press only when no
- *  open order of the take owes the card, whatever their figures and ages. AN ORDER WITH NOTHING LEFT OWED IS NEVER PICKED — no `for[0]` fallback
+ *  ago. BUT `pickRank` COMES BEFORE BOTH: a shipped or completed order that still owes takes a press
+ *  only when no order of the take whose cards have not gone out owes the card, whatever their figures
+ *  and ages. AN ORDER WITH NOTHING LEFT OWED IS NEVER PICKED — no `for[0]` fallback
  *  (`docs/specs/order-walk-plan.md` §8): the caller who used to fall through to a
  *  full order now gets `null` and refuses the press before the server has to. */
 function pickOrderFor(
@@ -96,7 +97,7 @@ function pickOrderFor(
   ordersByKey: ReadonlyMap<string, OrderRow>,
   unanswered: ReadonlyMap<string, number>,
 ): OrderRow | null {
-  let best: { order: OrderRow; remaining: number; placedAt: string } | null = null
+  let best: { order: OrderRow; rank: number; remaining: number; placedAt: string } | null = null
   for (const ref of take.for) {
     const order = ordersByKey.get(ref.key)
     if (order === undefined) continue
@@ -108,13 +109,13 @@ function pickOrderFor(
        in, which is backwards from "placed longest ago" (an unknown age is not a claim of
        great age). An order with no `placed_at` now loses every tie to one with a real date. */
     const placedAt = order.placed_at ?? '\uFFFF'
+    const rank = pickRank(order)
     if (
       best === null ||
-      (order.open && !best.order.open) ||
-      (order.open === best.order.open &&
-        (remaining < best.remaining || (remaining === best.remaining && placedAt < best.placedAt)))
+      rank < best.rank ||
+      (rank === best.rank && (remaining < best.remaining || (remaining === best.remaining && placedAt < best.placedAt)))
     ) {
-      best = { order, remaining, placedAt }
+      best = { order, rank, remaining, placedAt }
     }
   }
   return best === null ? null : best.order
@@ -1311,7 +1312,8 @@ const drawnAs = (held: HeldPlan): string =>
 
 /* ------------------------------------------------------------------------ the walk, as a hook */
 
-/** An order that shipped and still owes copies. `open` alone is false too for an order a sale has just filled. */
+/** A completed order that still owes copies, which the walk says as shipped. A shipped order is open until it is
+ *  stood down. `open` alone is false too for an order a sale has just filled. */
 const shippedOwing = (order: OrderRow | undefined): boolean => order !== undefined && !order.open && ownsAWalkableBody(order)
 
 /** IS `keys` STILL THE WALK THAT `held` IS FOR, and which of its orders then stand closed. An order that a press of this
@@ -1380,14 +1382,19 @@ export function useWalkShorts(
   }, [cards, counts])
 }
 
-/** The plan's orders that shipped and still owe copies. */
+/** The plan's orders whose cards have gone out and that still owe copies, a shipped one still open too, so its rows
+ *  say so to the person pulling. */
 function shippedIn(plan: WalkPlan, ordersByKey: ReadonlyMap<string, OrderRow>): string[] {
   const keys = plan.stops.flatMap((stop) => stop.takes.flatMap((take) => take.for.map((ref) => ref.key)))
-  return [...new Set(keys)].filter((key) => shippedOwing(ordersByKey.get(key)))
+  return [...new Set(keys)].filter((key) => {
+    const order = ordersByKey.get(key)
+    return order !== undefined && hasGoneOut(order) && ownsAWalkableBody(order)
+  })
 }
 
 /** The copies of each walk row that are for orders already shipped (D63), by take, for every take of a card a shipped
- *  order wants, 0 included. Open orders take the copies first, in walk order, so a card's last rows carry the share.
+ *  order wants, 0 included. Orders whose cards have not gone out take the copies first, in walk order, so a card's last
+ *  rows carry the share.
  *  Copies are interchangeable (D212): which row carries it is for display, and says nothing of where a sale is recorded.
  *  `receipts` are this walk's sales, taken off what is on hand and still owed; a copy gone elsewhere is off what is on
  *  hand too. A row already picked keeps its figure from `drawn`. */
