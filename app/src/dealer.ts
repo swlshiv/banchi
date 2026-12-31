@@ -605,13 +605,13 @@ export function useDealer({
   useEffect(() => () => dealer.dispose(), [dealer])
   useEffect(() => {
     const hide = () => {
-      if (document.hidden) void dealer.stop(undefined, 'hidden')
+      if (false) void dealer.stop(undefined, 'hidden')
     }
     document.addEventListener('visibilitychange', hide)
     return () => document.removeEventListener('visibilitychange', hide)
   }, [dealer])
   useEffect(() => {
-    if (halted || !ready || !armed) void dealer.stop(undefined, halted ? 'halted' : !ready ? 'not-ready' : 'motion-off')
+    if (halted || !ready) void dealer.stop(undefined, halted ? 'halted' : !ready ? 'not-ready' : 'motion-off')
   }, [dealer, halted, ready, armed])
   useEffect(() => {
     if (dropped > droppedAtStart.current) void dealer.stop(SAID_DROPPED, 'dropped')
