@@ -3270,6 +3270,32 @@ def _group_answer_sent_copies(checks: Checks) -> None:
             "and it says how the press works once, not once for each listing",
         )
 
+        # The same two listings, each with a take-off that TCGplayer has not shown yet.
+        for stamp, sku, kind in (
+            ("20261027-100000", "7800001", "send"),
+            ("20261027-100100", "7800002", send_routes.KIND_DOWNLOAD),
+        ):
+            send_routes._write(
+                send_routes.sends_dir() / stamp,
+                {"kind": kind, "at": "2026-10-27T10:00:00+00:00", "copies": {}, "taken_off": {sku: 1}},
+            )
+        _code, said = _refusal_text(both) or ("", "")
+        checks.ok(
+            all(join.said_place(inventory, box, 1) in said for box in (88, 89)) and "take_offs" not in _refusal_data(both),
+            "scope: both listings wait on their take-off, and no second press is offered",
+            f"said: {said!r}",
+        )
+        checks.equal(
+            (said.count("already waiting"), said.count("Open Pricing")),
+            (1, 1),
+            "a group that waits on two take-offs says so once, not once for each listing",
+        )
+        checks.ok(
+            "Upload each file you downloaded" in said,
+            "and it still says to upload the file that was downloaded",
+            f"said: {said!r}",
+        )
+
     # Two members whose old copies are one SKU share its pool, so what each one releases
     # follows the copies on hand, not the order the members are answered in.
     with isolated_home():
