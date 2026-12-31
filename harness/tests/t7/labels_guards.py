@@ -312,6 +312,25 @@ def check_labels_answer_write_once(checks: Checks) -> None:
         checks.ok(row.get("status") == "made" and row.get("tracking_number"), "and the order ends made", str(row))
         checks.ok(_kept(_stored(rig.home), fake.pdf_for("TT-0001")), "with the paid label stored")
 
+        # Both tries at the write time out: the answer stays held, and the next confirm writes it.
+        order, timed_out = rig.envelope[1], []
+
+        def busy_twice(self, *args, **kwargs):
+            if len(timed_out) < 2 and any(c["order"] == order for c in fake.creates):
+                timed_out.append(True)
+                raise files.LockTimeout("busy")
+            return real_write(self, *args, **kwargs)
+
+        with mock.patch.object(Store, "write", busy_twice):
+            status, doc = rig.confirm([order])
+        checks.equal(len(timed_out), 2, "both writes after the create timed out")
+        checks.ok(order in _names(doc.get("made")), "and the press still reports the order made", f"{status} {doc}")
+        rig.confirm([order])
+        checks.equal(sum(1 for c in fake.creates if c["order"] == order), 1, "one more confirm sends no second create")
+        row = _row(rig.listing()[1], order) or {}
+        checks.ok(row.get("status") == "made" and row.get("tracking_number"), "and stores the held label", str(row))
+        checks.ok(_kept(_stored(rig.home), fake.pdf_for("TT-0002")), "with its PDF")
+
 
 @_guarded
 def check_labels_stop_waiting_press(checks: Checks) -> None:

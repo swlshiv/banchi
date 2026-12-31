@@ -311,6 +311,19 @@ def check_a_root_run_of_the_read_only_door_is_one_gated_skip(checks: Checks) -> 
                          "and the four assertions that pass as root still run and pass")
 
 
+def check_a_root_run_of_the_unreadable_photograph_case_is_one_gated_skip(checks: Checks) -> None:
+    """Run as root (`os.geteuid` reads 0), the reclaim check's mode-0 photograph case is one gated skip and the rest
+    of the check still passes: root reads that file, so the reclaim would take it."""
+    with run_folder() as folder:
+        with mock.patch("os.geteuid", return_value=0) as geteuid:
+            out = _harness_output(store_core.check_photo_reclaim)
+        if checks.ok(geteuid.called, "the reclaim check, run as euid 0, reaches its root branch",
+                     "os.geteuid was never read, so the check never took the root branch"):
+            checks.equal(_gated_count(out, folder), 1,
+                         "running as root, its unreadable-photograph case is one gated skip")
+            checks.equal(len(FAIL_CHECK.findall(out)), 0, "and the run prints no FAIL line")
+
+
 def check_a_non_root_run_of_the_read_only_door_is_no_skip(checks: Checks) -> None:
     """Run as a non-root user (`os.geteuid` reads 1000), the read-only door's no-side-file case is not skipped, and all
     five assertions are made. The count of assertions is the proof the check ran, and it is pinned, not the pass count.
@@ -411,6 +424,7 @@ CHECKS = (
     check_skip_refuses_a_name_that_is_not_kebab_case,
     check_a_send_matrix_without_node_modules_is_one_gated_skip,
     check_a_root_run_of_the_read_only_door_is_one_gated_skip,
+    check_a_root_run_of_the_unreadable_photograph_case_is_one_gated_skip,
     check_a_non_root_run_of_the_read_only_door_is_no_skip,
     check_a_root_run_of_the_read_only_race_is_one_gated_skip,
     check_a_non_root_run_of_the_read_only_race_is_no_skip,

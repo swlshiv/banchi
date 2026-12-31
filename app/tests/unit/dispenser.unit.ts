@@ -210,6 +210,24 @@ test('the gap constant is 50 ms: the next card is dealt as soon as the photo is 
   expect(DEAL_GAP_MS).toBe(50)
 })
 
+// First in the file: the chooser opens only until a device is remembered, and the next case remembers one.
+test('SYNTHETIC: a canceled chooser is logged, and the screen says nothing', async () => {
+  const api = (globalThis.navigator as unknown as { bluetooth: { requestDevice: (o: unknown) => Promise<unknown> } }).bluetooth
+  const real = api.requestDevice
+  try {
+    api.requestDevice = async () => {
+      throw new DOMException('User canceled the chooser', 'AbortError')
+    }
+    reset([])
+    const dealer = createDealer()
+    await dealer.connect()
+    expect(lines(dealer)).toEqual(['connect', 'chooser-canceled'])
+    expect([read(dealer).state, read(dealer).said]).toEqual(['idle', 'Not connected'])
+  } finally {
+    api.requestDevice = real
+  }
+})
+
 test('Connect asks the chooser first, with the name and service filters, and reaches connected', async () => {
   reset(PACED_10)
   rig.requests = []
@@ -962,9 +980,7 @@ test('SYNTHETIC: a lost link is logged', async () => {
   expect(lines(dealer)).toContain('link-lost')
 })
 
-test('SYNTHETIC: a canceled chooser and a failed connect are logged', async () => {
-  const api = (globalThis.navigator as unknown as { bluetooth: { requestDevice: (o: unknown) => Promise<unknown> } }).bluetooth
-  const real = api.requestDevice
+test('SYNTHETIC: a failed connect is logged', async () => {
   const realConnect = server.connect
   try {
     server.connect = async () => {
@@ -977,7 +993,6 @@ test('SYNTHETIC: a canceled chooser and a failed connect are logged', async () =
     expect(logOf(createDealer()).entries).toEqual([])
   } finally {
     server.connect = realConnect
-    api.requestDevice = real
   }
 })
 
@@ -987,6 +1002,27 @@ test('SYNTHETIC: a write that fails is logged', async () => {
   await advance(10)
   expect(lines(dealer)).toContain('send-failed MOTOR:START')
   rig.rejected.length = 0
+})
+
+test('SYNTHETIC: a write queued behind the lost link is logged, and nothing goes out', async () => {
+  const dealer = await connected(PACED_10, 100)
+  void dealer.start()
+  await advance(10) // the START is still in flight
+  void dealer.stop() // STOP waits its turn behind it
+  disconnect()
+  await advance(500)
+  expect(lines(dealer)).toContain('send-failed MOTOR:STOP')
+  expect(rig.writes).toEqual(['MOTOR:START'])
+})
+
+test('SYNTHETIC: a photo no second send can save logs the dropped stop', async () => {
+  const dealer = (await connected(PACED_10, 0, false)) as unknown as Dealer & {
+    photoTaken: (save: () => Promise<unknown>, neverSaves: () => boolean) => Promise<unknown>
+  }
+  rig.saver = () => void dealer.photoTaken(() => Promise.reject(new Error('no')), () => true).catch(() => {})
+  void dealer.start()
+  await advance(5_000)
+  expect(lines(dealer).filter((l) => l.startsWith('stop '))).toEqual(['stop dropped'])
 })
 
 test('SYNTHETIC: no photo after COMPLETE, a failed save and an unmount each log their reason', async () => {

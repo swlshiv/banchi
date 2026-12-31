@@ -104,6 +104,7 @@ import sqlite3
 import stat
 import sys
 import types
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
@@ -131,9 +132,11 @@ SHOP_TICKET = "synthetic-shop-ticket-" + "y" * 20
 OTHER_VALUE = "synthetic-other-0005"
 EVIL_VALUE = "synthetic-evil-0008"
 WORK_VALUE = "synthetic-work-0007"
-SECRETS = (TICKET_VALUE, SESS_B, SESS_2, OLD_VALUE, LOOK_VALUE, SHOP_TICKET, OTHER_VALUE, EVIL_VALUE, WORK_VALUE)
-
 PASSWORD = b"synthetic-keychain-password"
+# The Keychain password is a secret too: no output may hold it.
+SECRETS = (TICKET_VALUE, SESS_B, SESS_2, OLD_VALUE, LOOK_VALUE, SHOP_TICKET, OTHER_VALUE, EVIL_VALUE, WORK_VALUE,
+           PASSWORD.decode())
+
 WRONG_PASSWORD = b"synthetic-wrong-password"
 # The key Chrome derives from its Keychain password, written out here so the test does not
 # lean on the product's own derivation: PBKDF2-HMAC-SHA1, salt "saltysalt", 1003 rounds, 16 bytes.
@@ -816,6 +819,11 @@ def clipboard_without_ticket_refused() -> None:
         code, _text = session(ctx, "--clipboard")
         ok(code == 1, "a clipboard header with no ticket is refused with exit 1", f"exit {code}")
         ok(ctx.env.read_bytes() == before, "the refused clipboard writes nothing", "")
+    # A pair with a ticket beside a name that is no cookie name, or a value that is not printable ASCII.
+    for label, part in (("a name with a space", "bad name=1"), ("a value with a control character", "SessB=a\x01b")):
+        with fixture() as ctx:
+            code, _message = raised_code(lambda part=part: ctx.tcg_session.parse_header(f"{TICKET}={TICKET_VALUE}; {part}"))
+            ok(code == "clipboard_not_cookie", f"{label} is refused as no Cookie header", code)
 
 
 @case("e2")
@@ -1001,6 +1009,16 @@ def last_of_two_cookie_lines_is_the_one_written_and_read() -> None:
         ok(code == 0, "the write runs", f"exit {code}")
         ok(ctx.env.read_bytes() == expect, "the last cookie line is replaced and the first is kept", "")
         ok(envfile._parse(ctx.env).get(COOKIE) == header, "the parser returns the last cookie line's value", "")
+    # `.env` reading strips a quote at the end of a line, so a value that ends in one must not end the line.
+    with fixture() as ctx:
+        ctx.clipboard = f'{TICKET}={TICKET_VALUE}; SessB={SESS_B}"'
+        code, _text = session(ctx, "--clipboard")
+        ok(code == 0, "a header whose last value ends in a quote is saved", f"exit {code}")
+        ok(
+            envfile._parse(ctx.env).get(COOKIE) == f'SessB={SESS_B}"; {TICKET}={TICKET_VALUE}',
+            "the value that ends in a quote reads back whole from .env",
+            "",
+        )
 
 
 @case("F6")
@@ -1212,6 +1230,17 @@ def logon_redirect_and_401_on_either_host_stop_the_write() -> None:
                 f"exit {exit_code}",
             )
             ok(ctx.env.read_bytes() == before, f"{label} leaves .env unchanged", "")
+    # The logon redirect is an answer to read: the one sender must not follow it with the cookie.
+    with fixture():
+        from server import portal_http
+
+        with mock.patch.object(portal_http.net, "open") as opened:
+            portal_http.send(
+                urllib.request.Request("https://store.tcgplayer.com/synthetic"), timeout=1, max_bytes=10,
+                unreachable=lambda caught: caught, dropped=lambda: OSError(),
+            )
+        followed = opened.call_args.kwargs.get("follow_redirects")
+        ok(followed is False, "the portal sender does not follow a redirect", f"follow_redirects={followed}")
 
 
 @case("H3")

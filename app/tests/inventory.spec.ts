@@ -3009,6 +3009,7 @@ test('the Retire control carries a real accessible name, not only a hover title'
  * `.fill()` on the searchbox elsewhere in this file does not. */
 test('U undoes the newest sale, wherever the hand is', async ({ page }) => {
   const { store, sell, unsell } = sellableStore()
+  store.cards!['2/1'] = withCid(store.cards!, '2/1', 'thievul-cid') // a real id, so the sale has one to send
   const wire = await open(page, BOXES, store, () => PRICING,
     movesOnSale((undo) => (undo ? unsell('2/1') : sell('2/1'))))
 
@@ -3021,7 +3022,7 @@ test('U undoes the newest sale, wherever the hand is', async ({ page }) => {
   await page.keyboard.press('u')
 
   const sales = wire.filter((call) => call.path.endsWith('/sold'))
-  expect(sales.map((call) => call.body)).toEqual([{ cid: NO_CID }, { cid: NO_CID, undo: true }])
+  expect(sales.map((call) => call.body)).toEqual([{ cid: 'thievul-cid' }, { cid: 'thievul-cid', undo: true }])
   await expect(row.getByRole('button', { name: /^Mark Sold/ })).toBeVisible()
 })
 
@@ -3407,11 +3408,14 @@ const ACCEPTED = {
 /* A PRESS A LINE HIDES WHILE ITS MESSAGE STAYS HANDS ITS FOCUS ON. Under the keys sheet, a focus that drops reaches the page behind it. */
 test('the take-off press that its answer hides does not drop the focus to the page behind the open sheet', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
-  await open(page, BOXES, STORE, () => PRICING, SALE, { retire: () => masterPull(TAKE('offered')), takeOff: async () => ACCEPTED })
+  const { store } = sellableStore()
+  store.cards!['2/1'] = withCid(store.cards!, '2/1', 'thievul-cid')
+  const wire = await open(page, BOXES, store, () => PRICING, SALE, { retire: () => masterPull(TAKE('offered')), takeOff: async () => ACCEPTED })
   await pullForMasterSet(page)
   const toast = receiptToast(page)
   const press = toast.getByRole('button', { name: /take it off tcgplayer/i })
   await expect(press).toBeVisible()
+  expect(wire.find((call) => call.path.endsWith('/retire'))?.body, 'the retirement names the card it takes').toMatchObject({ cid: 'thievul-cid' })
   await page.keyboard.press('?')
   await expect(page.getByRole('dialog')).toBeVisible()
   await press.focus()
@@ -9087,26 +9091,31 @@ test('a Release refused after Cancel closed its confirm is said under its row', 
 })
 
 /* THE DETAILS PANE STANDS WHILE THE WALK MOVES, so what its correction control holds for one card is never drawn for the next. */
-async function openCorrectionOnThievul(page: Page) {
-  await open(page)
+async function openCorrectionOnThievul(page: Page): Promise<unknown[]> {
+  const sent: unknown[] = [] // the body of each correction write
+  const { store } = sellableStore()
+  store.cards!['2/1'] = withCid(store.cards!, '2/1', 'thievul-cid')
+  await open(page, BOXES, store)
   await expandAll(page)
   await page.route(/\/review\/2\/1\/catalog\?/, (route) =>
     route.fulfill({
       json: { box: 2, index: 1, game: 'pokemon', query: '', rows: [{ sku: '8925897', name: 'Adaptatron', set: 'Origins', number: '056/298', condition: 'Near Mint', market: '0.12' }], found: 1, truncated: false },
     }),
   )
-  await page.route(/\/inventory\/2\/1\/correct$/, (route) =>
-    route.fulfill({
+  await page.route(/\/inventory\/2\/1\/correct$/, (route) => {
+    sent.push(route.request().postDataJSON())
+    return route.fulfill({
       json: {
         position: '2/1', box: 2, index: 1, undone: false, sku: '8925897', condition: 'Near Mint', previous_sku: '8937370', released: {},
         restores_to: { sku: '8937370', condition: 'Near Mint', set_name: null, rarity: null, name: 'Thievul' },
         card: { ...CARDS['2/1'], sku: '8925897', name: 'Adaptatron' },
       },
-    }),
-  )
+    })
+  })
   await page.locator('.browse-row', { hasText: 'Thievul' }).first().click()
   await page.getByRole('button', { name: 'Wrong card?' }).click()
   await expect(page.locator('.card-correction').getByRole('button', { name: /Adaptatron/ })).toBeVisible()
+  return sent
 }
 
 async function walkToInteleon(page: Page) {
@@ -9124,9 +9133,10 @@ test('a search for the right card opened on one card is not left open on the nex
 })
 
 test('a corrected card does not lend its new name and SKU to the next card', async ({ page }) => {
-  await openCorrectionOnThievul(page)
+  const sent = await openCorrectionOnThievul(page)
   await page.locator('.card-correction').getByRole('button', { name: /Adaptatron/ }).click()
   await expect(page.locator('.card-correction-note')).toContainText('SKU 8925897')
+  expect(sent, 'the correction names the card it corrects').toEqual([expect.objectContaining({ cid: 'thievul-cid' })])
 
   await walkToInteleon(page)
 
