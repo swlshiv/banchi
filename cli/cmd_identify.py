@@ -1058,51 +1058,21 @@ def _record_card(writable, item: Item) -> None:
     # A CARD THAT ALREADY EXISTS KEEPS ITS CLAIMS: one may have been corrected during the read.
     if not item.capture.has_position or writable.inventory.cards.get(item.key) is not None:
         return
+    # EVERY VALUE IS THE SIDECAR'S RAW CLAIM: `record_capture` skips a None, so a sidecar that names
+    # no game leaves the record's game alone (D21's write-side-default prohibition).
+    claims = {name: getattr(item.capture, name) for name in master.CAPTURE_CLAIM_FIELDS}
+    # A LIST, NOT THE READER'S TUPLE: `to_payload` keeps a tuple and `parse` reads a list back, so
+    # the two would no longer be each other's inverse.
+    claims = {name: list(value) if isinstance(value, tuple) else value for name, value in claims.items()}
+    claims["photo"] = str(item.capture.photo)
     writable.inventory.record_capture(
-        # THE CLAIM LIST IS RESTATED HERE — the fourth restatement, and the one
-        # `store/master.py:CAPTURE_CLAIM_FIELDS` cannot reach, because this
-        # builds a `Card` rather than calling `allocate_capture`. Every value is
-        # the sidecar's raw claim: `record_capture` skips a None, so a sidecar
-        # that names no game leaves the record's game alone rather than writing
-        # a Pokemon into it, which is D21's write-side-default prohibition.
         master.Card(
             box=item.capture.box,
             index=item.capture.index,
-            # THE CARD'S NAME, AND THIS SITE IS THE ONE `store/master.py`
-            # CALLS "a seam to watch rather than a guarantee" (D172). A position
-            # the store has never seen is BORN here rather than at
-            # `allocate_capture` — an ordinary case — and `record_capture` refuses a nameless new card, so
-            # without this line `identify` over such a directory refuses outright.
-            #
-            # `item.photo_sha256` IS THE RIGHT VALUE AND NOT MERELY AN AVAILABLE
-            # ONE: it is `images.sha256_of(item.capture.photo)`, set for every item
-            # before the cache is consulted, which is exactly D172's definition —
-            # the sha256 of the photograph the store held when the id was issued,
-            # read off the disk. Free here; the digest is already computed.
+            # THE CARD'S NAME, born here for a position the store has never seen: `record_capture`
+            # refuses a nameless new card. The photograph's digest is D172's definition of it.
             cid=item.photo_sha256,
-            photo=str(item.capture.photo),
-            set_hint=item.capture.set_hint,
-            # LIST, NOT THE READER'S TUPLE, and this conversion is load-bearing
-            # rather than cosmetic. The claim is a set since D3 rung 1's
-            # amendment; `identify/sidecar.py:Capture` holds it as a tuple
-            # because that dataclass is frozen, and `store/master.py:Card` holds
-            # a LIST because `to_payload` calls `asdict` — which PRESERVES a
-            # tuple, so a tuple assigned here would be written to
-            # `inventory.json` as an array and reload as a list, leaving
-            # `to_payload` and `parse` no longer each other's inverse. Both
-            # dataclasses say so at the field. `record_capture` skips a falsy
-            # claim, so `None` still leaves the record's own claim alone.
-            metadata_finish=(
-                None
-                if item.capture.metadata_finish is None
-                else list(item.capture.metadata_finish)
-            ),
-            game=item.capture.game,
-            rarity_claim=(
-                None if item.capture.rarity_claim is None else list(item.capture.rarity_claim)
-            ),
-            product=item.capture.product,
-            note=item.capture.note,
+            **claims,
         )
     )
 
