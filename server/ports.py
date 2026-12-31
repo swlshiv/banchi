@@ -305,6 +305,18 @@ def notes_port(root: Path = REPO_ROOT) -> int:
     return dev_port(root) + NOTES_PORT_OFFSET
 
 
+# THE DEMO PREVIEW PORT. `make demo-preview` serves the built demo on it: 4173 (Vite's own
+# preview default) in the primary checkout, 4200-4499 elsewhere, on the same slot. Only the
+# Makefile reads it, so `app/devPort.ts` has no twin. 4200 up avoids the ports a browser refuses.
+PREVIEW_BASE_PORT = 4173
+PREVIEW_LOW = 4200
+
+
+def preview_port(root: Path = REPO_ROOT) -> int:
+    """The port `make demo-preview` serves on for this checkout."""
+    return _port(root, PREVIEW_BASE_PORT, PREVIEW_LOW)
+
+
 def agent_label(root: Path = REPO_ROOT) -> str:
     """The LaunchAgent's label for this checkout — `make launch-agent` installs under it.
 
