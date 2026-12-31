@@ -33,7 +33,8 @@ Plan: docs/specs/multi-game.md#12-the-printed-set-code (python)
   free read that name different sets.
 - A candidate set that the table does not name counts as a promo or bundle set. It can print the same code, and the
   free reader cannot see its stamp. So neither source settles beside it. It only narrows the offer to the named set
-  plus those sets. The order of a queued card's offer alone also reads `base_sets_without_code` (D23).
+  plus those sets. The order of a queued card's offer does not use this meaning: it moves down only the sets that
+  `promo_sets` names (D23).
 - A card that the person answered, or that holds a product, keeps it.
 - A card that resolves to one set reads neither.
 - The store keeps the code as `read_set_code`, and it keeps the free read in its saved answers. So a join, a send

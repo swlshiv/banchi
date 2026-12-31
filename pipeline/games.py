@@ -525,10 +525,15 @@ GAMES = (
             "VEN": "Vendetta",
             "RAD": "Radiance",
         },
-        # The sets that hold base cards and have no code above. A game with this line has named every
-        # base set, so a row of any other set is a promo or bundle card, and a queued card offers it
-        # after the base rows (`pipeline/join.py` `offer_order`). This line settles nothing.
-        "base_sets_without_code": ("Origins: Proving Grounds",),
+        # The promo and bundle sets. A queued card offers their rows after the other rows
+        # (`pipeline/join.py` `offer_order`). A set not named here keeps its place, so a new base set
+        # never moves down before somebody adds it. This line settles nothing.
+        "promo_sets": (
+            "Riftbound Judge Promotional Cards",
+            "Riftbound Organized Play Promotional Cards",
+            "Riftbound Promotional Cards",
+            "Secret Garden",
+        ),
         # The set of an accepted free read breaks a set tie, under the same limits as the printed
         # code (D333). A game without this line asks, until that is measured for it.
         "accepted_read_breaks_set_tie": True,

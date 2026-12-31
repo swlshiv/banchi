@@ -1513,12 +1513,9 @@ def offer_order(
     that agrees with that claim or the set hint leads, whichever group holds it (D23).
 
     For the queue's offer alone: the catalog search orders by `claim_matches`, and never by set."""
-    entry = games.get(card.game)
-    uncoded = entry.get("base_sets_without_code")
-    # Empty for a game whose set table is partial: nothing there says which set is a promo.
-    base = set() if uncoded is None else {
-        setnames.fold(name) for name in (*entry["set_aliases"].values(), *uncoded)
-    }
+    # Only a set the game names as a promo or bundle set moves down. An unknown set may be a new
+    # base set, so it keeps the export's order.
+    promos = {setnames.fold(name) for name in games.get(card.game).get("promo_sets", ())}
     by_name = set(name_matched)
 
     def key(row: tcgcsv.Row):
@@ -1527,7 +1524,7 @@ def offer_order(
             -claimed if card.rarity_claim else 0,
             str(row[tcgcsv.SKU_COLUMN]) not in by_name,
             -claimed,
-            bool(base) and setnames.fold(row.get(tcgcsv.SET_COLUMN, "")) not in base,
+            setnames.fold(row.get(tcgcsv.SET_COLUMN, "")) in promos,
             not _in_claimed_finish(row, card),
         )
 
