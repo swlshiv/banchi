@@ -16,16 +16,17 @@ import type { CardAim, MasterTakeOff, TakeOffOffer } from './types'
  * the press runs it waits (`holdToast`), and the answer then stands for a full receipt's time.
  *
  * THE SAME LINE MAKES ROOM FOR A CORRECTION (D252), on the refusal that says how many live copies
- * may have to come down (`offerTakeOff`). `room` chooses that press and its words. */
+ * must come down (`offerTakeOff`). `room` chooses that press and its words. */
 
 /** A refusal that carries take-offs, as a toast with one press for each listing. False, and no
- *  toast, for any other failure. The refusal stays until it is closed, so its presses do too. */
-export function offerTakeOff(err: unknown, title: string): boolean {
+ *  toast, for any other failure. The refusal stays until it is closed, so its presses do too.
+ *  A `title` that speaks of a number takes it from the offers. */
+export function offerTakeOff(err: unknown, title: string | ((copies: number) => string)): boolean {
   const offers = (describeFailure(err).data as { take_offs?: TakeOffOffer[] } | undefined)?.take_offs
   if (offers === undefined) return false
   const toastId = { current: 0 }
   toastId.current = toastOnce({
-    ...refusalToast(err, title),
+    ...refusalToast(err, typeof title === 'string' ? title : title(offers.reduce((sum, offer) => sum + offer.copies, 0))),
     /* One toast for these listings: the same refusal again takes its place, so no second press piles up. */
     about: `take-off ${offers.map((offer) => offer.sku).join(' ')}`,
     extra: offers.map((offer) => (

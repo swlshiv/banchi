@@ -94,7 +94,6 @@ from server import tcg_export  # noqa: E402
 from server import tcg_import  # noqa: E402
 from server.pipeline_routes import PipelineRefusal, json_line as _json_line  # noqa: E402
 from store import Store, files, master, postings, sendclaims  # noqa: E402
-from store import orders as order_store  # noqa: E402
 from store import clock as store_clock  # noqa: E402
 from store.submissions import proc_start  # noqa: E402
 
@@ -3929,64 +3928,35 @@ def waiting_take_off_says(sku: str, then: str) -> Optional[str]:
     return f"{where} Open Pricing{after}, so Banchi can check TCGplayer. Once it has, {then}."
 
 
-class Room(NamedTuple):
-    """What a correction weighs for one SKU (`correction_room`)."""
+def may_be_live(sku: str, listing, store) -> Tuple[int, List[dict]]:
+    """The copies of `sku` that may be live now, which a correction must leave cards for, and the
+    receipts of the sends not read since. It is the last reading's `live` and `unchecked_sent`, less
+    what orders placed after the latest reading took, floored at 0 after the sum.
 
-    may_be_live: int  # copies that may be live now, which the cards that stay must cover
-    held: int  # copies on hand that orders hold, so none of them stays
-    unpulled: int  # of `held`, copies of shipped orders with no card pulled
-    unchecked: List[dict]  # the receipts of the sends not read since
-
-
-def correction_room(sku: str, listing, store) -> Room:
-    """What a correction of one card of `sku` must leave cards for (D252).
-
-    WHAT MAY BE LIVE is the last reading's `live` and `unchecked_sent`, less what orders placed
-    after the latest reading took, floored at 0 after the sum. WHAT ORDERS HOLD is the send's own
-    count of bought copies (`Ledger.bought`): each copy an open order owes, and each copy of a
-    shipped order whose card is neither pulled nor marked sold.
-
-    AN ORDER AFTER THE READING takes each card pulled for it, each copy it owes, open or shipped,
-    and each card marked sold that stands for one of its copies. A copy it takes with no card off
-    the shelf is held too, so it counts once. A copy filled by hand or stood down with no card takes
-    nothing off, since its card still reads as on the shelf. A MARK GOES TO AN ORDER THE READING
-    HOLDS FIRST: nothing records whose card a mark was, and that order's card has left already. A
-    mark that no order takes lowers nothing: the mark does not lower TCGplayer's quantity (D100),
-    and a sale made there shows at the next reading."""
-    unchecked, records = (0, []) if listing is None else unchecked_sent(sku, listing, store.send_claims)
-    live = 0 if listing is None else int(listing.live)
-    read_at = None if listing is None else listing.live_as_of
+    AN ORDER TAKES OFF ONLY WHAT NO LONGER STAYS (`Ledger.order_sales`, the send's own reading): each
+    card pulled for it, each copy it owes before its cards go out, and each copy that a card marked
+    sold stands for. A copy filled by hand, shipped or stood down with no such card takes nothing
+    off, since its card still reads as on the shelf. A mark that no order's copy takes lowers nothing
+    either: the mark does not lower TCGplayer's quantity (D100), and a sale made there shows at the
+    next reading."""
+    unchecked, records = unchecked_sent(sku, listing, store.send_claims)
     # A READING THAT LEAVES THE FIGURE AS IT WAS moves no `live_as_of`, so the later time counts.
-    since = max(filter(None, map(store_clock.parse, (read_at, pipeline_routes._live_read_at(sku)))), default=None)
+    since = max(
+        filter(None, map(store_clock.parse, (listing.live_as_of, pipeline_routes._live_read_at(sku)))),
+        default=None,
+    )
     if since is None:
         # NEVER READ: only an order placed after the oldest of those sends can have bought a copy of one.
         since = min(filter(None, (store_clock.parse(record.get("at")) for record in records)), default=None)
-    reading = Reading([], store)
-    lines = reading.order_lines.get(sku, {})
-    ledger, inventory = store.ledger, store.inventory
-    # ONLY AN ORDER SURELY PLACED AFTER THE READING is not in its figure already.
-    after: Set[str] = set() if since is None else {
-        key for key in lines if (store_clock.earliest_moment(ledger.orders[key].placed_at) or since) > since
-    }
-    sold = functools.partial(resolve._sold_marks, inventory, sku)
-    before = ledger.bought(
-        sku,
-        None,
-        sold,
-        {key: quantity for key, quantity in lines.items() if key not in after},
-        lambda: reading.pulled,
-        functools.partial(resolve._captured, inventory, sku, None),
-    )
-    sales = ledger.order_sales(sku, lines, None, lambda: reading.pulled, sold) if lines else []
-    later = [sale for sale in sales if sale.order.key in after]
-    # THE MARKS NO ORDER BEFORE THE READING TAKES are the later orders'.
-    spare = max(0, sum(sale.marked for sale in sales) - len(before.marks))
-    held_later = sum(sale.owed + sale.named for sale in later)
-    taken = sum(len(sale.pulled) for sale in later) + held_later + spare
-    unpulled = sum(sale.named for sale in later) + sum(
-        count for order, count in before.orders if order_store.has_gone_out(order.status)
-    )
-    return Room(max(0, live + unchecked - taken), before.copies + held_later, unpulled, records)
+    taken = 0
+    if since is not None:
+        # ONLY AN ORDER SURELY PLACED AFTER THE READING is not in its figure already.
+        taken = sum(
+            len(sale.pulled) + sale.owed + sale.marked
+            for sale in Reading([], store).order_sales(sku, since)
+            if (store_clock.earliest_moment(sale.order.placed_at) or since) > since
+        )
+    return max(0, int(listing.live) + unchecked - taken), records
 
 
 def unchecked_sent(sku: str, listing, claims) -> Tuple[int, List[dict]]:
@@ -3996,8 +3966,7 @@ def unchecked_sent(sku: str, listing, claims) -> Tuple[int, List[dict]]:
     been read past the send's wait (`_take_back_after`: a downloaded file waits twice). A check that
     held the SKU back kept the stored figure and names no reading of it, so the copies it credited
     still count. The next store-wide read that reads the SKU counts them. A store-wide read reads
-    only the SKUs its export has a row for. Such a read counts for a downloaded file that one check
-    has read too, so with no sign-in a later read on the Runs screen ends the wait.
+    only the SKUs its export has a row for.
     """
     copies = 0
     records: List[dict] = []
@@ -4011,8 +3980,8 @@ def unchecked_sent(sku: str, listing, claims) -> Tuple[int, List[dict]]:
         unfound = sent - (_credited(record, sku, sent) if checked else 0)
         if unfound <= 0:
             continue
-        counted = (check.get("read_at") or record.get("checked_at")) if checked else None
-        read = max(filter(None, map(store_clock.parse, (listing.live_as_of, store_read, counted))), default=None)
+        counted = (check.get("read_at") or record.get("checked_at")) if checked else store_read
+        read = max(filter(None, map(store_clock.parse, (listing.live_as_of, counted))), default=None)
         due = _take_back_after(record)
         if read is None or (due is not None and read < due):
             copies += unfound
@@ -5370,11 +5339,10 @@ def do_master_take_off(box: int, index: int, payload: dict) -> dict:
 
     `leaving` is the other press (D252): the card is on hand, and `leaving` cards of its SKU are to
     be corrected away. The size is then live less what stays: the copies on hand, less `leaving`,
-    less those orders hold (`correction_room`). The button that pressed it named a listing (`sku`) and
-    a number (`copies`): the press takes nothing off another listing, and never more copies than
-    named. At 0 or below it answers `matches` only where what may be live now lets the correction
-    through, and refuses `take_off_uncounted` where it does not. Inside the publish wait of the SKU it
-    sends nothing (`take_off_price_not_current`): the row would carry the old price back.
+    less those open orders hold. The button that pressed it named a listing (`sku`) and a number
+    (`copies`): the press takes nothing off another listing, and never more copies than named.
+    At 0 or below it answers `matches` only where what may be live (`may_be_live`) now lets the
+    correction through, and refuses `take_off_uncounted` where it does not.
     """
     card = Store().read().inventory.aimed_card(box, index, payload.get("cid"))
     leaving, copies = payload.get("leaving"), payload.get("copies")
@@ -5420,7 +5388,7 @@ def _offer_changed() -> PipelineRefusal:
 
 
 def _uncounted(sku: str) -> PipelineRefusal:
-    """The correction judges by what may be live (`correction_room`), and the live read left that above
+    """The correction judges by what may be live (`may_be_live`), and the live read left that above
     what stays: the listing was sent from here too recently for the read to count, or the read has
     no count for it. Answering `matches` would send the person back to the same refusal and the same button."""
     sent = store_clock.parse(cmd_reprice.published_recently().get(sku))
@@ -5469,29 +5437,18 @@ def _master_take_off(
     down = snapshot.stood_down()
     on_hand = len(inventory.copies_backing(sku, down))
     if leaving is not None:
-        # What stays for sale once the cards have left, less what orders hold.
-        room = correction_room(sku, inventory.listings.get(sku), snapshot)
-        on_hand -= leaving - (card.key in down) + room.held
+        # What stays for sale once the cards have left, less what open orders hold.
+        on_hand -= leaving - (card.key in down) + snapshot.ledger.open_quantity(sku)
     size = min(held, held - on_hand - cmd_emit._sold_since(inventory, sku, as_of))
     if size <= 0:
         if leaving is not None:
+            entry = inventory.listings.get(sku)
             # The correction's own test: a stay below zero asks no more of what may be live than zero does.
-            if room.may_be_live > max(on_hand, 0):
+            if entry is not None and may_be_live(sku, entry, snapshot)[0] > max(on_hand, 0):
                 raise _uncounted(sku)
             return {"take_off": _room_take(TAKE_MATCHES, sku)}
         _, card = _master_card(box, index)
         return {"take_off": dict(_master_state(snapshot, card), state=TAKE_MATCHES, press=False, excess=0)}
-    # THE ROW CARRIES THE EXPORT'S PRICE, and the export can show the old one for a while after a
-    # publish (D273). A press before a correction can wait, so it writes no old price back.
-    published = None if leaving is None else store_clock.parse(cmd_reprice.published_recently().get(sku))
-    if published is not None:
-        raise PipelineRefusal(
-            HTTPStatus.CONFLICT,
-            "take_off_price_not_current",
-            f"Banchi sent this listing to TCGplayer in the last {cmd_reprice.PUBLISH_LAG_S // 60} minutes, so "
-            f"TCGplayer may still show its old price, and a take-off would put that price back. Nothing was "
-            f"sent. Try again after {clock(published + _lag())}.",
-        )
     # THE YES WAS FOR THE NUMBER ON THE BUTTON. The fresh read above is now the store's, so the
     # next refusal of the change offers the new number.
     if copies is not None and size > copies:
