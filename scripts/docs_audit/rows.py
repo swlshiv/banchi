@@ -275,12 +275,11 @@ ROWS: Tuple[AuditRow, ...] = (
     # green, the run exits 0, and the `check dispatch` row is simply absent, which is the exact
     # silent shrinkage the row exists to catch, one level up. A detector cannot detect its own
     # absence, and no reconciliation added here can close it, because the reconciler would need
-    # the same single entry nothing vouches for. What catches it is `--self-test`, whose last
-    # case calls `check_dispatch()` directly and asserts the table names every check, and
-    # `--self-test` runs by hand, on no gate. So this line is the root of the recursion:
-    # unwiring anything else fails the commit, and unwiring THIS fails nothing automatic.
-    # docs/debts/ records it under the entry that shipped the row; do not delete it on the
-    # strength of the audit staying green.
+    # the same single entry nothing vouches for. What catches it is `--self-test`, which calls
+    # `check_dispatch()` directly and asserts the table names every check. CI runs it (`make
+    # audit-self-test`) on a branch that edits the audit's code. So this line is the root of
+    # the recursion: unwiring anything else fails the commit, and unwiring THIS fails only
+    # that CI job. Do not delete it on the strength of the audit staying green.
     #
     # TIER 2: `check_dispatch` reads the package's own source with `ast`, not the tree it
     # audits, so it costs the same in commit and CI mode and gates nothing that a session
