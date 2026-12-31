@@ -1050,8 +1050,11 @@ test('a take-off offered on a refused answer says to answer again', async ({ pag
     }),
   )
   await page.locator('.review-candidates .review-candidate').first().click()
-  // Found by the server's sentence, which stays on the toast after its press has gone.
-  const toast = page.locator('.bn-toast', { hasText: 'TCGplayer still shows that copy live.' })
+  // Found by the title, which stays on the toast after its press has gone.
+  const toast = page.locator('.bn-toast', { hasText: 'The answer was not saved' })
+  await expect(page.locator('.review-refusal'), 'scope: the notice says the refusal').toContainText('TCGplayer still shows that copy live.')
+  await expect(toast.getByRole('button', { name: 'Take 1 Copy Off TCGplayer' }), 'scope: the toast offers the press').toBeVisible()
+  await expect(toast, 'the toast says again what the notice beside it says').not.toContainText('TCGplayer still shows that copy live.')
 
   // A fresh read may take nothing off, so the title never says that a copy must come down.
   await expect(toast).toContainText('The answer was not saved')
@@ -1063,28 +1066,47 @@ test('a take-off offered on a refused answer says to answer again', async ({ pag
 
 test('a refused group offers its take-off of two copies under a title that fits them', async ({ page }) => {
   await open(page, [uniform(1), uniform(2)])
-  const offer = {
-    box: 2, index: 2, cid: 'c2'.repeat(32), sku: '9100001', name: 'Ezreal', set_name: 'Origins', number: '056/298',
-    leaving: 2, copies: 2, then: 'answer again',
-  }
+  /* Four listings. The first two share a name, a set and a number, so only the condition and the place part them. */
+  const offer = (index: number, over: Record<string, unknown>) => ({
+    box: 2, index, cid: `c${index}`.repeat(32), sku: `910000${index}`, name: 'Ezreal', set_name: 'Origins', number: '056/298',
+    condition: 'Near Mint', place: `Box 2, Card ${index}`, leaving: 1, copies: 1, then: 'answer again', ...over,
+  })
+  const offers = [
+    offer(1, { copies: 2, leaving: 2 }),
+    offer(2, { condition: 'Near Mint Foil' }),
+    offer(3, { name: 'Poro Herder', number: '061/298' }),
+    offer(4, { name: 'Calm Rune', number: '064/298' }),
+  ]
+  const message = '2 of 2 cards refused, so the whole group is refused and nothing was written.'
   await page.route(/\/group-answer$/, (route) =>
-    route.fulfill({
-      status: 409,
-      json: {
-        error: {
-          code: 'group_entry_refused',
-          message: '2 of 2 cards refused, so the whole group is refused and nothing was written.',
-          data: { stale: false, take_offs: [offer] },
-        },
-      },
-    }),
+    route.fulfill({ status: 409, json: { error: { code: 'group_entry_refused', message, data: { stale: false, take_offs: offers } } } }),
   )
+  await setViewport(page, { width: 1440, height: 800 })
   await page.getByRole('button', { name: /Answer all 2 together/i }).click()
   await page.locator('.review-group-confirm').click()
   const toast = page.locator('.bn-toast', { has: page.getByRole('button', { name: /Take 2 Copies Off TCGplayer/ }) })
 
   await expect(toast, 'a refused group offers no press for its take-off').toBeVisible()
   await expect(toast, 'the title speaks of one copy where two must come down').not.toContainText(/\bA copy must\b/)
+  await expect(page.locator('.review-refusal'), 'scope: the notice says the refusal').toContainText(message)
+  await expect.soft(toast, 'the toast says again what the notice beside it says').not.toContainText(message)
+  await settleAnimations(page)
+  await expect.soft(toast.locator('.bn-toast-title'), 'the title is off the screen').toBeInViewport({ ratio: 1 })
+  await expect.soft(toast.locator('.bn-toast-close'), 'the close press is off the screen').toBeInViewport({ ratio: 1 })
+
+  const lines = toast.locator('.bn-toast-line-state:not([data-off])')
+  await expect(lines, 'scope: one line for each listing').toHaveCount(4)
+  await expect.soft(lines.nth(0), 'the first press does not name its condition').toContainText('Near Mint')
+  await expect.soft(lines.nth(0), 'the first press does not name its card place').toContainText('Box 2, Card 1')
+  await expect.soft(lines.nth(1), 'the second press does not name its condition').toContainText('Near Mint Foil')
+  await expect.soft(lines.nth(1), 'the second press does not name its card place').toContainText('Box 2, Card 2')
+  /* A dot that stands before the first fact opens a line when the card line wraps. */
+  await expect.soft(toast.locator('.bn-cardline-facts > .bn-sep'), 'a second line of a card starts with a dot').toHaveCount(0)
+  const ink = (part: string) => lines.nth(0).locator(part).first().evaluate((node) => getComputedStyle(node).color)
+  await expect(lines.nth(0).locator('.bn-cardline-finish'), 'scope: the condition is drawn').toBeVisible()
+  expect.soft(await ink('.bn-cardline-finish'), 'the condition is not in the ink of the card name, so the dark toast hides it').toBe(
+    await ink('.bn-cardline-name'),
+  )
 })
 
 test('a refusal with no card on screen stands above the panel and covers none of it', async ({ page }) => {

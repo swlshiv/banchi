@@ -2471,19 +2471,24 @@ def check_correct_answer_waits_for_live(checks: Checks) -> None:
             return capture_server.do_correct_answer(6, 1, {"sku": new_sku, "cid": cid_at(6, 1)})
 
         _code, said = _refusal_text(correct) or ("", "")
-        card = Store().read().inventory.cards["6/1"]
-        checks.ok(bool(card.set_name and card.number), "scope: the card has a set and a number to tell it by")
+        inventory = Store().read().inventory
+        card = inventory.cards["6/1"]
+        checks.ok(
+            bool(card.set_name and card.number and card.condition),
+            "scope: the card has a set, a number and a condition to tell it by",
+        )
         checks.equal(
             _refusal_data(correct).get("take_offs"),
             [
                 {
                     "box": 6, "index": 1, "cid": cid_at(6, 1), "sku": old_sku, "name": card.name or "",
-                    "set_name": card.set_name, "number": card.number,
+                    "set_name": card.set_name, "number": card.number, "condition": card.condition,
+                    "place": join.said_place(inventory, 6, 1),
                     "leaving": 1, "copies": 1, "then": "correct again",
                 }
             ],
-            "signed in, the refusal offers one press that names the listing, the card's set and number, "
-            "the copies and the act",
+            "signed in, the refusal offers one press that names the listing, the card's set, number, "
+            "condition and place, the copies and the act",
         )
         checks.ok(
             "Take 1 Copy Off TCGplayer" in said and "next visit to Pricing" in said,
@@ -3241,15 +3246,28 @@ def _group_answer_sent_copies(checks: Checks) -> None:
             _disputed_card(
                 box, old, new, reason=routing.FREE_READER_DISAGREES, offers_disputed=False, pushed=1, live=1,
             )
-        offers = _refusal_data(
-            lambda: capture_server.do_review_group_answer(
+        def both():
+            return capture_server.do_review_group_answer(
                 {"answers": [member(88, "7800011"), member(89, "7800012")]}
             )
-        ).get("take_offs") or []
+
+        offers = _refusal_data(both).get("take_offs") or []
         checks.equal(
             sorted((offer["sku"], offer["box"], offer["copies"], offer["then"]) for offer in offers),
             [("7800001", 88, 1, "answer again"), ("7800002", 89, 1, "answer again")],
             "a group that waits on two listings offers one press for each",
+        )
+        _code, said = _refusal_text(both) or ("", "")
+        inventory = Store().read().inventory
+        checks.ok(
+            all(join.said_place(inventory, box, 1) in said for box in (88, 89)),
+            "and the group refusal names the card of each listing",
+            f"said: {said!r}",
+        )
+        checks.equal(
+            said.count("reads TCGplayer first"),
+            1,
+            "and it says how the press works once, not once for each listing",
         )
 
     # Two members whose old copies are one SKU share its pool, so what each one releases

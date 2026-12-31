@@ -8466,6 +8466,17 @@ def check_tcg_import_post_retries_only_what_was_never_sent(checks: Checks) -> No
             f"got {got!r} {caught!r} status {getattr(caught, 'status', None)}, "
             f"{len(wire.requests)} requests, pauses {wire.pauses}",
         )
+        checks.ok(
+            str(status) in str(caught) and "/admin" not in str(caught),
+            f"HTTP {status}: the sentence a screen draws names the status and no server path",
+            f"said: {str(caught)!r}",
+        )
+    got, caught, wire = post([(302, b"", {"Location": "https://elsewhere.example.test/away"}), accepted])
+    checks.ok(
+        getattr(caught, "code", None) == "tcg_unexpected_redirect" and "/admin" not in str(caught),
+        "a redirect away from the login page is refused in a sentence with no server path",
+        f"got {got!r} {caught!r}",
+    )
     for drop in (
         TimeoutError("simulated: no answer after send"),
         http.client.RemoteDisconnected("simulated: closed without a response"),

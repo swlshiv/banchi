@@ -14475,6 +14475,28 @@ test('a take-off that is refused says why', async ({ page }) => {
   await expect(takeOffLines(page), 'the toast does not say why nothing came off').toContainText('TCGplayer shows no price for this card')
 })
 
+test('a tall take-off toast stays in the window, and its words scroll to the last press', async ({ page }) => {
+  const offers = [1, 2, 3, 4].map((index) =>
+    ROOM({ sku: `893737${index}`, copies: index, place: `Box 2, Card ${index}`, condition: 'Near Mint' }),
+  )
+  const message = 'This card is on a TCGplayer listing that may show more copies than would stay here. '.repeat(16)
+  await open(page, BOXES, STORE, () => PRICING, SALE, { correct: () => stillLive(offers, message), catalog: ADAPTATRON_LOOKUP })
+  await setViewport(page, { width: 1440, height: 800 })
+  await pickAdaptatron(page)
+  const toast = refusedCorrection(page)
+  const last = toast.getByRole('button', { name: 'Take 4 Copies Off TCGplayer' })
+  await expect(last, 'scope: the fourth listing has its press').toBeAttached()
+  await settleAnimations(page)
+
+  await expect.soft(toast.locator('.bn-toast-title'), 'the title is off the screen').toBeInViewport({ ratio: 1 })
+  await expect.soft(toast.locator('.bn-toast-close'), 'the close press is off the screen').toBeInViewport({ ratio: 1 })
+  await expect.soft(last, 'scope: the toast is tall enough to need a scroll').not.toBeInViewport()
+  /* The wheel, as a person turns it: a clipped box takes no wheel. */
+  await toast.locator('.bn-toast-title').hover()
+  await page.mouse.wheel(0, 4000)
+  await expect(last, 'the words do not scroll to the last press').toBeInViewport({ ratio: 1 })
+})
+
 test('the same refusal twice leaves one take-off toast',async ({ page }) => {
   let refusals = 0
   await open(page, BOXES, STORE, () => PRICING, SALE, {
