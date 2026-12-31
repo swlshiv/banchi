@@ -858,7 +858,9 @@ test('a dealing stop with nothing past the lens runs out of cards and offers no 
   await expect(start).toBeEnabled({ timeout: 5_000 })
   await start.click()
   // six empty pushes, each a COMPLETE and then the wait for a landing; the cap is well above that
-  await expect(page.locator('.capture-controls').getByText('Out of cards after 0', { exact: true })).toBeVisible({ timeout: 30_000 })
+  // a card that lay there when motion was armed hides every push, so a run of none says what to do about one
+  const out = 'Out of cards after 0. If a card is on the stand, take it off, then press Re-baseline.'
+  await expect(page.locator('.capture-controls').getByText(out, { exact: true })).toBeVisible({ timeout: 30_000 })
   expect((await writes(page)).filter((w) => w === 'MOTOR:START')).toHaveLength(6)
   await expect(page.locator('.capture-stage-warn[role="alert"]').filter({ hasText: 'empty stand' })).toHaveCount(0)
 })
@@ -959,7 +961,8 @@ test('the saved dispenser log says for each push how far the picture moved and w
 
 /* A STAND THAT DIFFERS FROM THE ARMED BASELINE is said in the open at a Start. The baseline may itself hold a card,
  * so the words claim none, and the line's own Re-baseline clears it. That button is off while the dispenser deals or a
- * Start waits, and the line says so: a press then could make a dealt card the empty picture. */
+ * Start waits, and the line says so: a press then could make a dealt card the empty picture. Those words do not make
+ * the line taller, since it lies over the camera view. */
 const STANDS = {
   empty: 'Start with empty on the stand does not ask to clear it',
   laid: 'Start with a card on the stand asks to clear it',
@@ -967,6 +970,7 @@ const STANDS = {
 } as const
 for (const [stand, title] of Object.entries(STANDS)) {
   test(title, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
     // the push gets no reply: the 5 s of silence and the 1 s a stopped push is waited for must not end what is read here
     await stretchWaits(page, 1_000, 5_000)
     await ready(page, true, false, [[]])
@@ -993,27 +997,40 @@ for (const [stand, title] of Object.entries(STANDS)) {
       await expect(warn).toHaveCount(0)
       return
     }
-    await expect(warn, 'nothing says the stand has changed').toBeVisible({ timeout: 5_000 })
-    await expect(warn).toContainText('Clear the stand, then press Re-baseline.')
-    await expect(warn, 'the line claims a card the stand may not hold').not.toContainText(/card/i)
-    const again = warn.getByRole('button', { name: 'Re-baseline' })
-    const waits = 'The button waits for the dispenser to stop.'
+    // found by its press, not by its words, so a line that stops naming the stand still has its height and button read
+    const line = page.locator('.capture-stage-warn[role="alert"]:not(.is-stacked)').filter({ has: page.getByRole('button', { name: 'Re-baseline' }) })
+    await expect(line, 'nothing says the stand has changed').toBeVisible({ timeout: 5_000 })
+    const again = line.getByRole('button', { name: 'Re-baseline' })
+    const clear = 'Clear the stand, then press Re-baseline.'
+    const waits = 'Stop the dispenser first.'
     await expect(again, 'the line can be pressed while the dispenser deals').toBeDisabled()
-    await expect(warn, 'the line does not say why its button is off').toContainText(waits)
+    await expect.soft(line, 'the line does not say why its button is off').toContainText(waits)
+    // "press Re-baseline" waits for the stop, but the line still says at the Start what is wrong
+    await expect.soft(line, 'the line does not name the stand while the dispenser deals').toContainText(/the stand/i)
+    await expect.soft(line, 'the line claims a card the stand may not hold').not.toContainText(/card/i)
+    const height = async () => {
+      await afterPaint(page)
+      return Math.round((await line.boundingBox())!.height)
+    }
+    await line.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished))) // its entrance moves the box
+    const dealing = await height()
     await control(page, 'Stop dispenser').click()
     if (stand === 'laid') {
       // the stopped push has had no word yet, so a Start now waits for it; a second press takes it back
       await start.click()
       await expect(start).toHaveAttribute('data-busy', 'waiting', { timeout: 5_000 })
       await expect(again, 'the line can be pressed while a Start waits').toBeDisabled({ timeout: 2_000 })
-      await expect(warn).toContainText(waits)
+      await expect.soft(line).toContainText(waits)
       await start.click()
       await expect(start).not.toHaveAttribute('data-busy', { timeout: 5_000 })
     }
     await expect(again, 'the line stayed off after the dispenser stopped').toBeEnabled({ timeout: 5_000 })
-    await expect(warn, 'the line still says it waits').not.toContainText(waits)
+    await expect.soft(line, 'the line still says it waits').not.toContainText(waits)
+    await expect.soft(line, 'the stopped line does not say what to do').toContainText(clear)
+    await expect.soft(line, 'the stopped line claims a card the stand may not hold').not.toContainText(/card/i)
+    expect.soft(dealing, 'the line is taller while the dispenser runs, over the camera view').toBe(await height())
     await again.click()
-    await expect(warn, 'the line stayed after its own Re-baseline').toHaveCount(0)
+    await expect(line, 'the line stayed after its own Re-baseline').toHaveCount(0)
   })
 }
 
