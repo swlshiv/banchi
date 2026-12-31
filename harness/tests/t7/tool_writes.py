@@ -4,7 +4,7 @@ Part of `harness/tests/t7_store_and_seams.py` (one verdict). `CHECKS` is this gr
 the order `CHECK_ORDER` runs them.
 
 Runs `scripts/demo-photos.py`, `scripts/demo-histories.py`, `scripts/catalog-refresh.py` and
-`scripts/catalog-image-mirror.py` over throwaway folders only (D15, D295). Every network call is a
+`scripts/catalog-image-mirror.py` over throwaway folders only (D15). Every network call is a
 stand-in. A full disk is `harness/tests/home.py` `full_disk`.
 `scripts/catalog-index-selftest.py` holds the index build.
 """
