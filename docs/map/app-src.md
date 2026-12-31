@@ -313,7 +313,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D225`, `D214`
 - `app/src/money.ts` — A DOLLAR AMOUNT, SAID THE SAME WAY EVERYWHERE — `money`, `roundsToNothing` and `paysUnderACent`.
   - Decisions: `D221`, `D33`
-- `app/src/motion.ts` — Gate C's auto-capture: a pure MotionMachine (settle, novelty, card presence, deferring refractory) under a thin DOM sampler that feeds it one `64x36` luma grid per decoded frame.
+- `app/src/motion.ts` — Gate C's auto-capture: a pure MotionMachine (settle, novelty, card presence, the shake that is no card, deferring refractory) under a thin DOM sampler that feeds it one `64x36` luma grid per decoded frame.
   - Decisions: `D81`, `D131`, `D84`, `D144`, `D13`, `D19`
 - `app/src/orderBatch.ts` — One batch of the order fetch (every status, unmoved held orders skipped), stored and its buyers named: the step Orders loops and the Send card presses once (`D273`).
   - Decisions: `D193`, `D273`
@@ -333,6 +333,8 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D54`, `D277`, `D9`, `D16`, `D86`
 - `app/src/reasons.ts` — The review queue's fourteen reason codes and their human labels, in one file because TWO screens read them — #/review works them in order, and #/inventory's card panel says whether the selected card has an open question.
   - Decisions: `D3`, `D23`, `D35`, `D37`, `D4`, `D16`
+- `app/src/reviewSaves.ts` — The saves Review has pressed and the store has not answered, held at module level so they outlive the screen: each goes out in the screen's write line, a save with no answer is sent once more, and a save that fails with no screen up is kept for the next one.
+  - Decisions: `D329`
 - `app/src/revenueMath.ts` — The gross arithmetic `Revenue.tsx` draws, moved out unchanged so a test can call it: `salesOf` turns orders into sales, `sum` adds their gross.
   - Decisions: `D214`, `D298`, `D225`
 - `app/src/runHandoff.ts` — The one module that reads or writes the run scope carried from #/inventory to #/runs — key `banchi.run-scope`, D27's carve-out.

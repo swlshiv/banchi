@@ -101,7 +101,7 @@ name, since grouping by person is the buyer's job. Search matches the ship-to na
 `shippingAddress.recipientName` as `ship_to` (measured on a live detail, key names only) and drops the rest of
 that object. The search summary is not read for it, so a known order that is skipped as already detailed gets
 its ship-to from the Export Shipping read. The Fulfiller's packing screen leads with the ship-to name and shows
-the buyer after it when they differ. The public demo clears `ship_to` (D295's mirror).
+the buyer after it when they differ. The public demo clears `ship_to` (`docs/specs/demo.md` §13).
 
 ### What would reopen this
 

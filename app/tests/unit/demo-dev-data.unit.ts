@@ -1,5 +1,5 @@
 // Protects: `VITE_DEMO=1 npm --prefix app run dev` serves the recorded demo and its photographs, with no install step first.
-// Governs: `app/demoSplit.ts` `demoSplit` (its dev-server half), D295
+// Governs: `app/demoSplit.ts` `demoSplit` (its dev-server half)
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createServer, type AddressInfo } from 'node:net'
 import { dirname, resolve } from 'node:path'

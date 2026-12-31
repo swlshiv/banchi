@@ -182,12 +182,6 @@
         "catalogue"
       ]
     },
-    "docs/decisions/*-public-demo-is-scrubbed-store.md": {
-      "lane": "docs-sweep",
-      "SPELLING": [
-        "catalogue"
-      ]
-    },
     "docs/decisions/*-duplicates-aggregate-by-sku.md": {
       "lane": "docs-sweep",
       "SPELLING": [

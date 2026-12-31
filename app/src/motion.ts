@@ -369,6 +369,20 @@ export type MotionParams = {
    *  real step a card. Left out, the same step reads 0.0. */
   uniformToe: number
   uniformShoulder: number
+  /** A SHAKE IS NOT A CARD. A dispenser push that moves no card shakes the one on the stand, and the settle that
+   *  follows would photograph it again. A LANDING is movement with one frame whose `d` reaches `landK` x the
+   *  presence floor and which is not the frame before it times one number (an exposure step). In the two traces
+   *  with a dispenser log every real card moved 26 or more in one frame and no shake moved more than 18, against
+   *  a bar of 22. The largest frame and not the sum: two shakes close together add up to most of a landing's sum
+   *  and never to its largest frame. */
+  landK: number
+  /** A settle with no landing since the last verdict whose picture is still the last fired one is refused as
+   *  `suppressed:shake`: still the last picture means a scaled novelty under `shakeSame` x the frame's own mean
+   *  level. The traced shakes read 0.030 to 0.054 of it. A SHARE AND NOT A LEVEL: on a dim rig two different
+   *  dark cards differ by only 9 to 11 levels, which is 0.10 or more of what they read. BOTH HALVES ARE NEEDED:
+   *  a second copy of the same card looks the same and lands with a card's movement, and a different card fires
+   *  however gently it lands. */
+  shakeSame: number
 }
 
 /* Measured off the first feeder trace, 2026-08-23: period 623 ms burst-to-burst, each
@@ -394,6 +408,8 @@ export const DEFAULT_PARAMS: MotionParams = {
   uniformMinShare: 0.25,
   uniformToe: 8,
   uniformShoulder: 247,
+  landK: 1.4,
+  shakeSame: 0.075,
 }
 
 /* ------------------------------------------------------------------------ the machine */
@@ -417,6 +433,9 @@ export type MotionEvent =
    *  the next hand and the next card are judged at the new gain. `uniformMinShare` above
    *  carries the argument and the measurements. */
   | 'suppressed:uniform'
+  /** No movement a card landing would make, and the picture is still the last one photographed
+   *  (`landK`, `shakeSame`). */
+  | 'suppressed:shake'
   | 'stalled'
 
 /** How often the typical-d estimate is recomputed, in frames. Every 10 frames is ~2.5
@@ -476,6 +495,11 @@ export type MotionDiagnostics = {
    *  re-took the baseline. Non-zero means the camera's exposure moved while the trigger was
    *  armed, which §4 of the spec asks the operator to lock; the count is the receipt. */
   uniform: number
+  /** Movements that reached a landing's. The dispenser asks: a card that arrived is never pushed on. */
+  landings: number
+  /** Whether the movement behind the last verdict was more than a change of light: one of its moving frames
+   *  still moves once its gain over the frame before it is taken out. An exposure step alone leaves it false. */
+  moved: boolean
 }
 
 /** What the screen can ask the machine to do. Deliberately NOT on the `Trigger` seam:
@@ -507,6 +531,8 @@ export class MotionMachine {
   private stillHead = 0
   private stillCount = 0
   private stillSeen = 0
+  /** A frame since the last verdict moved as a card landing does (`landK`). */
+  private landed = false
   private movingSince: number | null = null
   private stallFlagged = false
   private refractoryUntil = 0
@@ -579,6 +605,8 @@ export class MotionMachine {
     rescued: 0,
     escapes: 0,
     uniform: 0,
+    landings: 0,
+    moved: false,
   }
 
   constructor(params: MotionParams = DEFAULT_PARAMS) {
@@ -633,6 +661,7 @@ export class MotionMachine {
      * it until something moved. */
     this.episodeJudged = false
     this.clearStillMarks()
+    this.landed = false
   }
 
   private publishThresholds(): void {
@@ -758,8 +787,20 @@ export class MotionMachine {
     }
     const d = sum / cells.length
     this.diag.d = d
-    this.prev.set(cells)
     this.trackNoise(nowMs, d, this.baseline !== null && this.diag.dBase >= this.presenceFloor)
+    // a frame that is the one before it at a new gain is the camera's exposure, however far `d` moved
+    if (!this.landed && this.baseline !== null && d >= this.p.landK * this.presenceFloor && !this.isOneGain(cells, this.prev)) {
+      this.landed = true
+      this.diag.landings += 1
+    }
+    if (d > this.tHi) {
+      if (this.episodeJudged) this.diag.moved = false // the first movement since a verdict
+      if (!this.diag.moved) {
+        const left = this.uniformResidual(cells, this.prev)
+        this.diag.moved = left === null || left > this.tHi
+      }
+    }
+    this.prev.set(cells)
 
     if (d > this.tHi) {
       // MOVING. A new episode: whatever verdict the last settle got, the next one is new.
@@ -865,6 +906,8 @@ export class MotionMachine {
     if (nowMs < this.refractoryUntil) return null
 
     this.episodeJudged = true
+    const landing = this.landed
+    this.landed = false
 
     /* PRESENCE, AND IT IS A STATEMENT ABOUT CHANGE RATHER THAN ABOUT BRIGHTNESS. Measured
      * over the four saved traces: an empty stand sits 1.10-1.38 from its own baseline and
@@ -889,8 +932,7 @@ export class MotionMachine {
      * scaled plate — zero of 353 did (`uniformMinShare`). Taking the baseline here is what
      * keeps the hand D84 measured at 8-11 UNDER the floor after a step: judged against the
      * old baseline it would carry the step on top of itself. */
-    const uniform = this.uniformResidual(cells, this.baseline)
-    if (uniform !== null && uniform < this.p.presenceK * this.dTypical) {
+    if (this.isOneGain(cells, this.baseline)) {
       this.baseline.set(cells)
       this.baselineAt = nowMs
       this.diag.baselineAgeMs = 0
@@ -920,6 +962,7 @@ export class MotionMachine {
         this.diag.suppressedUnchanged += 1
         return 'suppressed:unchanged'
       }
+      if (!landing && novelty < this.p.shakeSame * meanOf(cells)) return 'suppressed:shake'
     }
 
     this.lastFired = this.lastFired ?? new Float32Array(cells.length)
@@ -929,6 +972,13 @@ export class MotionMachine {
     if (!rescued) return 'fire'
     this.diag.rescued += 1
     return 'fire:rescued'
+  }
+
+  /** Whether `cells` is `ref` times one number: what is left after the gain is at the still-frame noise. No
+   *  when too little of the region is comparable to judge. */
+  private isOneGain(cells: Uint8ClampedArray | Float32Array, ref: Float32Array): boolean {
+    const residual = this.uniformResidual(cells, ref)
+    return residual !== null && residual < this.p.presenceK * this.dTypical
   }
 
   /** What is left of `cells` against `ref` once one scaling `k` is fitted — the mean-abs
@@ -1017,6 +1067,12 @@ function quantileOf(cells: Uint8ClampedArray | Float32Array, q: number): number 
     else break
   }
   return values[target] as number
+}
+
+function meanOf(cells: Uint8ClampedArray | Float32Array): number {
+  let sum = 0
+  for (let i = 0; i < cells.length; i += 1) sum += cells[i] as number
+  return sum / cells.length
 }
 
 /* Rec.601 luma from RGBA, integer arithmetic. */
@@ -1163,6 +1219,11 @@ export function motionTrigger(
    *  `Trigger`: the seam's contract is that the screen never learns which trigger is
    *  behind it, and one implementation's control does not belong in a shared interface. */
   controls?: RefObject<MotionControls | null>,
+  /** A card may be there. `true`: the movement reached a landing's (`MotionParams.landK`), whatever the settle
+   *  then says. `false`: a verdict that takes no photo and does not prove there is no card. A fire is the other
+   *  such verdict and goes through `onFire`; `suppressed:shake` and `suppressed:uniform` prove there is none,
+   *  and so does movement that was only a change of light (`MotionDiagnostics.moved`). */
+  onSighting?: (landed: boolean) => void,
 ): Trigger {
   return {
     /* The machine string the screen renders — docs/DESIGN.md's idiom, and the one line of
@@ -1174,6 +1235,7 @@ export function motionTrigger(
       if (controls !== undefined) controls.current = { rebaseline: () => machine.rebaseline() }
 
       let lastDiagAt = 0
+      let landings = 0
       const report = (now: number, always: boolean) => {
         if (onDiagnostics === undefined) return
         if (!always && now - lastDiagAt < DIAG_INTERVAL_MS) return
@@ -1183,6 +1245,13 @@ export function motionTrigger(
 
       const stop = startWatchSampler(video, (nowMs, roi) => {
         const event = machine.step(nowMs, roi)
+        // before the fire, so the screen's ask finds the card already seen
+        if (machine.diag.landings !== landings) {
+          landings = machine.diag.landings
+          onSighting?.(true)
+        }
+        const unproven = event === 'suppressed:unchanged' || event === 'suppressed:no-card' || event === 'stalled'
+        if (unproven && machine.diag.moved) onSighting?.(false)
         /* BOTH FIRING VERDICTS REACH THE SCREEN. `fire:rescued` differs from `fire` in what
          * it says about the frame, never in what the screen must do with it — a card that is
          * about to be replaced needs its photograph now. The distinction is for the trace and
