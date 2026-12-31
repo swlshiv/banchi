@@ -44,8 +44,10 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   readonly icon?: IconName
   readonly iconRight?: IconName
   readonly kbd?: string
-  /** `'labeled'` is running with the words kept: the ring takes the icon's place. For a press that runs long. */
-  readonly busy?: Busy | 'labeled'
+  /** `'labeled'` is running with the words kept: the ring takes the icon's place. For a press that runs long.
+   *  `'waiting'` draws the same face for a press that has not acted yet, and a second press reaches `onClick` to take
+   *  it back. */
+  readonly busy?: Busy | 'labeled' | 'waiting'
   readonly block?: boolean
   readonly pill?: boolean
   readonly iconOnly?: boolean
@@ -74,6 +76,7 @@ export function Button({
 }: ButtonProps) {
   const queued = busy === 'queued'
   const labeled = busy === 'labeled'
+  const waiting = busy === 'waiting'
   const iconSize = size === 'sm' ? 14 : size === 'xl' ? 20 : 16
   const classes = [
     'bn-btn',
@@ -90,10 +93,10 @@ export function Button({
     <button
       type={type}
       className={classes}
-      data-busy={queued ? 'queued' : labeled ? 'labeled' : busy ? 'true' : undefined}
+      data-busy={queued ? 'queued' : labeled ? 'labeled' : waiting ? 'waiting' : busy ? 'true' : undefined}
       {...rest}
       {...(queued ? { 'aria-busy': 'true', 'aria-disabled': 'true' } : null)}
-      {...(labeled ? { 'aria-busy': 'true' } : null)}
+      {...(labeled || waiting ? { 'aria-busy': 'true' } : null)}
       disabled={queued ? undefined : disabled}
       /* A queued press is refused here, so Enter and Space on the focused button queue nothing either. `preventDefault`
          keeps a submit button from submitting the form it sits in. */
@@ -101,7 +104,7 @@ export function Button({
     >
       {/* First, so the label stays the last child. Inline, not a shared part: the unit tier lifts `Button` alone, with only `Icon` and `Kbd` in reach. */}
       {queued ? <span className="bn-queued-mark" aria-hidden="true"><Icon name="queued" size={12} /></span> : null}
-      {labeled ? <span className="bn-btn-ring" style={{ width: iconSize, height: iconSize }} aria-hidden="true" /> : icon ? <Icon name={icon} size={iconSize} /> : null}
+      {labeled || waiting ? <span className="bn-btn-ring" style={{ width: iconSize, height: iconSize }} aria-hidden="true" /> : icon ? <Icon name={icon} size={iconSize} /> : null}
       {iconOnly ? <span className="bn-sr">{children}</span> : children}
       {iconRight ? <Icon name={iconRight} size={size === 'sm' ? 14 : 16} /> : null}
       {kbd ? <Kbd>{kbd}</Kbd> : null}
@@ -1194,7 +1197,8 @@ export function ReloadButton({
   className,
 }: {
   readonly onReload: () => void
-  readonly busy?: boolean
+  /** `'queued'` is a reload taken that waits for the writes before it (D329). */
+  readonly busy?: boolean | 'queued'
   readonly label?: string
   readonly hotkey?: boolean
   readonly className?: string
@@ -1218,7 +1222,7 @@ export function ReloadButton({
       label={label}
       kbd={hotkey ? 'R' : undefined}
       busy={busy}
-      disabled={busy}
+      disabled={busy === true}
       aria-busy={busy ? 'true' : undefined}
       onClick={onReload}
       className={['bn-reload', className].filter(Boolean).join(' ')}

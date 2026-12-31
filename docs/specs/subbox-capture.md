@@ -244,7 +244,7 @@ a capture calls them inside the store lock. They read the `idx` and `ord` column
 | S after section j | new | I8. One divider goes between j's last card and the next divider. No card key changes. Later sections move up one number. Their card numbers stay. |
 | U after S, by key | new | I9. Only that divider goes. It refuses the first divider, a section with a card, a key the box does not have, and a divider an editor save came after. |
 | capture undo | none | I10. It deletes the newest index even when that card is mid-box. The next capture into the emptied section takes the divider's key. |
-| remove | none | I11. Indices slide and keys do not. The fuzz holds it. |
+| remove | none | I11. Indices slide and card keys do not. The fuzz holds it. A capture undo or a remove that takes the box's highest key brings the divider right behind it down with it, so an empty last section starts at the next card (`store/master.py` `Inventory`'s `release_slot`). A divider farther out keeps its number. A planned divider stands past the next card: when a card that went in behind one is deleted, no divider moves, one that `S` put behind that card too. Where two dividers come to the next card, the one in front goes halfway down and keeps its card number. That move is no `S` and no edit, so `U` after `S` still takes its divider back, also where the screen did not see the delete and names the divider by its old key (`store/master.py` `made_before_deletes`). |
 | move, range move, section move | Move to box requires `section` | I12. A move with `section` goes to that section's tail, in the order sent. A move with a key the box does not have, or with no section, moves nothing. |
 | move undo | the divider guard asks when | I13. A move into a middle section, or into the section before an empty last section, can be undone: those dividers were there before the move. A divider that went in behind the card after the move refuses. |
 | sell and unsell | none | I14. No key or divider is written. The fuzz holds it. |
@@ -263,12 +263,10 @@ and sizes the slot. Its open field overlays that slot, pinned like the Box field
 pick or an S never moves the shutter or the blocker list (D313).
 
 The row names the picked section, its ordinal, and its own name if it has one. It also names
-the next card number within it. That number is `SectionDetail.start + count`. For an empty
-last section the screen takes `start` from the box's card count, not from the server: the next
-card goes right behind that divider (`startingAtNextCard`). After a remove of the newest card,
-the server's `start` is one too high, and Manage box shows it. A change to
-`pipeline/join.py` `Position`'s `_divider` cannot mend it: the box then holds the same records and
-dividers as one whose layout was typed one card ahead, where I5 keeps the typed number.
+the next card number within it. That number is `SectionDetail.start + count`. For an empty last
+section the screen takes `start` from the box's card count, not from the server: the next card goes
+right behind that divider (`startingAtNextCard`). The server's `start` can be higher there, as on a
+planned divider, which keeps its typed number.
 `patchSectionCount` moves it per capture, the way `patchOnHand` moves the Box row's own
 count, and moves the `start` of every later section by the same number. When the pick is not the last section, the row also says where the card physically
 goes. It reads "behind the section N divider" (the physical model in section 2). Tap or Enter
@@ -297,6 +295,10 @@ forgotten. The pick falls back to the last section, and one plain sentence says 
 that warning stands, the row's second line shows it in place of the next card number. A new
 pick, an undo that restores a section, or a saved capture clears it. **The server keeps no
 pick at all.** Every request carries its own aim, so two devices (D13) cannot disagree.
+
+A delete on this screen that moves a divider is no re-space. The pick follows its divider under
+the box's new token, where that move is all that changed the dividers (`CaptureScreen.tsx`
+`followDividers`). The screen stays busy until the box is read.
 
 A stored pick's `token` is read at pick time. It is checked again at restore and on every
 capture into the pick. A `div` that is still a real key in `sections_detail` can name a

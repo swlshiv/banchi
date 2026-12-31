@@ -299,7 +299,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D275`, `D314`, `D313`
 - `app/src/kit/sheets.ts` — One way to open a thing from wherever it is named: `registerSheet`, `openSheet`, `closeSheet`, and `useOpenSheet` for the shell's host.
   - Decisions: `D212`, `D227`
-- `app/src/kit/toast.tsx` — One toast stack for the product: any screen calls `toast()`, the shell renders `<Toaster/>` once. The stack keeps off the title and buttons of the dialog, sheet or popover on top (`keepToastsOff`), and beside a popover off the side bar. A press on a button or a link of a message, or on its "What the server said", leaves the focus where it was, and its words can be selected.
+- `app/src/kit/toast.tsx` — One toast stack for the product: any screen calls `toast()`, the shell renders `<Toaster/>` once. The stack keeps off the title and buttons of the dialog, sheet or popover on top (`keepToastsOff`), else of a card that floats over the page and of the field it stands beside (`keepToastsOffCard`), and beside a popover or a card off the side bar. A press on a button or a link of a message, or on its "What the server said", leaves the focus where it was, and its words can be selected.
   - Decisions: `D313`, `D5`, `D28`, `D138`, `D57`, `D94`
 - `app/src/kit/undo.ts` — THE ONE `U` PRIMITIVE (UN-`10`, `docs/specs/undo.md` §`11.3`): `useUndoHotkey` arms `U` for the newest reversible write on a screen, in place of five screens' own near-identical listeners.
 - `app/src/kit/viewState.ts` — THE ONE URL VIEW STATE (D285, the owner's ruling: filter memory lives in the URL on every screen).
@@ -313,7 +313,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D225`, `D214`
 - `app/src/money.ts` — A DOLLAR AMOUNT, SAID THE SAME WAY EVERYWHERE — `money`, `roundsToNothing` and `paysUnderACent`.
   - Decisions: `D221`, `D33`
-- `app/src/motion.ts` — Gate C's auto-capture: a pure MotionMachine (settle, novelty, card presence, deferring refractory) under a thin DOM sampler that feeds it one `64x36` luma grid per decoded frame.
+- `app/src/motion.ts` — Gate C's auto-capture: a pure MotionMachine (settle, novelty, card presence, the shake that is no card, deferring refractory) under a thin DOM sampler that feeds it one `64x36` luma grid per decoded frame.
   - Decisions: `D81`, `D131`, `D84`, `D144`, `D13`, `D19`
 - `app/src/orderBatch.ts` — One batch of the order fetch (every status, unmoved held orders skipped), stored and its buyers named: the step Orders loops and the Send card presses once (`D273`).
   - Decisions: `D193`, `D273`
@@ -333,6 +333,8 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D54`, `D277`, `D9`, `D16`, `D86`
 - `app/src/reasons.ts` — The review queue's fourteen reason codes and their human labels, in one file because TWO screens read them — #/review works them in order, and #/inventory's card panel says whether the selected card has an open question.
   - Decisions: `D3`, `D23`, `D35`, `D37`, `D4`, `D16`
+- `app/src/reviewSaves.ts` — The saves Review has pressed and the store has not answered, held at module level so they outlive the screen: each goes out in the screen's write line, a save with no answer is sent once more, and a save that fails with no screen up is kept for the next one.
+  - Decisions: `D329`
 - `app/src/revenueMath.ts` — The gross arithmetic `Revenue.tsx` draws, moved out unchanged so a test can call it: `salesOf` turns orders into sales, `sum` adds their gross.
   - Decisions: `D214`, `D298`, `D225`
 - `app/src/runHandoff.ts` — The one module that reads or writes the run scope carried from #/inventory to #/runs — key `banchi.run-scope`, D27's carve-out.

@@ -1181,7 +1181,7 @@ demo-record-selftest:
 demo-mirror-daily-selftest:
 	@python3 scripts/demo-mirror-daily.py --selftest
 
-# the weekly mirror: buyers keep full names and every address field is blank, the wire-digest hold, a weekly launchd job, every photograph its bundle names committed (not ignored, photo store still ignored, no merge without them), and its throwaway worktree removed on every exit path (D295, D172).
+# the weekly mirror: buyers keep full names and every address field is blank, the wire-digest hold, a weekly launchd job, every photograph its bundle names committed (not ignored, photo store still ignored, no merge without them), and its throwaway worktree removed on every exit path (D172).
 demo-mirror-daily-photos-selftest:
 	@python3 scripts/demo-mirror-daily-photos-selftest.py
 
@@ -1787,7 +1787,7 @@ demo-photos:
 
 # Owner's Mac only: SOURCE=<checkout> names the store to scrub and commit into `demo-assets/mirror/`.
 # THE PUBLISHED DEMO IS THE OWNER'S REAL STORE, SCRUBBED (owner's ruling, 2026-09-26,
-# `D295`, docs/specs/demo.md §13 — supersedes `demo-seed`'s invented one below as
+# docs/specs/demo.md §13 — supersedes `demo-seed`'s invented one below as
 # what `demo-static` publishes). `scripts/demo-mirror.py` reads a store COPY into gitignored
 # `demo-mirror/` and writes the scrubbed output to the tracked `demo-assets/mirror/`: every
 # buyer's full name, every address field blank, a shipping export rebuilt from the
@@ -1807,7 +1807,7 @@ demo-mirror:
 demo-mirror-rebuild:
 	@$(PYTHON) scripts/demo-mirror.py --home $(DEMO_HOME)
 
-# THE WEEKLY REFRESH (D295, demo.md §13): a launchd job on the owner's Mac, main tree only. It runs
+# THE WEEKLY REFRESH (demo.md §13): a launchd job on the owner's Mac, main tree only. It runs
 # `demo-mirror` in a throwaway worktree and auto-merges a mirror-only PR on green CI. ARGS=--remove
 # takes the job out. ARGS=--dry-run is not this target's: run `python3 scripts/demo-mirror-daily.py --dry-run`.
 # Frozen: the owner holds this job off; do not reinstall it (docs/notes/demo-mirror-frozen.md).
@@ -1905,9 +1905,9 @@ demo-preview:
 
 # `demo-freshness`, which compared app/demo/bundle.json against the wire it was recorded
 # against, and `demo-determinism`, which compared two `make demo` runs' recorded CONTENT
-# byte for byte, are BOTH RETIRED (D295 amended, L5, 2026-09-27, the test-audit plan's Q5 —
+# byte for byte, are BOTH RETIRED (L5, 2026-09-27, the test-audit plan's Q5 —
 # "cut the old seed guards"). Neither ever gated a commit or a publish. Both proved only the
-# invented seed's own bundle, which the published demo has not built from since D295 — the
+# invented seed's own bundle, which the published demo has not built from since the mirror — the
 # published mirror never goes near `app/demo/bundle.json`. `demo-determinism` found a real
 # defect once — 97 `bound_at` values differed between two runs before `bind_sku` took an
 # `at` parameter, invisible to `demo-freshness` — recorded here so the finding is not lost

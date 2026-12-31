@@ -132,7 +132,7 @@ None.
 | `app/tests/theme-contrast.spec.ts` | Every word, mark and edge can be read on the ground it stands on, in every theme: each screen at 1440 wide, and a selected row, a tag, a notice, a state word, a press under the pointer, a finished Pricing row, an old trend strip and the Capture stage. The screenshot tool's route list names every screen. | D50, D313 |
 | `app/tests/themes.spec.ts` | The theme button cycles light, dark, Abyssal Bloom and Carnival Midway and the choice survives a reload; light and dark paint as before; both palettes keep body text readable; switching moves nothing. | D50, D313 |
 | `app/tests/wide.spec.ts` | Screens stay balanced at 1920px and 2560px wide, with no starved field or unbounded prose line. | D27, D123, D275 |
-| `app/tests/unit/kit-button-queued.unit.ts` | a press the app has taken and queued reads as queued on the kit Button, and a second press does not reach the caller. | D329 |
+| `app/tests/unit/kit-button-queued.unit.ts` | a press the app has taken reads as queued or waiting on the kit Button. A second press on a queued one does not reach the caller, and one on a waiting one does. | D329 |
 | `app/tests/unit/leave-judge.unit.ts` | a read that the screen being left never asked is not charged to it. The leave rule credits a read to the screen that sent it by its method, path and query names, so Review's keyed sweep read is not Capture's bare one, whichever of the two the next screen's cold mount happened to catch. | D173 |
 | `app/tests/unit/tab-title.unit.ts` | Every screen's tab title is one fixed string, the screen's name in lowercase, and the Fulfiller's carries no brand. | none |
 | `app/tests/unit/write-line.unit.ts` | D329 (a press that must wait says so at once, and one write line serves every screen): writes run in the order pressed and one at a time, a waiting press reads as queued, cancel drops a waiting write before it is sent, a write that throws does not strand the ones behind it, and the count is the writes not yet answered. | D329 |
@@ -152,11 +152,11 @@ None.
 
 | File | Protects | Governs |
 | --- | --- | --- |
-| `app/tests/demo-coverage.spec.ts` | The published static demo build draws real data, photographs and controls on every screen a reviewer grades it on. | D183, D227, D271, D277, D298, D295, D301 |
+| `app/tests/demo-coverage.spec.ts` | The published static demo build draws real data, photographs and controls on every screen a reviewer grades it on. | D183, D227, D271, D277, D298, D301 |
 | `app/tests/unit/demo-aim.unit.ts` | the demo's copy of the aim refuses with the same codes and statuses as the server's `_aim_refusal`, so a demo screen handles a stale card the way the app does on the Mac. | D172 |
-| `app/tests/unit/demo-dev-data.unit.ts` | `VITE_DEMO=1 npm --prefix app run dev` serves the recorded demo and its photographs, with no install step first. | D295 |
+| `app/tests/unit/demo-dev-data.unit.ts` | `VITE_DEMO=1 npm --prefix app run dev` serves the recorded demo and its photographs, with no install step first. | none |
 | `scripts/demo-mirror-daily-photos-selftest.py` | The weekly demo mirror never publishes a bundle that names a card whose photograph it did not commit, and removes its throwaway worktree on every exit path. The public demo shows a buyer's full name and still refuses any address-shaped value; a deploy holds the last good demo when the recording's wire digest differs from the tree's; the mirror refreshes weekly. | none |
-| `scripts/demo-record-resume-selftest.py` | An interrupted demo recording resumes from its cache of answered routes instead of starting again. | D193, D295 |
+| `scripts/demo-record-resume-selftest.py` | An interrupted demo recording resumes from its cache of answered routes instead of starting again. | D193 |
 | `scripts/demo-record-selftest.py` | The demo recorder's child server never hangs on a full output pipe during a long sweep. | none |
 | `scripts/demo-record-walkplan-selftest.py` | The demo recorder picks a small walk-plan subject list and never grows it with the number of open orders. | D269 |
 

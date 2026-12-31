@@ -10,23 +10,44 @@ const SERVICE = '7e8a1e10-1234-4bcd-8aef-1234567890ab'
 export const GAP_LUMA = 20
 export const CARD = 170
 
-export async function fakeBluetooth(page: Page): Promise<void> {
-  await page.addInitScript((service) => {
-    const w = window as unknown as { __writes: string[]; __chooser: number; __completes: number }
+/** One reply to a START: the word, how long after the START it comes, and what the stand does as it is sent: a card
+ *  lands (the lens is crossed, as `crossLens` does, and settles on that level), or the card on it is shaken. A shake
+ *  stays; a `jolts` one moves and settles back onto the same picture. `exposes` is the camera's gain from then on. */
+export type Reply = { word: string; at: number; lands?: number; shakes?: boolean; jolts?: boolean; exposes?: number }
+
+/** `script[n]` holds the replies to START `n + 1`. A START past the script gets one COMPLETE after 420 ms, and an
+ *  empty `script[n]` gets none: the test says the word itself, with `window.__say`. */
+export async function fakeBluetooth(page: Page, script: Reply[][] = []): Promise<void> {
+  await page.addInitScript(({ service, script: scripted }) => {
+    const w = window as unknown as { __writes: string[]; __chooser: number; __completes: number; __say: (word: string) => void }
     w.__writes = []
     w.__completes = 0
     w.__chooser = 0
     const listeners: Array<(e: unknown) => void> = []
+    w.__say = (word) => {
+      const value = new DataView(new TextEncoder().encode(word).buffer)
+      if (word === 'MOTOR:COMPLETE') w.__completes += 1
+      for (const fn of listeners) fn({ target: { value } })
+    }
     const write = async (data: BufferSource) => {
       const bytes = ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data)
       const text = new TextDecoder().decode(bytes)
       w.__writes.push(text)
       if (text === 'MOTOR:START') {
-        setTimeout(() => { // keep: recorded dealer COMPLETE delay
-          const value = new DataView(new TextEncoder().encode('MOTOR:COMPLETE').buffer)
-          w.__completes += 1
-          for (const fn of listeners) fn({ target: { value } })
-        }, 420)
+        const n = w.__writes.filter((x) => x === 'MOTOR:START').length
+        for (const reply of scripted[n - 1] ?? [{ word: 'MOTOR:COMPLETE', at: 420 } as Reply]) {
+          setTimeout(() => { // keep: recorded dealer reply delay
+            const scene = (window as unknown as { __scene?: { path: number[]; patch: boolean; jolt: number; gain: number } }).__scene
+            if (scene !== undefined && reply.lands !== undefined) {
+              scene.patch = false
+              scene.path = [...Array.from({ length: 10 }, (_, i) => 60 + i * 16), reply.lands]
+            }
+            if (scene !== undefined && reply.shakes === true) scene.patch = true
+            if (scene !== undefined && reply.jolts === true) scene.jolt = 8 // draws: a few frames of the stream
+            if (scene !== undefined && reply.exposes !== undefined) scene.gain = reply.exposes
+            w.__say(reply.word)
+          }, reply.at)
+        }
       }
     }
     const characteristic = (): Record<string, unknown> => {
@@ -85,7 +106,7 @@ export async function fakeBluetooth(page: Page): Promise<void> {
         },
       },
     })
-  }, SERVICE)
+  }, { service: SERVICE, script })
 }
 
 /** What a failed POST answers, by its code. */
@@ -184,6 +205,41 @@ export async function cardLanded(page: Page, n: number): Promise<void> {
   await page.waitForFunction((want) => (window as unknown as { __completes: number }).__completes >= want, n, { timeout: 10_000 })
 }
 
+/* THE DEALER'S WAITS ARE WALL-CLOCK WINDOWS, and a slow runner can lose a race against one. Each timer of exactly one of
+ * `waits` ms runs tenfold, so a test waits on events and never on a clock, and `endStretchedWaits` runs the ones still
+ * out, at the test's own word. Every other timer is untouched. Call it before the page loads. */
+export async function stretchWaits(page: Page, ...waits: number[]): Promise<void> {
+  await page.addInitScript((long) => {
+    const w = window as unknown as { __endStretchedWaits: () => void }
+    const set = window.setTimeout.bind(window) as (fn: TimerHandler, ms?: number, ...args: unknown[]) => number
+    const clear = window.clearTimeout.bind(window)
+    const out = new Map<number, () => void>()
+    window.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) => {
+      if (typeof fn !== 'function' || ms === undefined || !long.includes(ms)) return set(fn, ms, ...args)
+      const run = (): void => {
+        out.delete(id)
+        fn(...args)
+      }
+      const id = set(run, ms * 10)
+      out.set(id, run)
+      return id
+    }) as typeof window.setTimeout
+    window.clearTimeout = ((id?: number) => {
+      if (id !== undefined) out.delete(id)
+      clear(id)
+    }) as typeof window.clearTimeout
+    w.__endStretchedWaits = () => {
+      for (const [id, run] of [...out]) {
+        clear(id)
+        run()
+      }
+    }
+  }, waits)
+}
+
+export const endStretchedWaits = (page: Page): Promise<void> =>
+  page.evaluate(() => (window as unknown as { __endStretchedWaits: () => void }).__endStretchedWaits())
+
 export const control = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
 export async function armMotion(page: Page): Promise<void> {
@@ -214,22 +270,34 @@ export async function injectScene(page: Page): Promise<void> {
     const context = canvas.getContext('2d')
     if (context === null) throw new Error('no 2d context')
     // `path`: the levels the next draws take, one per draw (`crossLens`); `arrived` fires after the last
-    const scene = { base: first, path: [] as number[], arrived: null as (() => void) | null }
+    // `patch`: a sixth of the watch region a shade darker, which is a card shifted a little on the stand
+    // `jolt`: that many draws carry the patch, and the picture then comes back
+    const scene = { base: first, path: [] as number[], arrived: null as (() => void) | null, patch: false, jolt: 0, gain: 1 }
+    const gray = (level: number) => {
+      const v = Math.min(255, Math.round(level * scene.gain))
+      return `rgb(${v},${v},${v})`
+    }
     const draw = () => {
       const next = scene.path.shift()
       if (next !== undefined) scene.base = next
-      context.fillStyle = `rgb(${scene.base},${scene.base},${scene.base})`
+      context.fillStyle = gray(scene.base)
       context.fillRect(0, 0, 640, 360)
       if (scene.base !== first) {
         for (let y = 0; y < 360; y += 40) {
           const up = Math.min(255, scene.base + 40)
           const down = Math.max(0, scene.base - 40)
-          context.fillStyle = `rgb(${up},${up},${up})`
+          context.fillStyle = gray(up)
           context.fillRect(0, y, 640, 20)
-          context.fillStyle = `rgb(${down},${down},${down})`
+          context.fillStyle = gray(down)
           context.fillRect(0, y + 20, 640, 20)
         }
+        if (scene.patch || scene.jolt > 0) {
+          const shade = Math.max(0, scene.base - 60)
+          context.fillStyle = gray(shade)
+          context.fillRect(192, 108, 128, 144)
+        }
       }
+      scene.jolt = Math.max(0, scene.jolt - 1)
       if (next !== undefined && scene.path.length === 0) scene.arrived?.()
       window.requestAnimationFrame(draw)
     }
