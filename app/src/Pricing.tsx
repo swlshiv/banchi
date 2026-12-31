@@ -6008,6 +6008,47 @@ function useAtLoad<T>(load: string, value: T): T {
   return first.load === load ? first.value : value
 }
 
+/* REASON LINES ARE CUT IN ONE PASS: every line asked for is reset, then every one is read, then every cut is written. A
+   read after a write lays the page out again, so lines cut one by one cost a layout for each row of the list. */
+const linesToCut = new Set<HTMLElement>()
+
+/** Cut `line`, with every other line asked for, before the next paint. */
+function cutSoon(line: HTMLElement): void {
+  if (linesToCut.size === 0) queueMicrotask(cutLines)
+  linesToCut.add(line)
+}
+
+/* THE CUT SHOWS: words that run past the line's size end with an ellipsis at its last line. Only words that overflow by
+   half a line or more are cut, so words that fit are never held to an old line count. */
+function cutLines(): void {
+  const lines = [...linesToCut].filter((line) => line.parentElement?.dataset['held'] !== undefined)
+  linesToCut.clear()
+  for (const line of lines) {
+    delete line.dataset['cut']
+    line.style.webkitLineClamp = ''
+  }
+  const clamps = lines.map((line) => {
+    const height = parseFloat(getComputedStyle(line).lineHeight)
+    return line.scrollHeight - line.clientHeight >= height / 2 ? Math.round(line.clientHeight / height) || 1 : 0
+  })
+  lines.forEach((line, at) => {
+    if (!clamps[at]) return
+    line.dataset['cut'] = 'true'
+    line.style.webkitLineClamp = String(clamps[at])
+  })
+}
+
+/* A LINE'S BOX TAKES ITS WIDTH FROM THE LIST, so a window made narrower or wider, or a turned screen, cuts it anew. */
+let lineSizes: ResizeObserver | null = null
+
+function watchLine(line: HTMLElement): () => void {
+  lineSizes ??= new ResizeObserver((entries) => {
+    for (const entry of entries) cutSoon(entry.target as HTMLElement)
+  })
+  lineSizes.observe(line)
+  return () => lineSizes?.unobserve(line)
+}
+
 /** A row's one reason line. A rule press or a floor save reads the words again, and no row under it may move (D313). So
  *  the line's size is taken at the load: the load's words and `room`, the longest words a press can bring, size it
  *  unseen, and the current words lie over them. A line the load drew keeps its place when its words go. `load` names the
@@ -6025,7 +6066,19 @@ function ReasonLine({
   readonly room: readonly Words[]
   readonly children: ReactNode
 }) {
-  const line = useRef<HTMLSpanElement>(null)
+  const line = useRef<HTMLSpanElement | null>(null)
+  /* The load and the words the line was last cut for. */
+  const cutFor = useRef<string | null>(null)
+  const watch = useCallback((node: HTMLSpanElement | null) => {
+    if (node === null) return undefined
+    line.current = node
+    const stop = watchLine(node)
+    return () => {
+      stop()
+      line.current = null
+      cutFor.current = null
+    }
+  }, [])
   const empty = children === null || children === undefined || children === false
   const [first, setFirst] = useState<{ load: string; words: string; drawn: readonly Words[]; room: readonly Words[] } | null>(null)
   const [changed, setChanged] = useState<string | null>(null)
@@ -6039,19 +6092,13 @@ function ReasonLine({
       setFirst({ load, words, drawn, room })
       setChanged(null)
     } else setChanged(words === first.words ? null : words)
-    /* THE CUT SHOWS: words that run past the line's size end with an ellipsis at its last line. Only words that
-       overflow by half a line or more are cut, so words that fit are never held to an old line count. */
+    /* A LINE IS CUT WHERE ITS WORDS OR ITS LOAD CHANGED, OR ITS SIZED BOX CAME ON (which `changed` can do): a redraw
+       of the row with the same line cuts nothing. A change of the box's size is the observer's (`watchLine`). */
     const text = line.current
-    if (text?.parentElement?.dataset['held'] !== undefined) {
-      delete text.dataset['cut']
-      text.style.webkitLineClamp = ''
-      const height = parseFloat(getComputedStyle(text).lineHeight)
-      if (text.scrollHeight - text.clientHeight >= height / 2) {
-        text.dataset['cut'] = 'true'
-        text.style.webkitLineClamp = String(Math.round(text.clientHeight / height) || 1)
-      }
-    }
-    /* `changed` can turn the sized box on, so the cut is read again after it. */
+    if (text === null) return
+    const now = text.parentElement?.dataset['held'] === undefined ? null : `${load}\n${words}`
+    if (now !== null && now !== cutFor.current) cutSoon(text)
+    cutFor.current = now
   }, [changed, children, first, load, room])
   const held = first?.load === load && first.words !== ''
   if (empty && !held) return null
@@ -6060,7 +6107,7 @@ function ReasonLine({
     <span className="pricing-reason" data-tone={tone} id={id} data-held={sized ? 'true' : undefined} title={sized && changed ? changed : undefined}>
       {sized ? <ReasonGhost words={first.drawn} /> : null}
       {sized && first.room.length > 0 ? <ReasonGhost words={first.room} /> : null}
-      <span className="pricing-reason-words" ref={line}>
+      <span className="pricing-reason-words" ref={watch}>
         {children}
       </span>
     </span>
