@@ -653,7 +653,7 @@ export function CardHeroHead({
   if (arrived.place !== place) setArrived({ place, gone: card.state !== IDENTIFIED })
   /* In a pane that wraps, the line wraps in place of cutting its set and game where nothing lands on it later (D313):
      beside the printings chip, and on a card that had left when the pane drew it. A moved card says so from its first paint. */
-  const whole = wraps && (preChips != null || arrived.gone || card.state === 'moved')
+  const whole = (preChips != null || arrived.gone || card.state === 'moved')
   /* The catalog's set first: a correction moves it and never the set hint typed at the shutter. */
   const heroParts = [number === 'none' ? null : number, card.set_name || card.set_hint, game].filter(
     (part): part is string => typeof part === 'string' && part !== '',
