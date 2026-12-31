@@ -5267,7 +5267,7 @@ export function CaptureScreen() {
           done: true,
           text:
             result.shifted === 0
-              ? 'Deleted. It was the last card in its box, so nothing else moved.'
+              ? 'Removed. It was the last card in its box, so nothing else moved.'
               : oneSection
                 ? `Deleted. ${count(result.shifted, 'card')} behind it moved down one place — every one of those labels just changed.`
                 : 'Deleted. Any card behind it in its section moved down one place. Other sections keep their card numbers.',

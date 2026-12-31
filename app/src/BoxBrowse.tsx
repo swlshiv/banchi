@@ -3992,7 +3992,7 @@ function CardOps({
               rereadNow()
             }}
           >
-            <Icon name="refresh" size={16} /> Reload Card
+            <Icon name="refresh" size={16} /> Read Card Again
           </button>
           {moved ? (
             <p className="browse-menu-note">This card moved. This place keeps only the record of the move.</p>

@@ -1514,7 +1514,7 @@ function InventoryWalk({
 
   const detail =
     selected === null ? null : (
-      <div className="inventory-detail">
+      <div className="inventory-detail" data-toasts-left="">
         <CopiesPanel
           row={selected}
           layouts={layouts}

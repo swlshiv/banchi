@@ -961,7 +961,7 @@ button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through
 .bn-seg-item-sm { height: 24px; padding: 0 var(--bn-2); font-size: var(--bn-fs-xs); }
 
 /* A choice tile's 1px edge, for a theme whose soft shadow draws none. It is a control's edge, so it reads 3 to 1. */
-.bn-choice-edge { border: 1px solid var(--bn-field-edge); }
+.bn-choice-edge { border: 1px solid var(--bn-line-strong); }
 
 /* ---- section pick (D300: no auto default, the owner picks) ---------- */
 .bn-section-pick { display: flex; flex-direction: column; gap: var(--bn-2); }
