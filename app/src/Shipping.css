@@ -372,7 +372,7 @@ p.shipping-stamp-note { display: flex; align-items: flex-start; gap: var(--bn-1-
    presses, and the legend stays. */
 @media (max-width: 767px) {
   .shipping-ship { position: relative; }
-  .shipping-ship > .shipping-card-foot { grid-area: 1 / 1 / 2 / -1; inset-block: auto 0; }
+  .shipping-ship > .shipping-card-foot { grid-area: 2 / 1 / 3 / -1; inset-block: auto 0; }
   .shipping-ship:has(> .shipping-card-foot) > :is(.shipping-file-icon, .shipping-file-text) { visibility: hidden; }
   .shipping-quality-legend[data-covered] { visibility: visible; }
 }

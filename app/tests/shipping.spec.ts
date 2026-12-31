@@ -6,7 +6,8 @@ import { sealEveryTest, unloadPrevented } from './shell'
 import { batchOf, order as orderRow, payloadOf, progressOf, shippingRow as row, threeLaneBatch } from './routeFixtures'
 
 import type { OrderLineProgress, OrderRow, ShippingBatch } from '../src/types'
-import { setViewport } from './phoneSwitch'
+import { overlaps, rectOf } from './changedElsewhere'
+import { isPhoneWidth, setViewport } from './phoneSwitch'
 import { sameBox, settleMotion, type BoxRect } from './motionSettled'
 
 /* NOTHING HERE MAY REACH THE CAPTURE SERVER, AND THE SHELL'S OWN READ IS NOT THIS SCREEN'S.
@@ -1404,8 +1405,9 @@ test('an order canceled after the download is still warned on after a file witho
   await expect.soft(ship.locator('.shipping-left-out'), 'the count left out').toHaveText('1 canceled order left out')
 })
 
-for (const width of [1440, 820]) {
-  test(`a cancel the screen has not read when the next file is saved is warned on after the re-read, and moves no lane head, at ${width}`, async ({
+/* 360 is a phone width, so `setViewport` skips it while the phone switch is off. */
+for (const width of [1440, 820, 360]) {
+  test(`a cancel the screen has not read when the next file is saved is warned on after the re-read, and moves no lane head and covers no press, at ${width}`, async ({
     page,
   }) => {
     await setViewport(page, { width, height: 900 })
@@ -1442,7 +1444,6 @@ for (const width of [1440, 820]) {
 
     await expect.soft(ship.locator('.shipping-download-count'), 'the ledger was not read again').toHaveText('1 order')
     await expect.soft(ship, 'the import card').toContainText(NEW_FILE)
-    await expect.soft(page.locator('.shipping-row').filter({ hasText: VALUE_ORDER }), 'the row').toContainText('In a file you saved')
 
     const after = await heads()
     expect
@@ -1451,10 +1452,21 @@ for (const width of [1440, 820]) {
         `a lane head moved with no press: ${JSON.stringify(before)} -> ${JSON.stringify(after)}`,
       )
       .toEqual([])
-    const warning = await page.getByRole('status').filter({ hasText: 'Do not import' }).boundingBox()
-    expect
-      .soft((warning?.y ?? 0) + (warning?.height ?? 0), 'the warning covers a lane head')
-      .toBeLessThanOrEqual(Math.min(...after.map((head) => head?.y ?? 0)))
+    const warning = await rectOf(page.getByRole('status').filter({ hasText: 'Do not import' }), 'the warning')
+    expect.soft(warning.bottom, 'the warning covers a lane head').toBeLessThanOrEqual(Math.min(...after.map((head) => head?.y ?? 0)))
+    const presses = {
+      Locations: ship.getByRole('button', { name: 'Locations', exact: true }),
+      Download: page.locator('a.shipping-download'),
+      Replace: page.locator('.shipping-file-card .shipping-pick'),
+      Forget: page.getByRole('button', { name: 'Forget This File', exact: true }),
+    }
+    for (const [name, press] of Object.entries(presses)) {
+      expect.soft(overlaps(warning, await rectOf(press, name)), `the warning covers ${name}`).toBe(false)
+    }
+
+    /* A phone opens every lane folded, so its row needs this press, made once every box is read. */
+    if (isPhoneWidth(width)) await page.locator('.shipping-chip-parcel').click()
+    await expect.soft(page.locator('.shipping-row').filter({ hasText: VALUE_ORDER }), 'the row').toContainText('In a file you saved')
   })
 }
 
