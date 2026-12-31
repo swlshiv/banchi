@@ -1,0 +1,13 @@
+{
+  "id": "compliance-rerun-dec31",
+  "title": "Rerun the compliance check after the demo preview port change",
+  "status": "todo",
+  "repo": "swlshiv/banchi",
+  "phase": "Audit: to do",
+  "owner": "triage",
+  "blockedBy": [],
+  "why": "docs/health/compliance.md still says demo-preview fixes port 4173, which swlshiv/banchi#1502 changed.",
+  "source": "mail 83f6096fd322 from the CI lane, 2026-12-31",
+  "note": "",
+  "updatedAt": "2026-12-31T06:13:45-06:00"
+}
