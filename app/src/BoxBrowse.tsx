@@ -1905,7 +1905,7 @@ export function BoxBrowse({
     }
   }, [reloads, reloadToken])
 
-  /* A reread that bumps `reloads` (the card menu's Reread, and every write but a sale: a re-shoot, a box op, a retire)
+  /* A reread that bumps `reloads` (the card menu's Reload Card, and every write but a sale: a re-shoot, a box op, a retire)
      drops the price tables: it is pressed after something changed downstream. A sale, from the parent's token, changes
      no reading and keeps them. */
   const pricingSeen = useRef(reloads)
@@ -3746,7 +3746,7 @@ function ReshootControl({ row, busy, failure, onPick }: ReshootControlProps) {
  * second time. Correct-claims and delete are drawn only for a card still on hand; the
  * resurrect item is drawn only for the terminal states, and moved is excluded — a move is a
  * transplant reached through `Inventory.move_card` alone, and reversing one wears the same
- * word for a different write. A moved card's old place offers Reread alone: it keeps only the
+ * word for a different write. A moved card's old place offers Reload Card alone: it keeps only the
  * record of the move, and the server refuses every write on it. */
 function CardOps({
   row,
@@ -3992,7 +3992,7 @@ function CardOps({
               rereadNow()
             }}
           >
-            <Icon name="refresh" size={16} /> Read Card Again
+            <Icon name="refresh" size={16} /> Reload Card
           </button>
           {moved ? (
             <p className="browse-menu-note">This card moved. This place keeps only the record of the move.</p>

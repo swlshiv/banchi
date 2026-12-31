@@ -960,8 +960,8 @@ button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through
 .bn-seg-sm { padding: var(--bn-0-5); gap: var(--bn-0-5); }
 .bn-seg-item-sm { height: 24px; padding: 0 var(--bn-2); font-size: var(--bn-fs-xs); }
 
-/* A choice tile's 1px edge, for a theme whose soft shadow draws none. */
-.bn-choice-edge { border: 1px solid var(--bn-line-strong); }
+/* A choice tile's 1px edge, for a theme whose soft shadow draws none. It is a control's edge, so it reads 3 to 1. */
+.bn-choice-edge { border: 1px solid var(--bn-field-edge); }
 
 /* ---- section pick (D300: no auto default, the owner picks) ---------- */
 .bn-section-pick { display: flex; flex-direction: column; gap: var(--bn-2); }
@@ -1846,9 +1846,9 @@ img.bn-crop[data-cropped='true'] {
 @media (max-width: 639px) {
   .bn-toasts { right: var(--bn-3); left: var(--bn-3); width: auto; bottom: calc(64px + env(safe-area-inset-bottom)); }
 }
-/* A screen whose right column holds the presses a message speaks of (`data-toasts-left` on that column) keeps the
-   stack at the left, beside the rail, between the phone's stack and the wide window. An open dialog or sheet places
-   the stack itself (`kit/toast.tsx` `standClear`). */
+/* While a row at the window's right holds the press a message speaks of (`data-toasts-left` on it), the stack stands
+   at the left, beside the rail, between the phone's stack and the wide window. An open dialog or sheet places the
+   stack itself (`kit/toast.tsx` `standClear`). */
 @media (min-width: 640px) and (max-width: 1023px) {
   body:has([data-toasts-left]):not(:has([role='dialog'])) .bn-toasts { right: auto; left: calc(var(--bn-rail-w) + var(--bn-4)); width: 250px; }
 }

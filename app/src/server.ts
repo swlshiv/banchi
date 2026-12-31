@@ -3071,7 +3071,7 @@ export async function getPricing(name: string): Promise<PricingPayload> {
 /* ONE CLIENT COPY OF EACH RUN'S PRICING TABLE, for every screen that draws a figure off it (the
  * card hero, the box walk). A sale changes no reading, so a write does not drop it; a join does
  * (`runStep`), and the age bound is the backstop for a reading refreshed behind this page. */
-/** Drops every kept table: a person pressed Reread, so the next ask goes to the server. */
+/** Drops every kept table: a person pressed Reload Card, so the next ask goes to the server. */
 export function forgetPricing(): void {
   pricingTables.clear()
   heldPrices.clear()

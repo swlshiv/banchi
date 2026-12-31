@@ -1514,9 +1514,7 @@ function InventoryWalk({
 
   const detail =
     selected === null ? null : (
-      /* `data-toasts-left`: at a tablet's width this column spans the pane up to the window's right edge, so a message
-         stands at the left (`kit.css`), off the sold row's Undo and ruler wherever the page is scrolled. */
-      <div className="inventory-detail" data-toasts-left="">
+      <div className="inventory-detail">
         <CopiesPanel
           row={selected}
           layouts={layouts}
@@ -2011,7 +2009,9 @@ function Action({
          reads `Sold`, and the toast this sale posted carries `Marked sold.` with the same
          Undo. The phone's action bar is unchanged — it has no state pill beside it, and it is
          what `primary` now means. */
-      <span className={primary ? 'bn-receipt inventory-receipt' : 'inventory-copy-actions inventory-receipt'}>
+      /* `data-toasts-left`: at a tablet's width this row runs to the window's right edge, so while it offers Undo a
+         message stands at the left (`kit.css`). With no sale to take back, the message keeps its corner, off the list. */
+      <span className={primary ? 'bn-receipt inventory-receipt' : 'inventory-copy-actions inventory-receipt'} data-toasts-left="">
         {primary ? <span className="inventory-receipt-said">Marked sold.</span> : null}
         {/* ICON, U IN THE TOOLTIP (ICONOGRAPHY): Undo is reversed by pressing it again, so it
             keeps no words in either sector — the row and the phone bar both read it from the

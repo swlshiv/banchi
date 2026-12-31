@@ -781,7 +781,7 @@ export type CardPaneProps = {
   readonly standDown?: StandDown
   /** The band's price read is asked again, for a caller that draws the same run's price read beside the pane. */
   readonly onMarketRetry?: () => void
-  /** A count the caller raises when it reads its own things again (Reread, a write). A failed price read is asked
+  /** A count the caller raises when it reads its own things again (Reload Card, a write). A failed price read is asked
    *  again with them. */
   readonly rereads?: number
   /** The `#/orders` walk's own: the SKU's finish, off the walk plan's take. */
