@@ -1924,7 +1924,8 @@ def _checkout():
 
 
 # The real `serve()`, with the three things that reach the network or start a process stubbed out.
-# The case's own script runs where the sweep watcher would be started, so inside the served process.
+# A case's own script runs inside the served process: `T7_FIRST` before `serve()`, `T7_CHATTER` where the
+# sweep watcher would be started.
 _BOOT = r"""
 import builtins, os, sys, time
 JUMP = [0.0]
@@ -1937,28 +1938,33 @@ sys.path.insert(0, root)
 os.chdir(root)
 from server import capture_server, pipeline_routes
 
-def chatter(*args, **kwargs):
-    script = os.environ.get("T7_CHATTER")
+def run_case_script(name):
+    script = os.environ.get(name)
     if script:
-        exec(compile(open(script).read(), "chatter", "exec"), {"__name__": "chatter"})
+        exec(compile(open(script).read(), name, "exec"), {"__name__": name})
+
+def chatter(*args, **kwargs):
+    run_case_script("T7_CHATTER")
 
 for name in ("warm_stock_images", "ensure_stock_setup", "stock_setup_loop"):
     setattr(pipeline_routes, name, lambda *args, **kwargs: None)
 pipeline_routes.ensure_sweep = chatter
+run_case_script("T7_FIRST")
 capture_server.serve("127.0.0.1", port)
 """
 
 
 @contextlib.contextmanager
-def _served(copy: Path, env: dict, chatter: str = "", log: Path = None):
+def _served(copy: Path, env: dict, chatter: str = "", log: Path = None, first: str = ""):
     """`(port, up)` for the real server of `copy`, its output appended to `log` as the supervisor does it.
     Stopped with SIGTERM on the way out, so everything it buffered is in the file."""
     log = log or copy / ".serve" / "capture.log"
     log.parent.mkdir(parents=True, exist_ok=True)
-    if chatter:
-        script = copy.parent / "chatter.py"
-        script.write_text(chatter, "utf-8")
-        env = {**env, "T7_CHATTER": str(script)}
+    for name, text in (("T7_CHATTER", chatter), ("T7_FIRST", first)):
+        if text:
+            script = copy.parent / f"{name.lower()}.py"
+            script.write_text(text, "utf-8")
+            env = {**env, name: str(script)}
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -2288,6 +2294,156 @@ os.write(2, b"raw-on-fd-two\\n")
     checks.ok(
         up and kept == 11 * _MB and not first_there,
         "(control) a server whose output is not capture.log leaves that file alone")
+
+    with _checkout() as (copy, env):
+        serve_dir = copy / ".serve"
+        serve_dir.mkdir()
+        _filler(serve_dir / "capture.log", 10 * _MB - 4000, "old-filler")
+        failed = copy.parent / "open-failed"
+        first = f"""
+import errno, os
+real_open = os.open
+
+def open_that_fails_once(path, flags, *args, **kwargs):
+    if str(path).endswith("capture.log") and flags & os.O_CREAT and not os.path.exists({str(failed)!r}):
+        open({str(failed)!r}, "w").close()
+        raise OSError(errno.EMFILE, "Too many open files")
+    return real_open(path, flags, *args, **kwargs)
+
+os.open = open_that_fails_once
+"""
+        with _served(copy, env, chatter, first=first) as (port, up):
+            _ask(port, "GET", "/status?n=after-the-turn", 10.0)
+        live_log, first_log = serve_dir / "capture.log", serve_dir / "capture.log.1"
+        live = live_log.read_text("utf-8", "replace") if live_log.is_file() else ""
+        turned_text = first_log.read_text("utf-8", "replace") if first_log.is_file() else ""
+        planted = failed.exists()
+    checks.ok(
+        up and planted and "old-filler" in turned_text,
+        "(scope) the log turned over, and the open of the new capture.log failed once", turned_text[-600:])
+    checks.ok(
+        "n=after-the-turn" in live, "after a failed open the next line tries again, and capture.log is made",
+        f"capture.log holds {len(live)} bytes")
+    checks.ok(
+        0 < len(turned_text.encode("utf-8")) < 10 * _MB + 200,
+        "and the line after the failed one is in capture.log, not in capture.log.1",
+        f"capture.log.1 holds {len(turned_text.encode('utf-8'))} bytes")
+    lost = [a + b for a in "abcdefghij" for b in "abcdefghij"
+            if (turned_text + live).count(f"turnline {a + b} ") != 1]
+    checks.ok(not lost, "and no line is lost around the failed open", f"{lost[:8]}")
+    checks.ok(
+        "raw-on-fd-one" in live and "raw-on-fd-two" in live,
+        "and the two descriptors follow into the new log", live[-600:])
+
+
+# A stdout and stderr on a full disk: while the file `full` stands, every write and flush raises, and each
+# refused write adds a byte to `refused`. They are set as the process's own streams, so `stamp_output` wraps them.
+_FULL_DISK = r"""
+import errno, os, sys
+
+class FullDisk:
+    def __init__(self, real):
+        self.real = real
+
+    def refuse(self):
+        if os.path.exists(FOLDER + "/full"):
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    def write(self, text):
+        try:
+            self.refuse()
+        except OSError:
+            with open(FOLDER + "/refused", "a") as count:
+                count.write("w")
+            raise
+        return self.real.write(text)
+
+    def flush(self):
+        self.refuse()
+        self.real.flush()
+
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+
+sys.stdout = sys.__stdout__ = FullDisk(sys.__stdout__)
+sys.stderr = sys.__stderr__ = FullDisk(sys.__stderr__)
+"""
+
+# While the file `hold` stands, one `/status` waits in flight until the shutdown path reaches `drain`, and
+# what `drain` returned is written to `drained`. The wait has a cap, so a server that never drains still ends.
+_HELD_REQUEST = r"""
+import threading
+from server import capture_server
+real_status, real_drain = capture_server.do_status, capture_server.drain
+released = threading.Event()
+
+def held_status():
+    if os.path.exists(FOLDER + "/hold"):
+        os.remove(FOLDER + "/hold")
+        open(FOLDER + "/held", "w").close()
+        released.wait(20)
+    return real_status()
+
+def watched_drain(timeout):
+    released.set()
+    done = real_drain(timeout)
+    with open(FOLDER + "/drained", "w") as out:
+        out.write(str(done))
+    return done
+
+capture_server.do_status, capture_server.drain = held_status, watched_drain
+"""
+
+
+def check_a_log_that_cannot_be_written(checks: Checks) -> None:
+    checks.note("")
+    checks.note("A FULL DISK — the server starts, answers and drains, and says how many log lines it lost")
+
+    def refused(folder: Path) -> int:
+        count = folder / "refused"
+        return count.stat().st_size if count.exists() else 0
+
+    with _checkout() as (copy, env):
+        folder = copy.parent
+        (folder / "full").touch()
+        first = f"FOLDER = {str(folder)!r}\n" + _FULL_DISK + _HELD_REQUEST
+        answered, held, asker = None, [], None
+        with _served(copy, env, first=first) as (port, up):
+            if up:
+                answered = _ask(port, "GET", "/status", 10.0)[0]
+                (folder / "hold").touch()
+                asker = threading.Thread(
+                    target=lambda: held.append(_ask(port, "GET", "/status", 60.0)[0]), daemon=True)
+                asker.start()
+                _until((folder / "held").exists, 30.0)
+        if asker is not None:
+            asker.join(timeout=90)
+        said, lost = _logs(copy), refused(folder)
+        drained = (folder / "drained").read_text("utf-8") if (folder / "drained").exists() else "never called"
+    checks.ok(
+        lost > 0 and "banchi capture server on" not in said,
+        "(scope) stdout and stderr refused the server's lines", f"{lost} refused: {said[-600:]}")
+    checks.ok(up, "a server whose stdout and stderr raise on write and flush starts", said[-900:])
+    checks.equal(answered, 200, "and it answers a request")
+    checks.equal(drained, "True", "and on stop it drains, with a request in flight")
+    checks.equal(held, [200], "and the request in flight gets its answer")
+
+    with _checkout() as (copy, env):
+        folder = copy.parent
+        (folder / "full").touch()
+        with _served(copy, env, first=f"FOLDER = {str(folder)!r}\n" + _FULL_DISK) as (port, up):
+            (folder / "full").unlink()
+            for name in ("after-the-lift", "again"):
+                _ask(port, "GET", f"/status?n={name}", 10.0)
+        said, lost = _logs(copy), refused(folder)
+    checks.ok(
+        up and lost > 1 and "n=after-the-lift" in said and "n=again" in said,
+        "(scope) lines were lost, and writing then worked again", f"{lost} refused: {said[-600:]}")
+    told = [ln for ln in said.splitlines() if "were not written" in ln]
+    checks.ok(len(told) == 1, "once writing works again, one line says that lines were lost", f"{told[:4]}")
+    checks.ok(
+        bool(told) and told[0].endswith(f" {lost} lines were not written: [Errno 28] No space left on device"),
+        "and it gives how many were lost and why", f"{lost} were refused; the line: {told[:1]}")
 
 
 def check_the_supervisor_leaves_the_capture_log(checks: Checks) -> None:
@@ -2709,6 +2865,26 @@ def check_what_happened_over_days_and_in_bulk(checks: Checks) -> None:
               f"{held} of them in {len(lines)} lines")
     checks.ok(bool(re.search(rf"\b{450 - held}\b", bulk)), "and it says how many it cut", bulk[-600:])
 
+    # A day with one good record and no fault.
+    with _checkout() as (copy, env):
+        db.connect(copy / "inventory").close()
+        receipt = copy / "inventory" / "sends" / "20261230-051000" / "send.json"
+        receipt.parent.mkdir(parents=True)
+        receipt.write_text(json.dumps({"sent_at": _utc(30, 5, 10).isoformat()}), "utf-8")
+        os.utime(receipt, (_utc(30, 5, 10).timestamp(),) * 2)
+        _, quiet_day = _what_happened(copy, env, "2026-12-29")
+        _, at_the_time = _what_happened(copy, env, "2026-12-29", "23:10")
+    checks.ok(
+        "send-receipts 20261230-051000 sent_at" in at_the_time and ": unknown" not in quiet_day,
+        "(scope) every record was read, and the day holds the one receipt", f"{quiet_day}\n{at_the_time}")
+    checks.ok(
+        bool(quiet_day) and "nothing in the records" not in quiet_day,
+        "a bare date over a good record and no error does not say that there is nothing", quiet_day[-900:])
+    checks.ok(
+        "no errors" in quiet_day and bool(re.search(r"\b1 other record\b", quiet_day)),
+        "it says that there is no error, and that 1 other record was left out", quiet_day[-900:])
+    checks.ok("HH:MM" in quiet_day, "and how to see it", quiet_day[-900:])
+
 
 def check_what_happened_names_every_record(checks: Checks) -> None:
     checks.note("")
@@ -2756,7 +2932,7 @@ def check_what_happened_names_every_record(checks: Checks) -> None:
 
 def check_what_happened_with_a_store_it_cannot_read(checks: Checks) -> None:
     checks.note("")
-    checks.note("WHAT HAPPENED — a damaged store is reported as unknown, and every log is still read")
+    checks.note("WHAT HAPPENED — a record that cannot be read is named as unknown, and the rest is still read")
     stamp, between = _product_line_shape()
 
     def unknown(said: str, record: str) -> bool:
@@ -2813,6 +2989,56 @@ def check_what_happened_with_a_store_it_cannot_read(checks: Checks) -> None:
         unknown(whole_said, "events") and unknown(whole_said, "price-postings"),
         "and it says that the store's records are unknown", whole_said[-900:])
 
+    # One read fails at a time, on a checkout with nothing in the window and nothing else wrong.
+    with _checkout() as (copy, env):
+        _plant_events(copy, [_event(_utc(28, 5, 11), "captured", "9:001", "Another Night")])
+
+        def ask(**more: str) -> str:
+            return _what_happened(copy, {**env, **more}, "2026-12-29", "23:10")[1]
+
+        sound = ask()
+        manifest = copy / "runs" / "night-run" / "manifest.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text("{t7 not json", "utf-8")
+        os.utime(manifest, (_utc(30, 5, 10).timestamp(),) * 2)
+        damaged = ask()
+        manifest.unlink()
+
+        runs = copy / "runs"
+        runs.chmod(0)
+        try:
+            closed = not os.access(runs, os.R_OK)
+            unlisted = ask()
+        finally:
+            runs.chmod(0o755)
+
+        bare = copy.parent / "bare-home"
+        bare.mkdir()
+        no_store = ask(BANCHI_HOME=str(bare))
+        made_a_store = (bare / "inventory").exists()
+
+        tools = copy.parent / "tools"
+        tools.mkdir()
+        (tools / "git").write_text("#!/bin/sh\necho 't7 planted git failure' >&2\nexit 128\n", "utf-8")
+        (tools / "git").chmod(0o755)
+        no_git = ask(PATH=f"{tools}{os.pathsep}{env['PATH']}")
+    checks.ok(
+        "nothing in the records for that time" in sound and ": unknown" not in sound,
+        "(control) with every record read and none in the window, it says that there is nothing", sound[-900:])
+    checks.ok(closed, "(scope) the runs folder cannot be listed")
+    for what, said, record, reason in (
+        ("a damaged manifest.json", damaged, "run-manifests", "night-run/manifest.json"),
+        ("a runs folder that cannot be listed", unlisted, "run-manifests", "PermissionError"),
+        ("a BANCHI_HOME with no store", no_store, "events", "the store could not be read"),
+        ("a git that fails", no_git, "capture", "t7 planted git failure"),
+    ):
+        checks.ok(
+            unknown(said, record) and reason in said, f"{what} is named as unknown, with the reason", said[-900:])
+        checks.ok(
+            bool(said) and "nothing in the records" not in said,
+            f"with {what} it does not say that there is nothing", said[-900:])
+    checks.ok(not made_a_store, "and it makes no store where there is none")
+
 
 CHECKS = (
     check_request_slots,
@@ -2829,6 +3055,7 @@ CHECKS = (
     check_a_secret_never_reaches_the_log,
     check_long_and_repeated_lines,
     check_the_server_turns_its_log_over,
+    check_a_log_that_cannot_be_written,
     check_the_supervisor_leaves_the_capture_log,
     check_status_shows_stamped_slow_lines,
     check_the_supervisor_line_has_a_date,
