@@ -531,7 +531,7 @@ GAMES = (
         # A set not named here keeps its place, so a new base set never moves down, and a new promo
         # or bundle set stands among the base rows until it is added. This line settles nothing.
         "promo_sets": (
-            "Gift of the Rift Bundle",
+            
             "Riftbound Bundles",
             "Riftbound Judge Promotional Cards",
             "Riftbound Organized Play Promotional Cards",
