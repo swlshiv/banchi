@@ -33,7 +33,7 @@
  * only a published build can get wrong.
  */
 import { test, expect, type Page } from '@playwright/test'
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { dirname, extname, join, normalize } from 'node:path'
@@ -78,6 +78,13 @@ test.skip(!BUILT && !REQUIRED, 'no dist-demo/ in this checkout: run `make demo-s
 
 test('the demo was built', () => {
   expect(BUILT, 'DEMO_REQUIRED=1 and there is no dist-demo/index.html').toBe(true)
+})
+
+test('the demo sends no log of what a visitor does', () => {
+  const senders = readdirSync(DIST, { recursive: true, encoding: 'utf-8' }).filter(
+    (name) => name.endsWith('.js') && readFileSync(join(DIST, name), 'utf-8').includes('/app-log'),
+  )
+  expect(senders, 'no file of the built demo names the log route').toEqual([])
 })
 
 // A UNIT TEST OF THE PREDICATE, NOT A LIVE FETCH — the reason is `sealOutside`'s own
