@@ -942,7 +942,8 @@ test('the saved dispenser log says for each push how far the picture moved and w
 })
 
 /* A STAND THAT DIFFERS FROM THE ARMED BASELINE is said in the open at a Start. The baseline may itself hold a card,
- * so the words claim none, and the line's own Re-baseline clears it. */
+ * so the words claim none, and the line's own Re-baseline clears it. That button is off while the dispenser deals or a
+ * Start waits, and the line says so: a press then could make a dealt card the empty picture. */
 const STANDS = {
   empty: 'Start with empty on the stand does not ask to clear it',
   laid: 'Start with a card on the stand asks to clear it',
@@ -950,6 +951,8 @@ const STANDS = {
 } as const
 for (const [stand, title] of Object.entries(STANDS)) {
   test(title, async ({ page }) => {
+    // the push gets no reply: the 5 s of silence and the 1 s a stopped push is waited for must not end what is read here
+    await stretchWaits(page, 1_000, 5_000)
     await ready(page, true, false, [[]])
     const wire = await slowCapture(page, 0)
     const start = control(page, 'Start dispenser')
@@ -977,7 +980,23 @@ for (const [stand, title] of Object.entries(STANDS)) {
     await expect(warn, 'nothing says the stand has changed').toBeVisible({ timeout: 5_000 })
     await expect(warn).toContainText('Clear the stand, then press Re-baseline.')
     await expect(warn, 'the line claims a card the stand may not hold').not.toContainText(/card/i)
-    await warn.getByRole('button', { name: 'Re-baseline' }).click()
+    const again = warn.getByRole('button', { name: 'Re-baseline' })
+    const waits = 'The button waits for the dispenser to stop.'
+    await expect(again, 'the line can be pressed while the dispenser deals').toBeDisabled()
+    await expect(warn, 'the line does not say why its button is off').toContainText(waits)
+    await control(page, 'Stop dispenser').click()
+    if (stand === 'laid') {
+      // the stopped push has had no word yet, so a Start now waits for it; a second press takes it back
+      await start.click()
+      await expect(start).toHaveAttribute('data-busy', 'waiting', { timeout: 5_000 })
+      await expect(again, 'the line can be pressed while a Start waits').toBeDisabled({ timeout: 2_000 })
+      await expect(warn).toContainText(waits)
+      await start.click()
+      await expect(start).not.toHaveAttribute('data-busy', { timeout: 5_000 })
+    }
+    await expect(again, 'the line stayed off after the dispenser stopped').toBeEnabled({ timeout: 5_000 })
+    await expect(warn, 'the line still says it waits').not.toContainText(waits)
+    await again.click()
     await expect(warn, 'the line stayed after its own Re-baseline').toHaveCount(0)
   })
 }
