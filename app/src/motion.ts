@@ -512,6 +512,9 @@ export type MotionControls = {
    *  the stand is empty, and a machine that re-baselined on its own judgement would be
    *  making the same claim from nothing that `cardLumaFloor` made from a constant. */
   rebaseline(): void
+  /** Whether the last frame shows something on the stand that the armed baseline did not. A card that lay there
+   *  when the trigger was armed IS the baseline, so it cannot be told. */
+  standTaken(): boolean
 }
 
 export class MotionMachine {
@@ -662,6 +665,12 @@ export class MotionMachine {
     this.episodeJudged = false
     this.clearStillMarks()
     this.landed = false
+  }
+
+  /** See `MotionControls.standTaken`. An exposure step is no card. */
+  standTaken(): boolean {
+    if (this.baseline === null || this.prev === null || this.diag.dBase < this.presenceFloor) return false
+    return !this.isOneGain(this.prev, this.baseline)
   }
 
   private publishThresholds(): void {
@@ -1213,6 +1222,7 @@ export function motionTrigger(
     luma: number,
     event: MotionEvent | null,
     cells: Float32Array,
+    moving: boolean,
   ) => void,
   /** Filled in while the trigger is armed and nulled on teardown, so the screen can offer
    *  `Re-baseline` only while there is a machine to ask. A ref rather than a method on
@@ -1232,7 +1242,8 @@ export function motionTrigger(
 
     start(onFire) {
       const machine = new MotionMachine(params)
-      if (controls !== undefined) controls.current = { rebaseline: () => machine.rebaseline() }
+      if (controls !== undefined)
+        controls.current = { rebaseline: () => machine.rebaseline(), standTaken: () => machine.standTaken() }
 
       let lastDiagAt = 0
       let landings = 0
@@ -1259,7 +1270,8 @@ export function motionTrigger(
          * failure the rescue exists to end. */
         if (event === 'fire' || event === 'fire:rescued') onFire()
         if (onFrame !== undefined) {
-          onFrame(nowMs, machine.diag.d, machine.diag.dBase, machine.diag.luma, event, roi)
+          const moving = machine.diag.phase === 'moving'
+          onFrame(nowMs, machine.diag.d, machine.diag.dBase, machine.diag.luma, event, roi, moving)
         }
         report(nowMs, event !== null)
       })

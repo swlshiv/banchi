@@ -4231,6 +4231,9 @@ export function CaptureScreen() {
   const mayPhotographRef = useRef<Dealer['mayPhotograph']>(() => true)
   /* The dispenser's `sighted`: the trigger saw what may be a card, so no card is pushed on top of it. */
   const sightedRef = useRef<Dealer['sighted']>(() => {})
+  const watchedRef = useRef<Dealer['watched']>(() => {}) // the dispenser's log of what the camera saw
+  /* A Start found something on the stand: said until the stand reads empty, or a landing changes what is there. */
+  const [cardOnStand, setCardOnStand] = useState(false)
   /* A press that takes no photo says why, under the dispenser button. The line replaces the dealer's
    * own in a slot that already holds two lines, so nothing moves (D313). The dealer's refusal lasts a
    * few seconds; the camera's stands until the camera is ready, any other until the next photo. */
@@ -5488,12 +5491,17 @@ export function CaptureScreen() {
         camera.videoRef,
         setMotionDiag,
         DEFAULT_PARAMS,
-        (t, d, dBase, luma, event, cells) => {
+        (t, d, dBase, luma, event, cells, moving) => {
           if (event !== null) setNoCardDealt(event === 'suppressed:no-card' && dealingRef.current)
+          if (event === 'suppressed:no-card') setCardOnStand(false)
+          watchedRef.current(d, event, moving)
           traceRef.current?.record(t, d, dBase, luma, event, cells)
         },
         motionControls,
-        (landed) => sightedRef.current(landed),
+        (landed) => {
+          if (landed) setCardOnStand(false)
+          sightedRef.current(landed)
+        },
       ),
     [camera.videoRef],
   )
@@ -6055,6 +6063,7 @@ export function CaptureScreen() {
   photosSavedRef.current = dealer.photosSaved
   mayPhotographRef.current = dealer.mayPhotograph
   sightedRef.current = dealer.sighted
+  watchedRef.current = dealer.watched
   // A waiting Start counts: the card it waits for was dealt, so its photo may go while an earlier one saves.
   dealingRef.current = dealer.state === 'dealing' || dealer.waiting
   /* Last in the list: a halt's own line stays the first reason. */
@@ -7557,6 +7566,14 @@ export function CaptureScreen() {
               </div>
             ) : null}
 
+            {/* Asked, never enforced: after a stop in mid-stack the dealt cards lie there too. */}
+            {!emptyStand && !haltShown && missedNow === 0 && triggerMode !== 'manual' && cardOnStand ? (
+              <div className="capture-stage-warn" role="alert">
+                <Icon name="alert" size={16} />
+                <p className="capture-refused">Take the card off the stand.</p>
+              </div>
+            ) : null}
+
             {/* A STALL IS A CARD THAT WENT PAST THE LENS WITH NO PHOTOGRAPH, AND UNTIL TODAY
                 IT WAS A NUMBER ON A READOUT BEHIND A DISCLOSURE. `stall` sat between `empty`
                 and `escape` in the HUD row — inside a collapsed `<details>` — while the
@@ -8238,13 +8255,12 @@ export function CaptureScreen() {
                 (dealerIdle && dealerReason !== null) ||
                 dealer.state === 'connecting'
               }
-              onClick={() =>
-                void (dealer.state === 'dealing' || dealer.waiting
-                  ? dealer.stop()
-                  : dealerIdle
-                    ? dealer.start()
-                    : dealer.connect())
-              }
+              onClick={() => {
+                if (dealer.state === 'dealing' || dealer.waiting) return void dealer.stop()
+                if (!dealerIdle) return void dealer.connect()
+                setCardOnStand(motionControls.current?.standTaken() === true)
+                void dealer.start()
+              }}
             >
               {dealer.state === 'dealing'
                 ? 'Stop dispenser'

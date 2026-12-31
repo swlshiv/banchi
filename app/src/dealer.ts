@@ -4,6 +4,7 @@
  * screen's hook over it. Nothing here is stored, and dealing never resumes on its own (D19). */
 import { count } from './kit/dataRules'
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
+import type { MotionEvent } from './motion'
 
 /* ---- the little of Web Bluetooth this file uses, typed locally (no @types package) ---- */
 type Listener = (event: { target?: { value?: DataView } }) => void
@@ -50,8 +51,14 @@ export const SAVE_WAIT_MS = 3_000
 /** After COMPLETE, how long the camera may take to see a card before the push counts as empty. A traced photo
  *  followed its COMPLETE by at most 591 ms. */
 export const LANDING_WAIT_MS = 1_500
-/** Pushes in a row that brought no card before the hopper counts as empty. */
-export const EMPTY_PUSHES = 3
+/** Pushes in a row that brought no card before the hopper counts as empty. A traced false empty needed up to 5
+ *  more pushes. */
+export const EMPTY_PUSHES = 6
+/* The last `PAUSED_TRIES` of those wait `RETRY_PAUSE_MS`; the earlier ones go after `DEAL_GAP_MS`. WEAK EVIDENCE:
+ * every traced retry that brought a card was by hand, 0.9 s or more after the push before it, and no faster one is
+ * measured. Measure both waits in the next trace. */
+const RETRY_PAUSE_MS = 1_000
+const PAUSED_TRIES = 2
 const SILENCE_MS = 5_000
 /** After Stop, how long a START still in the air may take to answer before its card is written off. */
 const SETTLE_MS = 1_000
@@ -83,7 +90,22 @@ export interface DealerEntry {
   readonly event:
     | 'connect' | 'chooser-canceled' | 'connect-failed' | 'connected' | 'link-lost' | 'sent' | 'send-failed' | 'reply' | 'stop'
     | 'empty-push' | 'push-again' // a COMPLETE that brought no card; a push the dealer makes by itself after one that moved none
+    | 'camera' // what the camera saw of one push: `detail` is a `CameraSaid`
   readonly detail?: string
+  readonly moved?: number // `camera`: the largest frame-to-frame change (`d`) seen for the push
+}
+/* A `camera` entry is filled in as the push's frames come. */
+type Written = { -readonly [K in keyof DealerEntry]: DealerEntry[K] }
+/** What the camera made of a push: a card that landed, else its last settle (`shake`: the last photo's picture
+ *  still; `baseline`: the armed stand), else movement that never settled, else none. */
+export type CameraSaid = 'landed' | 'shake' | 'baseline' | 'unsettled' | 'no movement'
+const SETTLED_AS: Partial<Record<MotionEvent, CameraSaid>> = {
+  fire: 'landed',
+  'fire:rescued': 'landed',
+  'suppressed:shake': 'shake',
+  'suppressed:unchanged': 'shake',
+  'suppressed:no-card': 'baseline',
+  'suppressed:uniform': 'baseline',
 }
 export interface DealerLog {
   readonly entries: readonly DealerEntry[]
@@ -93,19 +115,21 @@ export interface DealerLog {
 export type StopReason =
   | 'owner' | 'end' | 'fault' | 'silence' | 'lost' | 'no-photo' | 'not-saved' | 'dropped'
   | 'halted' | 'not-ready' | 'motion-off' | 'hidden' | 'unmount'
-/** About two entries a card, so about 10,000 cards. Past it the oldest entry goes and is counted. */
+/** About three entries a card, so about 6,000 cards. Past it the oldest entry goes and is counted. */
 export const DEALER_LOG_MAX = 20_000
 
 export function createDealerLog() {
   const entries: DealerEntry[] = []
   let dropped = 0
   return {
-    record(event: DealerEntry['event'], detail?: string): void {
+    record(event: DealerEntry['event'], detail?: string): Written {
       if (entries.length >= DEALER_LOG_MAX) {
         entries.shift()
         dropped += 1
       }
-      entries.push({ t: performance.now(), at: Date.now(), event, ...(detail === undefined ? {} : { detail }) })
+      const entry: Written = { t: performance.now(), at: Date.now(), event, ...(detail === undefined ? {} : { detail }) }
+      entries.push(entry)
+      return entry
     },
     read: (): DealerLog => ({ entries, dropped }),
   }
@@ -127,8 +151,10 @@ interface Push {
   taken: boolean // and it was photographed
   counted: boolean
   armed: 'card' | 'photo' | 'start' | null // what the running timer is for
+  camera: Written | null // its log entry, from the first frame the camera judged
 }
-const newPush = (): Push => ({ answer: null, seen: false, maybe: false, taken: false, counted: false, armed: null })
+const newPush = (): Push =>
+  ({ answer: null, seen: false, maybe: false, taken: false, counted: false, armed: null, camera: null })
 
 /** A timing event the dealer reports: the owner's trace carries it (`MotionTrace.mark`). */
 export type DealerMark = 'photo-taken' | 'save-answered' | 'start-sent' | 'complete' | 'photo-refused'
@@ -296,9 +322,10 @@ export function createDealer({
     for (const t of out) if (t.card !== sent) return
     if (push.armed === 'start') return // extra photos for one card let one card through
     push.armed = 'start'
-    gap = setTimeout(deal, DEAL_GAP_MS)
+    // a card sets `empties` back, so only a run of empty pushes reaches the pause
+    gap = setTimeout(deal, empties >= EMPTY_PUSHES - PAUSED_TRIES ? RETRY_PAUSE_MS : DEAL_GAP_MS)
   }
-  /* The push moved no card: push again, or end the run on the third in a row. */
+  /* The push moved no card: push again, or end the run on the `EMPTY_PUSHES`th in a row. */
   const empty = (why: 'end' | 'no-card') => {
     if (why === 'no-card') record('empty-push')
     push.answer = why === 'end' ? 'end' : 'empty'
@@ -331,6 +358,19 @@ export function createDealer({
     // a stopped push's debt runs from the first sign of its card, and before its COMPLETE only from a landing
     if (news && owed === push && (landed || push.answer === 'complete')) owedFor(push, SAVE_WAIT_MS)
     advance()
+  }
+  /* Every frame the camera judged. A push is watched until the next START, and after a run only while it is owed
+   * its photo: a hand that clears the stand then is no part of it. */
+  const watched = (d: number, saw: MotionEvent | null, moving: boolean) => {
+    if (state !== 'dealing' && owed !== push) return
+    const entry = (push.camera ??= record('camera', 'no movement'))
+    entry.moved = Math.max(entry.moved ?? 0, Math.round(d * 100) / 100)
+    const settled = saw === null ? undefined : SETTLED_AS[saw]
+    if (push.seen) entry.detail = 'landed'
+    else if (entry.detail !== 'landed') {
+      if (settled !== undefined) entry.detail = settled
+      else if (moving && entry.detail === 'no movement') entry.detail = 'unsettled'
+    }
   }
   const onReply = (text: string) => {
     record('reply', text) // before the guard: a reply nothing awaits is the one worth reading
@@ -496,6 +536,8 @@ export function createDealer({
     /** The trigger saw a card's worth of movement (`landed`), or settled on a verdict that does not prove there
      *  is no card. */
     sighted,
+    /** One judged frame, for the log alone: how far it moved, its verdict, and whether the picture is moving. */
+    watched,
     /** May the screen photograph now? Capture asks before it grabs a frame. While dealing, a card is photographed
      *  once, and only after its last word: a fire before it sees the card before it still on the stand
      *  (traced fires at 76 and 233 ms after START; real landings came 560 ms or later), and a fire after the
@@ -617,5 +659,5 @@ export function useDealer({
     if (dropped > droppedAtStart.current) void dealer.stop(SAID_DROPPED, 'dropped')
   }, [dealer, dropped])
 
-  return { ...snap, connect: dealer.connect, photoTaken: dealer.photoTaken, photosSaved: dealer.photosSaved, mayPhotograph: dealer.mayPhotograph, sighted: dealer.sighted, start, stop: () => dealer.stop(), log: dealer.log }
+  return { ...snap, connect: dealer.connect, photoTaken: dealer.photoTaken, photosSaved: dealer.photosSaved, mayPhotograph: dealer.mayPhotograph, sighted: dealer.sighted, watched: dealer.watched, start, stop: () => dealer.stop(), log: dealer.log }
 }
