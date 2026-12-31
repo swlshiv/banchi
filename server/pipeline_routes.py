@@ -179,7 +179,7 @@ from identify import match as matcher  # noqa: E402
 from identify import sidecar  # noqa: E402
 from identify import sweep  # noqa: E402
 from identify import matchconst  # noqa: E402
-from store import Store, files, master, queues  # noqa: E402
+from store import Store, files, master, photos, queues  # noqa: E402
 from store import cache as cache_mod  # noqa: E402
 from store import clock  # noqa: E402
 from store import db as store_db  # noqa: E402
@@ -4759,6 +4759,63 @@ def _follow_positions(directory: Path, pricing: dict, snapshot: Optional[Snapsho
             entry["copies"] = len(kept)
 
 
+def _removals_since(removal_lines: Callable[[], List[dict]], written: float) -> List[dict]:
+    """The `removed` and `renumbered` lines stamped after `written`, a file's time, oldest first."""
+    return [
+        line for line in removal_lines()
+        if (stamp := clock.parse(line.get("at"))) is not None and stamp.timestamp() > written
+    ]
+
+
+def _row_card(inventory: master.Inventory, key: str, record: dict, since: List[dict]) -> Optional[master.Card]:
+    """The card a run's row was read from, wherever it stands now, or None. A row that holds a `cid` names the
+    card by it. A row with none is read where the removals in `since` put its place (`store/queues.py`
+    `place_now`), or where that card moved to, and the card there must still hold the row's photograph. `since`
+    is the removal lines written after the run's answers were saved."""
+    if record.get("cid"):
+        found = inventory.cards.where(cid=record["cid"])
+        return found[0] if found else None
+    digest = record.get("photo_sha256")
+    if since and "/" in key:  # a row with no position is keyed by its file name
+        key = queues.place_now(since, key)
+        if key is None:
+            return None
+    moved_to, broken = run_resolve.follow_moved(inventory, key, digest)
+    card = None if broken else inventory.cards.get(moved_to or key)
+    if card is None:
+        return None
+    named = {digest, photos.digest_of(Path(str(record.get("photo") or "")).stem)} - {None}
+    return card if card.photo == record.get("photo") or photos.digest_of(card.cid) in named else None
+
+
+def _answered(record: dict) -> bool:
+    """Whether a run's row holds an answer. An error row and an empty slot hold none. `no_reading` is a card that
+    was identified and keeps no reading (`cli/resolve.py` `store_payload`)."""
+    return bool(record.get("identification")) or record.get("status") == "no_reading"
+
+
+def _read_card_ids(directory: Path, manifest: dict) -> Set[str]:
+    """The names of the cards a joined run read: those of its answered rows. A card that it sent and holds no
+    answer for is not one. A store-backed run has no answers file and read what its manifest records
+    (`_run_card_ids`). Empty where the file cannot be read, so its cards stay counted."""
+    answers = directory / run_files.IDENTIFICATIONS
+    if not answers.is_file():
+        return set(_run_card_ids(directory, manifest))
+    ids: Set[str] = set()
+    try:
+        for record in (files.read_json(answers).get("cards") or {}).values():
+            if not _answered(record):
+                continue
+            if record.get("cid"):
+                ids.add(str(record["cid"]))
+            else:
+                photo = photos.digest_of(Path(str(record.get("photo") or "")).stem)
+                ids |= {record.get("photo_sha256"), photo} - {None, ""}
+    except Exception as exc:  # noqa: BLE001 — a damaged run file never stops the pricing screen
+        files.log_cause("run cards", exc)
+    return ids
+
+
 def _follow_table_cards(pricing: dict, snapshot: Snapshot, table: Path) -> None:
     """A PLACE IN A TABLE COUNTS ONLY THE CARD THE TABLE WAS MADE FROM. A removed card slides another into a
     place, and a move can fill it. So each position of this caller's own copy of the table goes to where that
@@ -4797,11 +4854,7 @@ def _follow_table_cards(pricing: dict, snapshot: Snapshot, table: Path) -> None:
         }
         went = [(at, stands.get(cid)) for at, cid in away]
     if unnamed:
-        written = table.stat().st_ctime
-        since = [
-            line for line in snapshot.removal_lines()
-            if (stamp := clock.parse(line.get("at"))) is not None and stamp.timestamp() > written
-        ]
+        since = _removals_since(snapshot.removal_lines, table.stat().st_ctime)
         went += [(at, now) for at, place in unnamed if (now := queues.place_now(since, place)) != place]
     if not went:
         return
@@ -4824,7 +4877,10 @@ def _follow_table_cards(pricing: dict, snapshot: Snapshot, table: Path) -> None:
             entry["copies"] = len(kept)
 
 
-def _unreachable(inventory: master.Inventory, review_count: int, root: Path) -> dict:
+def _unreachable(
+    inventory: master.Inventory, review_count: int, root: Path, manifests: Optional[Dict[Path, dict]] = None,
+    removal_lines: Callable[[], List[dict]] = list,
+) -> dict:
     """The copies NO worklist can offer, named rather than left out (`CLAUDE.md`: never
     silently drop a card). Each figure is a door to the screen that can move it.
 
@@ -4850,19 +4906,65 @@ def _unreachable(inventory: master.Inventory, review_count: int, root: Path) -> 
     owner's machine it was saying both at once: `2026-08-22-box1-03` has 0 cards left on
     hand and `2026-08-29-box1-01` has 99, all identified and all carrying a SKU. The
     operator could not tell the false alarm from the real stranded stock.
+
+    AN UNJOINED RUN COUNTS A CARD ONLY WHEN IT IS MISSING: the run read it, it is on hand now and no
+    joined run read it (`_read_card_ids`). A card that two unjoined runs hold counts once, in the first.
+    A run with none is not listed, and a listed one carries `match_problem`, why its last match stopped.
+    `manifests` is every run's manifest in name order, from a caller that has read them. `removal_lines` is
+    the store's (`store/session.py` `Snapshot`), for a row that names no card (`_row_card`).
+    Where a run's file cannot be read, the cause is logged and the cards the run is recorded to hold
+    (`_run_card_ids`) are counted in place of its rows, so none of them leaves the line.
     """
-    unjoined: List[dict] = []
-    for entry in sorted(root.iterdir()):
-        if not entry.is_dir() or not (entry / run_files.MANIFEST).is_file():
-            continue
-        manifest = _manifest(entry)
+    if manifests is None:
+        manifests = {
+            entry: _manifest(entry)
+            for entry in sorted(root.iterdir())
+            if entry.is_dir() and (entry / run_files.MANIFEST).is_file()
+        }
+    held: List[Tuple[Path, Set[str]]] = []  # each unjoined run, and the cards it read that are on hand
+    for entry, manifest in manifests.items():
         if manifest.get("joined") or _live_pid(entry) is not None:
             continue
+        cids: Set[str] = set()
         try:
-            cards = len(run_files.open_run(entry).read_identifications().get("cards") or {})
-        except (run_files.RunError, OSError, ValueError, AttributeError):
-            cards = 0
-        unjoined.append({"run": entry.name, "cards": cards})
+            run = run_files.open_run(entry)
+            rows = run.read_identifications().get("cards") or {}
+            since: List[dict] = []
+            # A store-backed run's rows are the store's cards where they stand now: no removal is left to follow.
+            if not run.store_backed and any(_answered(r) and not r.get("cid") for r in rows.values()):
+                since = _removals_since(removal_lines, run.path(run_files.IDENTIFICATIONS).stat().st_mtime)
+            for key, record in rows.items():
+                if not _answered(record):
+                    continue
+                card = _row_card(inventory, key, record, since)
+                if card is not None and master.is_on_hand(card):
+                    cids.add(card.cid or key)
+        except run_files.RunError:
+            pass  # never identified, or its answers are not in: there is no row to count
+        except (OSError, ValueError, AttributeError) as exc:
+            files.log_cause("run cards", exc)
+            recorded = sorted(_run_card_ids(entry, manifest))
+            for _key, (cid, state) in inventory.cards.select_in(("cid", "state"), "cid", recorded):
+                # A card still `captured` is already said by that figure.
+                if state != master.CAPTURED and master.state_is_on_hand(state):
+                    cids.add(cid)
+        held.append((entry, cids))
+    missing: Set[str] = set().union(*(cids for _entry, cids in held))
+    # Newest first, so the walk ends as soon as every card is found in a joined run.
+    for entry, manifest in reversed(list(manifests.items())):
+        if not missing:
+            break
+        # The names a run holds are cheap and kept, so its rows are read only where it holds a missing card.
+        if manifest.get("joined") and missing & _run_card_ids(entry, manifest):
+            missing -= _read_card_ids(entry, manifest)
+    unjoined: List[dict] = []
+    for entry, cids in held:
+        here = cids & missing
+        if not here:
+            continue
+        missing -= here
+        problem = _match_problem(entry)
+        unjoined.append({"run": entry.name, "cards": len(here), **({"match_problem": problem} if problem else {})})
     return {
         "captured": inventory.counts().get(master.CAPTURED, 0),
         "in_review": review_count,
@@ -5572,7 +5674,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
 
     owed = [] if snapshot is None else snapshot.review.owed_entries(snapshot.inventory.cards)
     unreachable = (
-        _unreachable(snapshot.inventory, len(owed), root)
+        _unreachable(snapshot.inventory, len(owed), root, manifests_by_entry, snapshot.removal_lines)
         if snapshot is not None
         else {"captured": 0, "in_review": 0, "unjoined": []}
     )
