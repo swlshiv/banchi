@@ -47,7 +47,6 @@ async function readAll(atPress: boolean): Promise<{ reader: Reader; draw: () => 
     if (draw !== null) found.push({ reader, draw })
   }
   /* A write that began while these read makes what they found, and what they did not, worth nothing. */
-  if (quietMark() !== mark) throw new WriteOut()
   return found
 }
 

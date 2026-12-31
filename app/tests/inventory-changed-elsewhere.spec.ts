@@ -292,6 +292,51 @@ test.describe('a sale in this window, at 1440', () => {
   })
 })
 
+/* A SALE THAT BEGINS WHILE THE RETURN READS. The orders read is held, the person marks a copy sold, and only then
+ * does the read land with a new order. What it found is older than this window's own write, so nothing is said. */
+test.describe('a sale that begins while the return reads, at 1440', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('shows no toast', async ({ page }) => {
+    const store = rengarStore()
+    store.owed = []
+    const first = page.waitForResponse(/\/orders$/)
+    await openInventory(page, store)
+    await first
+    await searchFor(page, 'rengar')
+    await expect(page.locator('.inventory-copies [aria-busy="true"]')).toHaveCount(0)
+
+    const read = gate()
+    await page.route(/\/orders$/, async (route) => {
+      await read.promise
+      return route.fallback()
+    })
+    store.owed = [{ number: '90201', buyer: 'Older Buyer', lines: [{ sku: '9300001', outstanding: 1 }] }]
+    const asked = page.waitForRequest(/\/orders$/)
+    await returnToWindow(page)
+    await asked
+
+    const sale = gate()
+    await answerSale(page, store, sale)
+    const sent = page.waitForRequest(/\/inventory\/1\/1\/sold$/)
+    await page.getByRole('button', { name: 'Mark Sold: Box 1, Section 1, Card 1', exact: true }).click()
+    await sent
+
+    // Every request from here but the held sale must end before the screen is judged.
+    let out = 0
+    page.on('request', () => { out += 1 })
+    page.on('requestfinished', () => { out -= 1 })
+    page.on('requestfailed', () => { out -= 1 })
+    const landed = page.waitForResponse(/\/orders$/)
+    read.open()
+    await (await landed).finished()
+    await expect.poll(() => out <= 0).toBe(true)
+    await afterPaint(page)
+    await expect(changedToast(page), 'a read that a write of this window passed shows no toast').toHaveCount(0)
+    sale.open()
+  })
+})
+
 /* NO LEFTOVER BOXES. The changed toast stands, so the stack never empties on its own. Two other toasts are dismissed
  * while it stands; each keeps its box until the stack empties, so once they have faded they must take their boxes
  * away, or they hold the rail's space for as long as the changed toast stands. */
