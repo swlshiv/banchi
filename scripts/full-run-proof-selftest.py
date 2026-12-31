@@ -408,7 +408,14 @@ def workflow_asks_before_the_heavy_jobs() -> None:
            re.search(r"^    if:.*$", jobs[heavy], re.MULTILINE).group(0))
 
 
-CASES = (same_commit_again, same_tree_other_commit, throwaway_join_of_proven_head, join_made_before_main_moved_again,
+def newer_red_run(repo: Repo) -> None:
+    head = repo.head()
+    repo.run(head)
+    repo.run(head, "failure")
+    runs_in_full(repo, head, "a newer red run on the same files")
+
+
+CASES = (newer_red_run, same_commit_again,same_tree_other_commit, throwaway_join_of_proven_head, join_made_before_main_moved_again,
          merge_commit_join, join_of_red_head, proven_run_canceled, change_of_its_own, asked_again, failed_read,
          only_a_full_run_by_hand_proves, other_events_stay, green_run_that_skipped_a_heavy_job,
          commit_that_main_holds)
