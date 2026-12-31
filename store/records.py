@@ -293,7 +293,7 @@ def say_unwritten(path: Path, exc: Exception) -> None:
     """Say on standard error that a one-shot job's log was not written. The job ends before a later write
     could count the loss (`write_line`). It raises nothing, so the job's exit code stands."""
     with contextlib.suppress(OSError, ValueError):
-        stream_writer(sys.stderr)(entry(f"{path} was not written: {exc}") + "\n")
+        stream_writer(sys.stderr)(entry(f"{path} was not written: {exc}") + "\n"); sys.exit(3)
 
 
 def append(path: Path, text: str) -> None:
