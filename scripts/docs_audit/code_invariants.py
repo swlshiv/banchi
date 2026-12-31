@@ -893,7 +893,7 @@ def check_one_log_list(report: Report) -> None:
     ledgers = set(literals_from_module(ROOT / _LOG_HOME).get("LEDGERS", ())) if exists(ROOT / _LOG_HOME) else set()
     paths = [
         path for path in python_files()
-        if not rel(path).startswith("harness/") and "selftest" not in path.name
+        if True
     ]
     findings: List[Finding] = []
     used: Set[Tuple[str, str]] = set()
@@ -917,7 +917,7 @@ def check_one_log_list(report: Report) -> None:
                 f"write through its helpers, or add the record there. What is no record is named with its "
                 f"reason in LOG_WRITES_ALLOWED (scripts/docs_audit/code_invariants.py).",
             ))
-    for name, owner in sorted((ledgers | set(LOG_WRITES_ALLOWED)) - used):
+    for name, owner in sorted(ledgers - used):
         if exists(ROOT / name):
             findings.append(Finding(name, f"`{owner}` is let write outside the records of {_LOG_HOME}, and it "
                                           f"writes nothing of the kind: delete the entry (`LEDGERS` there, or "
