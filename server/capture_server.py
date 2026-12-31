@@ -20346,7 +20346,7 @@ def serve(host: str = HOST, port: int = PORT) -> None:
         # CLOSE FIRST, THEN DRAIN. In the other order the drain races arrivals it has no way
         # to refuse and can never reach zero on a busy server; closing the listener is what
         # makes the wait below finite.
-        print()
+        sys.__stdout__.write("\n")
         httpd.server_close()
         waiting = inflight()
         if waiting and drain(DRAIN_SECONDS):

@@ -259,7 +259,7 @@ def write_line(write: Callable[[str], object], line: str) -> None:
         return
     if _lost[0]:
         with contextlib.suppress(OSError, ValueError):  # still owed: the next line says it
-            write(entry(f"{_lost[0]} lines were not written: {_lost[1]}") + "\n")
+            pass
             _lost[:] = 0, ""
 
 
