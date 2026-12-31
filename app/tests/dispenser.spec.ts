@@ -841,8 +841,9 @@ test('a dealing stop with nothing past the lens runs out of cards and offers no 
   const start = control(page, 'Start dispenser')
   await expect(start).toBeEnabled({ timeout: 5_000 })
   await start.click()
-  // three empty pushes, each a COMPLETE and then the wait for a landing; the cap is well above that
+  // six empty pushes, each a COMPLETE and then the wait for a landing; the cap is well above that
   await expect(page.locator('.capture-controls').getByText('Out of cards after 0', { exact: true })).toBeVisible({ timeout: 30_000 })
+  expect((await writes(page)).filter((w) => w === 'MOTOR:START')).toHaveLength(6)
   await expect(page.locator('.capture-stage-warn[role="alert"]').filter({ hasText: 'empty stand' })).toHaveCount(0)
 })
 
@@ -879,6 +880,89 @@ test('a connect with motion never armed can be saved: Save trace downloads the d
   expect(file.frames).toEqual([])
   expect(file.dispenser.entries.map((e) => e.event)).toEqual(['connect', 'connected'])
 })
+
+/* WHY A PUSH GAVE NO PHOTO, read back from the saved trace: each push's part of the dispenser log says how far the
+ * picture moved at most and what the camera made of it. */
+test('the saved dispenser log says for each push how far the picture moved and what the camera made of it', async ({ page }) => {
+  test.setTimeout(90_000)
+  const after = (word: string, extra: Partial<Reply>): Reply[] => [{ word: 'MOTOR:CLEARED', at: 400, ...extra }, { word, at: 1_600 }]
+  await ready(page, true, false, [
+    after('MOTOR:END', { stirs: true }), // the empty stand, nudged and back
+    [done(170)], // a card lands
+    [done()], // nothing moves
+    after('MOTOR:END', { shakes: true }), // the card on the stand, shaken
+    gaveUp, gaveUp, gaveUp, gaveUp, gaveUp, gaveUp,
+  ])
+  await slowCapture(page, 0)
+  const start = control(page, 'Start dispenser')
+  await expect(start).toBeEnabled({ timeout: 5_000 })
+  await start.click()
+  const said = page.locator('.capture-dealer-said')
+  await expect(said).toHaveText(/^Dealing/)
+  await expect(said).not.toHaveText(/^Dealing/, { timeout: 45_000 })
+
+  await page.locator('.capture-tuning > summary').click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: /Save trace/ }).click()
+  type Entry = Record<string, unknown> & { t: number; event: string; detail?: string }
+  const file = JSON.parse(readFileSync(await (await download).path(), 'utf8')) as {
+    events: Array<{ t: number; event: string }>
+    dispenser: { entries: Entry[] }
+  }
+  const { entries } = file.dispenser
+  const sent = entries.flatMap((e, i) => (e.event === 'sent' && e.detail === 'MOTOR:START' ? [i] : []))
+  expect(sent.length, 'the run made fewer pushes than the four this reads').toBeGreaterThanOrEqual(4)
+  const push = (n: number) => entries.slice(sent[n - 1], sent[n])
+  const seen = (n: number) =>
+    file.events.filter((e) => e.t >= (push(n)[0]?.t ?? 0) && e.t < (entries[sent[n] ?? entries.length]?.t ?? Infinity)).map((e) => e.event)
+  // the scene did what this case says it did, by the camera's own verdicts
+  expect(seen(1), 'push 1 is no nudge of the empty stand').toContain('suppressed:no-card')
+  expect(seen(2), 'push 2 is no landing').toContain('fire')
+  expect(seen(3), 'push 3 moved something').toEqual([])
+  expect(seen(4), 'push 4 is no shake').toContain('suppressed:shake')
+
+  /** The movement the log gives push `n`, in the entry that carries `verdict`, or null. */
+  const movement = (n: number, verdict: RegExp): number | null => {
+    for (const { t: _t, at: _at, ...rest } of push(n)) {
+      if (!verdict.test(JSON.stringify(rest))) continue
+      const numbers = [...JSON.stringify(Object.values(rest)).matchAll(/\d+(\.\d+)?/g)].map((m) => Number(m[0]))
+      if (numbers.length > 0) return Math.max(...numbers)
+    }
+    return null
+  }
+  const baseline = movement(1, /baseline/i)
+  const landed = movement(2, /landed/i)
+  const still = movement(3, /no[-_ ]?movement/i)
+  const shaken = movement(4, /shake/i)
+  expect
+    .soft({ baseline: baseline !== null, landed: landed !== null, still: still !== null, shaken: shaken !== null },
+      'a push whose log entry holds no verdict with its movement')
+    .toEqual({ baseline: true, landed: true, still: true, shaken: true })
+  expect.soft((landed ?? 0) > (shaken ?? 0) && (shaken ?? 0) > (still ?? 0), `movement: landed ${landed}, shake ${shaken}, none ${still}`).toBe(true)
+})
+
+/* ARMING WITH A CARD ON THE STAND makes that card the empty picture, so the screen says in the open to take a card
+ * off, when a Start finds one there. */
+for (const stand of ['empty', 'a card'] as const) {
+  test(`Start with ${stand} on the stand ${stand === 'empty' ? 'does not ask' : 'asks'} to take the card off`, async ({ page }) => {
+    await ready(page, true, false, [[]])
+    const wire = await slowCapture(page, 0)
+    const start = control(page, 'Start dispenser')
+    await expect(start).toBeEnabled({ timeout: 5_000 })
+    await expect(hudCount(page, 'empty'), 'armed on the empty stand').toHaveText('empty 1')
+    if (stand === 'a card') {
+      await crossLens(page, CARD)
+      await expect.poll(wire.posts, { message: 'the card laid by hand was not photographed' }).toBe(1)
+    }
+    await start.click()
+    const asked = page.getByText(/take the card off the stand/i)
+    if (stand === 'a card') await expect(asked.first(), 'nothing says to take the card off').toBeVisible({ timeout: 5_000 })
+    else {
+      await expect(page.locator('.capture-dealer-said')).toHaveText(/^Dealing/)
+      await expect(asked).toHaveCount(0)
+    }
+  })
+}
 
 test('the dispenser log is still there after leaving Capture and coming back', async ({ page }) => {
   await fakeBluetooth(page)
@@ -1284,6 +1368,9 @@ const SITTING: Reply[][] = [
   gaveUp,
   gaveUp,
   gaveUp,
+  gaveUp,
+  gaveUp,
+  gaveUp,
 ]
 
 test('a run that meets CLEARED, an END in mid-stack, a COMPLETE with no card and a shake ends with one row a card', async ({ page }) => {
@@ -1343,7 +1430,7 @@ test('a push that only jolts the card on the stand ends in the no-photo stop, no
  * The card stays at 110, so the step clips no band. */
 for (const word of ['MOTOR:END', 'MOTOR:COMPLETE']) {
   test(`an exposure step during an empty push that ends in ${word} counts no card`, async ({ page }) => {
-    await ready(page, true, false, [[done(110)], [{ word, at: 500, exposes: 1.4 }], gaveUp, gaveUp, gaveUp])
+    await ready(page, true, false, [[done(110)], [{ word, at: 500, exposes: 1.4 }], gaveUp, gaveUp, gaveUp, gaveUp, gaveUp])
     const wire = await slowCapture(page, 0)
     const start = control(page, 'Start dispenser')
     await expect(start).toBeEnabled({ timeout: 5_000 })
@@ -1353,6 +1440,6 @@ for (const word of ['MOTOR:END', 'MOTOR:COMPLETE']) {
     await expect(said).not.toHaveText(/^Dealing/, { timeout: 30_000 }) // the run is over, however it ended
     const pushes = (await writes(page)).filter((w) => w === 'MOTOR:START').length
     expect(`${await said.textContent()} | pushes ${pushes} | rows ${wire.posts()}`, 'the exposure step was taken for a card')
-      .toBe('Out of cards after 1 | pushes 4 | rows 1')
+      .toBe('Out of cards after 1 | pushes 7 | rows 1')
   })
 }
