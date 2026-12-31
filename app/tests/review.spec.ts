@@ -5276,7 +5276,7 @@ test.describe('the Review summary band', () => {
           await expect(recheck, 'with no run link, the sheet still says the steps').toContainText(steps)
           return
         }
-        await expect(recheck).toContainText('To price them, open each run below, open its Match step and press Fetch from TCGplayer.')
+        await expect(recheck).toContainText(`To price them, open each of the ${held.length} runs below, open its Match step and press Fetch from TCGplayer.`)
         await expect.soft(recheck, 'the line above the links holds the steps alone').not.toContainText('To price it, open Runs')
         const links = recheck.getByRole('link')
         await expect(links).toHaveCount(2)
@@ -5315,7 +5315,7 @@ test.describe('the Review summary band', () => {
       await page.route(/\/queues\/refresh$/, (route) => {
         const write = (route.request().postDataJSON() as { write: boolean }).write
         if (write) writes += 1
-        const moved = !write ? {} : writes === 1 ? { left: 4, runs: first } : { left: 1, runs: second }
+        const moved = !write ? {} : writes === 1 ? { left: 4, runs: first } : { left: 1, runs: writes === 2 ? second : [] }
         return route.fulfill(json({ ok: true, exit_code: 0, wrote: write, console: 'what would change', ...moved }))
       })
       await openReview(page)
@@ -5336,6 +5336,12 @@ test.describe('the Review summary band', () => {
       await recheck.getByRole('button', { name: 'Apply the refresh' }).click()
       await expect(recheck.getByRole('link', { name: /Starter/ })).toHaveCount(1)
       await expect(links, 'the older links are gone').toHaveCount(1)
+      await expect.soft(recheck, 'one moved card in one run').toContainText('To price it, open the run below, open its Match step')
+
+      await recheck.getByRole('button', { name: 'Close' }).click()
+      await open.click()
+      await recheck.getByRole('button', { name: 'Apply the refresh' }).click()
+      await expect.soft(recheck, 'one moved card that no run holds').toContainText('moved 1 card out of Review. It is in no run.')
     })
 
     test('a Re-Check link names a run over several boxes as Past Runs does, never No box', async ({ page }) => {
@@ -5374,6 +5380,8 @@ test.describe('the Review summary band', () => {
       const notice = recheck.locator('.bn-notice').filter({ hasText: '6 cards could be settled and stay in Review' })
       await expect(notice, 'the sheet itself says how many cards could be settled and stay').toBeVisible()
       await expect.soft(notice, 'and what happened to the price file, in plain words').toContainText('The file with your typed prices and the cards you keep off TCGplayer is missing')
+      await expect.soft(notice, 'it says what to do with what this sheet offers').toContainText('Put it back from a copy, then try again.')
+      await expect.soft(notice, 'it names no default settings, which this sheet has no press for').not.toContainText('Default settings')
       await expect.soft(recheck.getByText('The re-check refused'), 'the generic refusal is not drawn beside it').toHaveCount(0)
       await expect.soft(recheck.getByText('THE PRINTED LOG').filter({ visible: true }), 'the printed log is not drawn').toHaveCount(0)
       await expect.soft(recheck.getByRole('button', { name: 'Apply the refresh' }), 'a refused write offers no second Apply').toHaveCount(0)
@@ -5387,13 +5395,24 @@ test.describe('the Review summary band', () => {
     test('with no export for a game, Re-Check says how many cards stay in Review and links their runs', async ({ page }) => {
       await seed(page)
       const runs = [
-        { ...runRow({ run: '2026-09-25-box3-01', box: 3, box_name: 'Band box' }), left: 20 },
-        { ...runRow({ run: '2026-09-25-box4-01', box: 4, box_name: 'Starter' }), left: 15 },
+        { ...runRow({ run: '2026-09-25-box3-01', box: 3, box_name: 'Band box' }), game_display: 'Pokémon', left: 20 },
+        { ...runRow({ run: '2026-09-25-box4-01', box: 4, box_name: 'Starter' }), game_display: 'Riftbound', left: 15 },
       ]
+      /* one card, in no run and then in one: the sentences speak of one */
+      const one = (held: typeof runs) => ({ ok: false, exit_code: 1, wrote: false, console: 'ONE CARD', no_export: { total: 1, runs: held, stopped: true } })
       const answers = [
         { ok: true, exit_code: 0, wrote: false, console: 'THE PRINTED PREVIEW', no_export: { total: 37, runs, stopped: false } },
         { ok: false, exit_code: 1, wrote: false, console: 'THE STOPPED LOG', no_export: { total: 37, runs, stopped: true } },
         { ok: false, exit_code: 1, wrote: false, console: 'ANOTHER REFUSAL', no_export: { total: 37, runs, stopped: false } },
+        one([]),
+        one([{ ...runs[0]!, left: 1 }]),
+        /* two runs of one game, each for its own sets */
+        { ok: false, exit_code: 1, wrote: false, console: 'ONE GAME', no_export: { total: 37, runs: runs.map((row) => ({ ...row, game_display: 'Pokémon' })), stopped: true } },
+        /* some of the cards sit in other runs than the linked ones */
+        { ok: false, exit_code: 1, wrote: false, console: 'OTHER RUNS', no_export: { total: 37, runs, stopped: true, again: true, games: ['Pokémon', 'Riftbound'] } },
+        /* one run that holds cards of two games, then no run at all */
+        { ok: false, exit_code: 1, wrote: false, console: 'MIXED RUN', no_export: { total: 37, runs: [{ ...runs[0]!, game_display: 'Pokémon and Riftbound', left: 37 }], stopped: true, again: false, games: ['Pokémon', 'Riftbound'] } },
+        { ok: false, exit_code: 1, wrote: false, console: 'NO RUN', no_export: { total: 37, runs: [], stopped: true, again: false, games: ['Pokémon', 'Riftbound'] } },
       ]
       let asked = 0
       await page.route(/\/queues\/refresh$/, (route) => route.fulfill(json(answers[Math.min(asked++, answers.length - 1)])))
@@ -5405,11 +5424,17 @@ test.describe('the Review summary band', () => {
 
       await open.click()
       await expect(notice, 'the sheet itself says how many cards have no export and stay').toBeVisible()
-      await expect.soft(notice, 'and what to press').toContainText('open each run below, open its Match step and press Fetch from TCGplayer.')
+      await expect.soft(recheck.locator('.review-recheck-says'), 'the lead says that every saved list is read').toContainText('every waiting card against every saved Product List.')
+      await expect.soft(recheck, 'the sheet has one name for that list').not.toContainText(/card list|current export/i)
+      await expect.soft(notice, 'and what to press').toContainText(`open each of the ${runs.length} runs below, open its Match step and press Fetch from TCGplayer.`)
       await expect.soft(notice, 'the cards that no run holds are counted').toContainText('2 of them are in no run.')
       await expect.soft(links, 'each run that holds those cards is linked').toHaveCount(2)
       await expect.soft(links.nth(0)).toHaveAttribute('href', '#/runs?run=2026-09-25-box3-01')
       await expect.soft(links.nth(0)).toContainText('20 cards')
+      await expect.soft(links.nth(0), 'a link names the game it fetches for').toContainText('Pokémon, 20 cards')
+      await expect.soft(links.nth(1), 'a link names the game it fetches for').toContainText('Riftbound, 15 cards')
+      await expect.soft(notice, 'two games are said as two').toContainText('no TCGplayer Product List for their games, so it could not check them. To get them,')
+      await expect.soft(notice, 'no second re-check is asked for unless a card sits in another run').not.toContainText('re-check again')
       await revealServerSaid(recheck)
       await expect.soft(recheck.getByText('THE PRINTED PREVIEW'), 'a pass that ran still prints its preview').toBeVisible()
 
@@ -5427,6 +5452,42 @@ test.describe('the Review summary band', () => {
       await expect(recheck.getByText('The re-check refused'), 'another refusal is still said').toBeVisible()
       await revealServerSaid(recheck)
       await expect.soft(recheck.getByText('ANOTHER REFUSAL'), 'with what it printed').toBeVisible()
+
+      const single = recheck.locator('.bn-notice').filter({ hasText: '1 card stays in Review' })
+      await recheck.getByRole('button', { name: 'Close' }).click()
+      await open.click()
+      await expect.soft(single, 'one card in no run').toContainText(
+        'Product List for its game, so it could not check it. To get one, open Runs, open a run of its game, open its Match step and press Fetch from TCGplayer. It is in no run.',
+      )
+      await recheck.getByRole('button', { name: 'Close' }).click()
+      await open.click()
+      await expect.soft(single, 'one card in one run').toContainText('To get one, open the run below, open its Match step')
+
+      await recheck.getByRole('button', { name: 'Close' }).click()
+      await open.click()
+      await expect.soft(notice, 'two runs of one game are said as one game').toContainText(
+        `Product List for their game, so it could not check them. To get them, open each of the ${runs.length} runs below`,
+      )
+
+      await recheck.getByRole('button', { name: 'Close' }).click()
+      await open.click()
+      await expect.soft(notice, 'cards in other runs need a second re-check').toContainText(
+        'press Fetch from TCGplayer. Then re-check again, because some of these cards are in other runs.',
+      )
+
+      await recheck.getByRole('button', { name: 'Close' }).click()
+      await open.click()
+      await expect.soft(notice, 'one run of two games is said as two games').toContainText(
+        'Product List for their games, so it could not check them. To get one, open the run below',
+      )
+      await expect.soft(links).toHaveCount(1)
+      await expect.soft(notice, 'its cards are its own, so one re-check prices them').not.toContainText('re-check again')
+
+      await recheck.getByRole('button', { name: 'Close' }).click()
+      await open.click()
+      await expect.soft(notice, 'with no run to link, both games are still said').toContainText(
+        'To get one, open Runs, open a run of their games, open its Match step',
+      )
     })
 
     test('the health line says matching now while a worker runs', async ({ page }) => {
@@ -6490,7 +6551,7 @@ async function openRecheck(page: Page, over: RecheckAnswer) {
   return openRecheckSheet(page)
 }
 
-type RecheckAnswer = { ok?: boolean; wroteOnWrite?: boolean; console: string }
+type RecheckAnswer = { ok?: boolean; wroteOnWrite?: boolean; console: string; unread?: number }
 
 async function stubRecheck(page: Page, over: RecheckAnswer): Promise<void> {
   await page.route(/\/queues\/refresh$/, (route) => {
@@ -6499,7 +6560,13 @@ async function stubRecheck(page: Page, over: RecheckAnswer): Promise<void> {
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ ok, exit_code: ok ? 0 : 1, wrote: write && ok && (over.wroteOnWrite ?? true), console: over.console }),
+      body: JSON.stringify({
+        ok,
+        exit_code: ok ? 0 : 1,
+        wrote: write && ok && (over.wroteOnWrite ?? true),
+        console: over.console,
+        ...(over.unread === undefined ? {} : { no_export: { total: over.unread, runs: [], stopped: false } }),
+      }),
     })
   })
 }
@@ -6534,13 +6601,18 @@ test('the Re-Check eyebrow draws one separator between its two words', async ({ 
   expect(drawn, 'separators between Store-wide and free').toBe(1)
 })
 
-test('an Apply that wrote nothing never says the queues were written', async ({ page }) => {
-  const sheet = await openRecheck(page, { wroteOnWrite: false, console: 'nothing to write — every open entry already reads the way this pass resolves it.' })
+for (const at of [
+  { cards: 'every card checked', unread: undefined, says: 'Every waiting card already reads this way' },
+  { cards: 'some cards with no Product List', unread: 2, says: 'Every other waiting card already reads this way' },
+]) test(`an Apply that wrote nothing never says the queues were written, with ${at.cards}`, async ({ page }) => {
+  const sheet = await openRecheck(page, { wroteOnWrite: false, unread: at.unread, console: 'nothing to write — every open entry already reads the way this pass resolves it.' })
   const apply = sheet.getByRole('button', { name: 'Apply the refresh' })
   await apply.click()
   await expect(apply, 'the sheet still offers the Apply that was pressed').toHaveCount(0)
   await expect(sheet).not.toContainText('Queues written')
   await expect(sheet).not.toContainText('Preview — nothing written yet')
+  await expect(sheet).toContainText('Nothing to change')
+  await expect(sheet).toContainText(at.says)
 })
 
 /* The Apply reads the queues again by itself, so only his own Reload takes the notices off. */

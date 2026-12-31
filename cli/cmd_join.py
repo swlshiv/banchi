@@ -40,6 +40,13 @@ from store.session import Store
 
 STALE_EXPORT_DAYS = 7
 
+#: The words of the line a join prints when it recorded nothing (`record_join`). It still exits 0, so
+#: `POST .../join` knows it by these words and answers the screen's `NOT_RECORDED_LINE`.
+ADDED_MID_JOIN = "card(s) were added to this run while it joined"
+NOT_RECORDED_LINE = (
+    "Cards were added to this run while it matched, so the match was not recorded. Press Join Again."
+)
+
 
 def _skus_stamp(source: dict) -> Tuple[int, str]:
     """`(at, source)` for `pipeline/skus.py:apply_rows` — see `cli/cmd_emit.py`'s own copy
@@ -209,7 +216,7 @@ def _pricing_table(run_dir, resolved, choice, snapshot):
     }
 
 
-def _preview(args, run_dir, plan, resolved, say, *, keys=None) -> int:
+def _preview(args, run_dir, plan, resolved, snapshot, say, *, keys=None) -> int:
     """`--dry-run`: everything the join would compute, and nothing it would write.
 
     ONE walk of the ladder, counted by reason code off the same function the write reads.
@@ -223,6 +230,8 @@ def _preview(args, run_dir, plan, resolved, say, *, keys=None) -> int:
     store-backed dry run exactly as it always was of a run directory's.
     """
     mine = _reason_counts(resolved)
+    disputed = [queued for *_, queued in _bindable(snapshot, resolved) if queued is not None]
+    mine.update(entry.reason for entry in disputed)
     say("")
     say(f"DRY RUN          nothing written — no queues, no {corpus.FILENAME} change, no "
         f"{runs.REPORT}, no manifest")
@@ -233,43 +242,53 @@ def _preview(args, run_dir, plan, resolved, say, *, keys=None) -> int:
         say(f"next: banchi join --keys {','.join(keys)} --export <file>  (to write it)")
     else:
         say(f"next: banchi join {run_dir.directory} --export <file>  (to write it)")
+    if getattr(args, "json", False):
+        say(json.dumps({"counts": _join_counts(resolved, len(disputed))}, sort_keys=True))
     return 0
+
+
+def _bindable(held, resolved):
+    """Each matched card this join may give its SKU: `(key, card, game_join, match, queued)`. `queued` is
+    the Review entry of a card whose newer read disagrees with the join (`cli/resolve.py`
+    `newer_read_entry` holds the rule), else None. `held` is a store snapshot or the open writable session.
+
+    The store can have changed since the join read it. A position that no longer holds the card the join
+    read (`cid`) is left out, and so is a card that has a SKU, has left, or was stood down since."""
+    down = held.stood_down()
+    for game_join in resolved.joins.values():
+        for match in game_join.report.matches.values():
+            for position in match.uncommitted_positions:
+                key = master.position_key(position.box, position.index)
+                card = held.inventory.cards.get(key)
+                if key in down or card is None or card.sku or card.state not in (master.CAPTURED, master.IDENTIFIED):
+                    continue
+                read = resolved.join_reads[key]
+                if card.cid != read.cid:
+                    continue
+                yield key, card, game_join, match, resolve.newer_read_entry(card, read, position, game_join, match)
 
 
 def _bind_matched(writable, resolved) -> list:
     """Bind each matched card that has no SKU yet (identity-follows-sku.md §4.2), so copies of one
     card group together before any listing file exists. Nothing is counted as sent here. A card that
     already has a SKU keeps it and its `bound_by`. A card that left is not identified, so it is skipped.
-
-    The store can have changed since the join read it. A position that no longer holds the card the
-    join read (`cid`) is skipped. A card whose newer read disagrees with the join is not bound; its
-    Review entry is returned (`cli/resolve.py` `newer_read_entry` holds the rule)."""
+    A card whose newer read disagrees with the join is not bound; its Review entry is returned
+    (`_bindable`)."""
     disputed: list = []
-    down = writable.stood_down()  # a stand-down pressed since the join read the store
-    for game_join in resolved.joins.values():
+    for key, _card, game_join, match, queued in _bindable(writable, resolved):
+        if queued is not None:
+            disputed.append(queued)
+            continue
         entry = games.get(game_join.game)
-        for match in game_join.report.matches.values():
-            for position in match.uncommitted_positions:
-                key = master.position_key(position.box, position.index)
-                card = writable.inventory.cards.get(key)
-                if key in down or card is None or card.sku or card.state not in (master.CAPTURED, master.IDENTIFIED):
-                    continue
-                read = resolved.join_reads[key]
-                if card.cid != read.cid:
-                    continue
-                queued = resolve.newer_read_entry(card, read, position, game_join, match)
-                if queued is not None:
-                    disputed.append(queued)
-                    continue
-                writable.inventory.keep_identity_as_read(key)
-                writable.inventory.bind_sku(
-                    key,
-                    match.sku,
-                    bound_by=match.bind_act(key),
-                    skus=writable.skus,
-                    number_strategy=entry["join_key"],
-                    expected_product_line=entry.get("product_line") or None,
-                )
+        writable.inventory.keep_identity_as_read(key)
+        writable.inventory.bind_sku(
+            key,
+            match.sku,
+            bound_by=match.bind_act(key),
+            skus=writable.skus,
+            number_strategy=entry["join_key"],
+            expected_product_line=entry.get("product_line") or None,
+        )
     return disputed
 
 
@@ -335,7 +354,8 @@ def apply_join(writable, resolved, fold_rows: Dict[Path, list], path_source: Dic
     """THE ONE HOME of what a join writes into the store: the SKU table fold, the queues, each
     matched card's SKU, and the live counters. `run` below and the background reader's adoption (`cli/cmd_match.py`) both call
     it, inside a `Store.write` they own. Returns `(added_main, added_parked, released, moved_live,
-    kept_live)`.
+    kept_live, disputed)`, `disputed` the number of matched cards it sent to Review over a newer read,
+    which `record_join` counts with the main queue.
     """
     main, parked = resolve.entries_for(resolved)
     freed = resolved.processed_positions - resolved.queued_positions
@@ -427,7 +447,7 @@ def apply_join(writable, resolved, fold_rows: Dict[Path, list], path_source: Dic
             newly_live = quantity - before
             if newly_live > 0 and listing.staged > 0:
                 listing.land(min(listing.staged, newly_live))
-    return added_main, added_parked, released, moved_live, kept_live
+    return added_main, added_parked, released, moved_live, kept_live, len(disputed)
 
 
 def seed_corpus(run_dir, resolved, *, write: bool = True, checked: bool = False):
@@ -527,7 +547,20 @@ def read_cids(manifest) -> Optional[frozenset]:
     return frozenset(e.get("cid") for e in (manifest.get("cards") or {}).values())
 
 
-def record_join(run_dir, resolved, review_below, read: Optional[frozenset] = None) -> List[str]:
+def _join_counts(resolved, disputed: int) -> Dict[str, int]:
+    """What a join did, or with `--dry-run` would do, as the figures a screen draws. `disputed` is the
+    matched cards whose newer read disagrees: they go to the main queue (`_bindable`)."""
+    return {
+        "cards_in": sum(g.report.cards_in for g in resolved.joins.values()),
+        "skus": len(resolved.matches),
+        "queued_main": sum(len(g.report.queue(routing.MAIN)) for g in resolved.joins.values())
+        + len(resolved.failures)
+        + disputed,
+        "queued_parked": sum(len(g.report.queue(routing.PARKED)) for g in resolved.joins.values()),
+    }
+
+
+def record_join(run_dir, resolved, review_below, read: Optional[frozenset] = None, disputed: int = 0) -> List[str]:
     """The manifest a join leaves: what it verified. `joined=True` is what the worklist and the
     unsent ledger read a run by. Returns the cards it was NOT written over (empty: joined).
 
@@ -564,15 +597,7 @@ def record_join(run_dir, resolved, review_below, read: Optional[frozenset] = Non
         joined=True,
         counts={
             **still,
-            "cards_in": sum(g.report.cards_in for g in resolved.joins.values()),
-            "skus": len(resolved.matches),
-            "queued_main": sum(
-                len(g.report.queue(routing.MAIN)) for g in resolved.joins.values()
-            )
-            + len(resolved.failures),
-            "queued_parked": sum(
-                len(g.report.queue(routing.PARKED)) for g in resolved.joins.values()
-            ),
+            **_join_counts(resolved, disputed),
             "no_market_data": len(resolved.no_market_data_skus),
             "sub_threshold": len(resolved.sub_threshold_skus),
             **({} if where is None else {f"second_look_{name}": n for name, n in where.items()}),
@@ -867,7 +892,7 @@ def run(args, say) -> int:
     # makes this useful: a preview that skipped the report would preview nothing, and one
     # that ran after the queues were written would not be a preview.
     if args.dry_run:
-        return _preview(args, run_dir, plan, resolved, say, keys=keys)
+        return _preview(args, run_dir, plan, resolved, snapshot, say, keys=keys)
 
     # --------------------------------------------------------------- write the queues
     # THE SKU TABLE FILL (docs/specs/identity-follows-sku.md §3.2, item 3: "An export a
@@ -888,7 +913,7 @@ def run(args, say) -> int:
 
     cmd_prices.start_prices_file()  # before the store write: see the helper
     with store.write() as writable:
-        added_main, added_parked, released, moved_live, kept_live = apply_join(
+        added_main, added_parked, released, moved_live, kept_live, disputed = apply_join(
             writable, resolved, {p: e.rows for p, e in full_exports.items()}, path_source
         )
         queue_line = writable.queue_summary
@@ -1022,9 +1047,9 @@ def run(args, say) -> int:
     # files' own Product Line cells above. An old run's scalar `export` key is read-side
     # backfilled by `runs.Run.exports_by_game` and never rewritten here — this writes
     # what THIS join verified, nothing else.
-    unread = record_join(run_dir, resolved, args.review_below_confidence, read)
+    unread = record_join(run_dir, resolved, args.review_below_confidence, read, disputed)
     held = (
-        [f"not joined: {len(unread)} card(s) were added to this run while it joined: "
+        [f"not joined: {len(unread)} {ADDED_MID_JOIN}: "
          f"{', '.join(unread[:8])}{' and more' if len(unread) > 8 else ''}. "
          "Nothing was lost: match this run again and it prices every card."]
         if unread else []
