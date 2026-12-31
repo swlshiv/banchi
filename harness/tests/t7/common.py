@@ -672,12 +672,14 @@ ARTICUNO_SKU = "8608859"  # 161/159 Near Mint Holofoil, market 22.03 — one row
 SEAM_SKUS = (DUNSPARCE_SKU, DUNSPARCE_REVERSE_SKU, ARTICUNO_SKU)
 
 
-def write_export(path, *, live=None, market=None, low=None):
+def write_export(path, *, live=None, market=None, low=None, only=SEAM_SKUS):
     """A Filtered Export holding the three seam rows. `live` overrides `Total Quantity`.
 
     That column is the one D8 and D11 make authoritative and the one `./banchi join` reads
     a SKU's `live` count from, so every case below that moves `live` moves it by rewriting
     this file rather than by writing the number it expects to read back.
+
+    `only` cuts the file to some of the three rows, as a file fetched for some of a game's sets is cut.
 
     `market` overrides `TCG Market Price` the same way, because all three seam rows sit above
     the $0.40 threshold in the fixture and a case about the sub-threshold disposition needs one
@@ -686,7 +688,7 @@ def write_export(path, *, live=None, market=None, low=None):
     source = tcgcsv.read_export(FIXTURE_EXPORT)
     by_sku = source.by_sku()
     rows = []
-    for sku in SEAM_SKUS:
+    for sku in only:
         row = dict(by_sku[sku])
         if live is not None and sku in live:
             row[tcgcsv.LIVE_QUANTITY_COLUMN] = str(live[sku])
