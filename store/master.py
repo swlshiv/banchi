@@ -920,7 +920,7 @@ class UnnamedCard(ValueError):
 # until the index is allocated — but it is a claim in every other respect: it is set at
 # capture, it must survive a re-record, and `identify` and `emit` both re-record it.
 CAPTURE_CLAIM_FIELDS = (
-    "photo", "set_hint", "metadata_finish", "game", "rarity_claim", "product", "note",
+    "photo", "set_hint", "metadata_finish", "game", "rarity_claim", "product",
 )
 
 _undeclared = [name for name in CAPTURE_CLAIM_FIELDS if name not in Card.__annotations__]
