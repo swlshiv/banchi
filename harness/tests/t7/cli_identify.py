@@ -11944,6 +11944,28 @@ def check_paid_collect_says_what_it_sends(checks: Checks) -> None:
         )
 
 
+def check_paid_collect_keeps_the_cards_answered_before(checks: Checks) -> None:
+    """A card answered from the store at the press is in the run that reads the rest, a collected run too."""
+    for cut in (False, True):
+        how = "a run whose send was cut off and then collected" if cut else "a run that ran to its end (control)"
+        with isolated_home():
+            _capture_cards(1)
+            _press_box(_StubClient(_by_place()))
+            _new_photo()
+            client = _StubClient(_by_place())
+            if cut:
+                client.messages.batches.during[1] = _drop_the_line
+            _press_box(client)
+            checks.equal(
+                [_places_of(sent) for sent in client.messages.batches.sent], [["3/2"]],
+                f"{how}: card 3/1 is answered from the store and only 3/2 is sent (control)",
+            )
+            if cut:
+                _press_box(client, bare=True, extra=("--run-dir", str(runs.latest().directory)))
+                checks.equal(_name_at("3/2"), "Charizard", "the collect saves the card that was sent (control)")
+            checks.equal(sorted(_saved_rows()), ["3/1", "3/2"], f"{how} holds both cards")
+
+
 def check_paid_batch_past_an_hour_is_waited_for(checks: Checks) -> None:
     """The service allows a batch 24 hours. One that ends after two is collected, not given up. The clock is synthetic."""
     now = [0.0]
@@ -14071,6 +14093,10 @@ def check_read_quote_sentence_says_what_he_named(checks: Checks) -> None:
         said = pipeline_routes.do_pipeline_preflight({"box": 34, "engine": "haiku"})["sentence"]
         checks.ok("Box 15" in said, "a quote over a named box says its name", said)
         checks.ok("box 34" not in said.lower(), "and not its number", said)
+        with mock.patch.object(pipeline_routes, "_start_child", side_effect=OSError(28, "No space left on device")):
+            refused, _ = _press(box=34)
+        checks.equal(getattr(refused, "code", None), "spawn_failed", "a press whose read cannot start is refused (control)")
+        checks.ok("box 34" not in str(refused).lower(), "and its refusal calls no named box by its number", str(refused))
     for state in master.STATES:
         said = selection_mod.Selection(state=state).sentence()
         checks.ok(said != state, f"the line over every {state} card is not the bare state word", said)
@@ -14101,6 +14127,27 @@ def check_read_quote_says_whether_the_holder_still_runs(checks: Checks) -> None:
             checks.equal(mixed.get("cards"), 2, "a second send, still running, holds the other card (control)")
             checks.equal(mixed.get("stopped_cards"), 1, "only the stopped send's card waits for an unlock")
             checks.equal(mixed.get("stopped"), False, "and the two together are not called stopped")
+
+
+def check_read_sweep_rows_name_section_and_card(checks: Checks) -> None:
+    """A row of a Review band sheet carries the section and card number that Inventory gives that card."""
+    with isolated_home():
+        _capture_cards(3)
+        capture_server.do_retire(3, 1, {"cid": cid_at(3, 1), "reason": "master_set"})
+        card = capture_server.do_inventory_box(3)["cards"]["3/3"]
+        said = card.get("place") or card
+        checks.ok(
+            said.get("section") is not None and said.get("card") not in (None, 3),
+            "Inventory gives the card a section, and a card number that is not its slot (control)", repr(said),
+        )
+        rows = pipeline_routes.do_pipeline_match_sweep("3/3", "unhinted").get("cards") or []
+        checks.equal([row.get("key") for row in rows], ["3/3"], "the sheet lists the card (control)")
+        row = rows[0] if rows else {}
+        place = row.get("place") or row
+        checks.equal(
+            (place.get("section"), place.get("card")), (said.get("section"), said.get("card")),
+            "the sheet's row carries that section and card number",
+        )
 
 
 def check_read_release_refuses_a_run_being_collected(checks: Checks) -> None:
@@ -14269,6 +14316,7 @@ CHECKS = (
     check_paid_collect_says_what_it_sends,
     check_paid_batch_past_an_hour_is_waited_for,
     check_paid_run_is_collected_from_the_server,
+    check_paid_collect_keeps_the_cards_answered_before,
     check_paid_press_that_died_before_sending_reads_failed,
     check_paid_second_press_is_refused_while_the_first_starts,
     check_paid_quote_ceiling_covers_the_retry,
@@ -14295,6 +14343,7 @@ CHECKS = (
     check_read_sweep_poll_holds_the_cards_of_a_starting_read,
     check_read_quote_sentence_says_what_he_named,
     check_read_quote_says_whether_the_holder_still_runs,
+    check_read_sweep_rows_name_section_and_card,
     check_read_release_refuses_a_run_being_collected,
     check_read_unreadable_claim_says_what_was_not_counted,
 )

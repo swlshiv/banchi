@@ -6655,12 +6655,19 @@ def check_store_indexes_reach_existing_store(checks: Checks) -> None:
             }
             for name in ("cards_run", "events_event"):
                 checks.ok(name in have, f"an existing store gains index {name} on connect")
-            for label, sql in (
-                ("events_named", "SELECT id, payload FROM events WHERE event = ? ORDER BY id DESC"),
-                ("cards.run", "SELECT * FROM cards WHERE run = ?"),
+            # THE STATEMENT `events_named` RUNS, read off the connection, for one name and for two.
+            ran: list = []
+            conn.set_trace_callback(ran.append)
+            db.events_named(conn, "x")
+            db.events_named(conn, "x", "y")
+            conn.set_trace_callback(None)
+            checks.equal(len(ran), 2, "(precondition) each `events_named` call ran one statement")
+            for label, sql, values in (
+                *(("events_named", sql, ()) for sql in ran),
+                ("cards.run", "SELECT * FROM cards WHERE run = ?", ("x",)),
             ):
                 plan = " ".join(
-                    str(r[-1]) for r in conn.execute("EXPLAIN QUERY PLAN " + sql, ("x",))
+                    str(r[-1]) for r in conn.execute("EXPLAIN QUERY PLAN " + sql, values)
                 )
                 checks.ok(
                     "SEARCH" in plan and "SCAN" not in plan,

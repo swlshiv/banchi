@@ -7164,7 +7164,11 @@ test('an unreadable send record is released on a confirm, put back by Undo, and 
   const panel = page.locator('.claims')
   const heading = panel.locator('#claims-heading')
   await expect(heading).toHaveText('A send is stuck')
-  await releaseFirstRecord(page)
+  await panel.getByRole('button', { name: 'Release This Record', exact: true }).click()
+  const ask = page.getByRole('alertdialog')
+  await expect.soft(ask, 'the question is not in Title Case').toContainText('Release This Record?')
+  await ask.getByRole('button', { name: 'Release This Record', exact: true }).click()
+  await expect(panel.getByText('Record released')).toBeVisible()
   expect(writes).toEqual([{ path: 'bad-1/release', body: { confirm: true } }])
   await expect.soft(heading, 'headed stuck after the only record was released').toHaveText('No send is stuck')
   await expect.soft(panel).toContainText('Sending is open again.')
@@ -7201,13 +7205,24 @@ test('an Undo with no answer that landed shows the record it put back', async ({
   await expect.soft(panel.getByRole('button', { name: 'Undo' }), 'Undo stays for a record that is listed').toHaveCount(0)
 })
 
-test('releasing one of two unreadable records does not say sending is open', async ({ page }) => {
-  await stuckRecords(page, [false, false])
+test('releasing one of two unreadable records does not say sending is open, and each release keeps its Undo', async ({ page }) => {
+  const writes = await stuckRecords(page, [false, false])
   const panel = page.locator('.claims')
   await releaseFirstRecord(page)
   await expect.soft(panel, 'sending is called open with a record still unreadable').not.toContainText('Sending is open again')
   await expect.soft(panel).toContainText('sending stays stopped')
   await expect.soft(panel.locator('#claims-heading')).toHaveText('A send is stuck')
+  await panel.getByRole('button', { name: 'Release This Record', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Release This Record', exact: true }).click()
+  await expect(panel.getByRole('button', { name: 'Release This Record', exact: true }), 'both records are released').toHaveCount(0)
+  const undo = panel.getByRole('button', { name: 'Undo' })
+  await expect(undo, 'the second release removed the first record’s Undo').toHaveCount(2)
+  await undo.first().click()
+  await expect(undo).toHaveCount(1)
+  await undo.click()
+  await expect
+    .poll(() => writes.map((write) => write.path).filter((path) => path.endsWith('restore')).sort(), { message: 'each Undo puts its own record back' })
+    .toEqual(['bad-1/restore', 'bad-2/restore'])
 })
 
 test('a second record’s release with no answer keeps the first record’s Undo', async ({ page }) => {
