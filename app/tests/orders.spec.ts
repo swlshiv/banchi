@@ -1179,6 +1179,7 @@ test('Check names what to look at, in cards', async ({ page }) => {
   const carol = page.locator('.orders-index-row', { hasText: 'Carol' })
   await carol.click()
   await expect(carol).not.toContainText('missing')
+  await expect(carol, 'a buyer with every owed copy flagged and none on hand does not read Flagged on the row').toContainText('1 Flagged')
   await expect(page.locator('.orders-panel')).toContainText('1 flagged')
 })
 
@@ -4606,7 +4607,11 @@ test('at 390, the walk rows are on the page, and a tick from the sheet widens th
  * PRESSED, IT NAMES THE UNDO (review finding 4): "Walk one buyer" read as a different
  * control, not this same toggle's own off state — fixed to "Stop walking all". */
 test('"Start Walk" ticks every row, and "Stop" clears them', async ({ page }) => {
-  await open(page, { orders: threeBuyerPayload() })
+  /* Start Walk ticks only buyers with something to pick, so all three have a card on hand. */
+  const inHand = (number: string, buyer: string) =>
+    seededOrder({ number, buyer, status: 'Ready to Ship', placedAt: '2026-08-20T00:00:00+00:00', reason: 'resolved' })
+  const three = [ALICE, inHand('B0002', 'Bob'), inHand('C0003', 'Carol')]
+  await open(page, { orders: payloadOf(three.map((one) => one.row), three.map((one) => one.resolved)) })
   // ux-w2 B17: the walk control is a verb-led button, with its buyer count as a caption.
   const all = page.getByRole('button', { name: /^start walk/i })
   await expect(all).toBeVisible()
@@ -8221,8 +8226,7 @@ test('a fresh landing lists every open buyer and opens one who can be pulled', a
   await expect(page.locator(`${VIEW} .bn-verdict .bn-stat-value`)).toHaveText(['3', '2', '1', '2'])
   await expect(page.locator('.orders-index-tick input:checked')).toHaveCount(0)
   const count = page.locator(`${VIEW} .bn-filtercount`)
-  await expect(count).toContainText('2 buyers')
-  await expect(count).not.toContainText('of 2')
+  await expect(count).toContainText('2 of 2 buyers')
   await expect(page).not.toHaveURL(/pullable=/)
 
   await (await openFilters(page)).getByRole('button', { name: /^Hide unpullable/ }).click()
@@ -9434,7 +9438,7 @@ for (const width of [1440, 820]) {
       await expect(restRows(page).filter({ hasText: 'Alice' })).toHaveCount(1)
       await expect(restRows(page).filter({ hasText: 'Bob' }), 'the open buyer with no card on hand is not listed at rest').toHaveCount(1)
       await expect(restRows(page)).toHaveCount(2)
-      await expect(restRows(page).filter({ hasText: 'Bob' }), 'a buyer with nothing on hand does not say so on the row').toContainText(/short/i)
+      await expect(restRows(page).filter({ hasText: 'Bob' }), 'a buyer with nothing on hand does not say Short on the row').toContainText('Short')
       await expect(restRows(page).filter({ hasText: 'Alice' })).not.toContainText(/short/i)
       await expect(page.locator(`${VIEW} .bn-filterbar-trigger .bn-icon-count`)).toHaveCount(0)
       await expect(await showOption(page, /^Open/)).toHaveAttribute('aria-selected', 'true')
@@ -9495,12 +9499,20 @@ for (const width of [1440, 820]) {
       await open(page, { orders: restWorld({ second: true }), landing: true })
       await expect(restRows(page).filter({ hasText: 'Cora' })).toHaveCount(1)
       await expect(restRows(page).filter({ hasText: 'Bob' }), 'the open buyer with no card on hand is not listed at rest').toHaveCount(1)
+      const bobTick = page.locator('.orders-index-item', { hasText: 'Bob' }).locator('.orders-index-tick input')
+      await expect(bobTick, 'the buyer with nothing on hand has no tick to press by hand').toHaveCount(1)
       const bar = page.locator(`${VIEW} .orders-filterbar`)
       await bar.getByRole('button', { name: /^start walk/i }).click()
       await expect(bar.getByRole('button', { name: /^stop\b/i })).toBeVisible()
       await expect(page.locator('.orders-index-item', { hasText: 'Bob' }).locator('input:checked'), 'Start Walk ticked a buyer with nothing to pick').toHaveCount(0)
       await expect(page.locator('.orders-index-tick input:checked')).toHaveCount(2)
       await expect(page.locator('.orders-walkall-caption')).toHaveText('2 buyers')
+
+      /* A tick made by hand stays in the walk that Start Walk takes. */
+      await bar.getByRole('button', { name: /^stop\b/i }).click()
+      await bobTick.check()
+      await bar.getByRole('button', { name: /^start walk/i }).click()
+      await expect(page.locator('.orders-index-tick input:checked')).toHaveCount(3)
     })
 
     test('a buyer whose open orders are all gone at TCGplayer is held back at rest, counted, and shown on one press', async ({ page }) => {
@@ -9798,6 +9810,29 @@ test('a search that matches only a held-back buyer says she is hidden and shows 
   await empty.getByRole('button', { name: /^show/i }).click()
   await expect(restRows(page)).toHaveCount(1)
   await expect(restRows(page)).toContainText('Erin')
+})
+
+/* THE PRESS FOR THE HELD BUYERS IS ON THE COUNT LINE ALONE, so a column under 560px draws that line while it holds buyers
+ * back or has shown them, and leaves it out otherwise. The column is narrowed by hand: a phone window is skipped. */
+test('in a column under 560px the held-back buyers are still said, with the press that shows them', async ({ page }) => {
+  await open(page, { orders: restWorld({ gone: true }), landing: true })
+  await page.addStyleTag({ content: '.bn-page[data-bn-page] { max-width: 540px !important; }' })
+  const erin = restRows(page).filter({ hasText: 'Erin' })
+  const line = page.locator(`${VIEW} .bn-filtercount`)
+  await expect(line, 'a narrow column does not say that buyers are held back').toBeVisible()
+  await expect(line).toContainText('3 already shipped')
+
+  await line.getByRole('button', { name: 'Show Shipped' }).click()
+  await expect(erin).toHaveCount(1)
+  await expect(line, 'a narrow column drops the line once it has shown the held buyers').toBeVisible()
+  await line.getByRole('button', { name: 'Clear' }).click()
+  await expect(erin).toHaveCount(0)
+  await expect(line).toContainText('3 already shipped')
+
+  /* Done alone holds nobody back: the line leaves the narrow column as before. */
+  await toggleShow(page, /^Done/)
+  await toggleShow(page, /^Open/)
+  await expect(line, 'a narrow column draws the line while nothing is held back').toBeHidden()
 })
 
 /* A KEY PRESSED UNDER AN OPEN SHEET NEVER ACTS ON THE SCREEN BEHIND IT. The person cannot see what
