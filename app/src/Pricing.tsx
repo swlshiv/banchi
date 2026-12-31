@@ -1907,7 +1907,7 @@ export function Pricing() {
        holds, and so does one answered while a load is out, whose rows may be from before it. */
     const turn = afterWrite(() => tickQueue.current.then(() => keepTicks(keep, drop)), (failure) => (failure || loadOut.current ? 'hold' : 'tick'))
     tickQueue.current = turn.catch(() => {})
-    void turn.then(layTicks, failed).finally(() => setTicksPending((n) => n - 1))
+    void turn.then(layTicks).catch(failed).finally(() => setTicksPending((n) => n - 1))
   }, [layTicks])
   const pressTick = useCallback(
     (sku: string, on: boolean) => {
