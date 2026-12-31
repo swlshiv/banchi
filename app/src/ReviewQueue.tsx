@@ -1354,11 +1354,13 @@ export function ReviewQueue() {
   const bandUnread = {
     count: statusUnread || pendingFailure !== null,
     cost: priced && runsRead.failure !== null && runsRead.data === null,
-    busy: statusRead.busy || runsRead.busy,
+    queues: rows === null && refusal !== null,
+    busy: statusRead.busy || runsRead.busy || (rows === null && refusal !== null && loading),
     onRetry: () => {
       if (statusRead.failure !== null) retryStatus()
       if (runsRead.failure !== null) retryRuns()
       if (pendingFailure !== null) setCountTry((n) => n + 1)
+      if (rows === null && refusal !== null) setReloads((n) => n + 1)
     },
   }
 
@@ -2540,7 +2542,7 @@ export function ReviewQueue() {
           loaded size from the first paint, so nothing below it moves (D313). */}
       {pendingFailure === null ? null : (
         <Notice tone={failureTone(pendingFailure)} title={pendingFailure.message} code={pendingFailure.code} className="review-identify-refusal">
-          The cards waiting to be read could not be counted, so nothing can be identified from here yet.
+          The cards waiting to be read could not be counted, so the full list of them cannot be identified from here yet.
         </Notice>
       )}
       <ReviewBand

@@ -91,7 +91,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D313`, `D288`
 - `app/tests/iconTooltip.ts` — One helper, `iconTip`, the one way a test finds an `IconButton`'s tooltip since round `3` portals it to `<body>` (D288, kit/index.tsx's own block comment above `IconButton`) — `button.querySelector('.bn-icon-tip')` can no longer reach a body-level sibling.
   - Decisions: `D288`, `D50`, `D117`, `D313`
-- `app/tests/inventory-neighbor-side.spec.ts` — A card at a box's end names its one neighbor with its side (`D58`, `D260`): the first card reads `Next: X (first in the box)`, the last `Previous: X (last in the box)`, a middle card the two-name form.
+- `app/tests/inventory-neighbor-side.spec.ts` — A card at a box's end names its one neighbor with its side (`D58`, `D260`): the first card reads `First in the box. Next: X`, the last `Previous: X (last in the box)`, a middle card the two-name form.
   - Decisions: `D58`, `D260`
 - `app/tests/inventory-position.spec.ts` — The section ruler marks the section the card's place names, by section number, even when the section read is one slot behind.
   - Decisions: `D155`

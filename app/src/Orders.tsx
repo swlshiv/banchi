@@ -1494,6 +1494,18 @@ const SEALED_LABEL = 'Sealed Product'
 const NOT_SHIPPING_LABEL = "It Isn't Shipping"
 const STOOD_DOWN_ORDER_RECEIPT = 'Stood down 1 order'
 const STAND_DOWN_ORDER_LABEL = 'Stand down this order'
+/* A STAND-DOWN ENDS THE HOLD ON THE COPIES AN ORDER STILL OWED, open or shipped. Words drawn before the press
+   name the act (`endsHoldOf`), since the copies are still held. A receipt says what it did (`notHeldOf`).
+   Neither says that they can be sent: TCGplayer may still count them. */
+const ITS_COPIES_NOT_HELD = 'Its copies are no longer held for this order.'
+const THEIR_COPIES_NOT_HELD = 'Their copies are no longer held for these orders.'
+/** The receipt's sentence for this many stood-down orders. */
+const notHeldOf = (orders: number): string => (orders === 1 ? ITS_COPIES_NOT_HELD : THEIR_COPIES_NOT_HELD)
+/** Before the press: what standing down this many orders does to their copies. */
+const endsHoldOf = (orders: number): string => `Ends the hold on ${orders === 1 ? 'its' : 'their'} copies.`
+/** A stand-down puts a copy that no send counts back on offer, so a card that has left the box would be
+ *  offered again. `press` names the control where "this" would not. */
+export const onlyIfBoxed = (cards: number, press = 'this'): string => `Use ${press} only if the ${cards === 1 ? 'card is' : 'cards are'} still in the box.`
 const STAND_DOWN_REASON_LABEL: Readonly<Record<OrderCloseReason, string>> = { not_shipping: 'Canceled or Refunded', order_not_shipping: 'Canceled or Refunded', shipped_elsewhere: 'Already Shipped' }
 
 /** The label of a hand fill's button: "Shipped This by Hand" (a figure of 1 reads "This"), "Already Sent It" for a copy sold apart. */
@@ -2842,7 +2854,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           kind: 'receipt',
           icon: 'check',
           title: receipt,
-          body: `${done.still_open} still open. Nothing was marked sold.${words.beside}`,
+          body: `${done.still_open} still open. Nothing was marked sold. ${notHeldOf(done.moved)}${words.beside}`,
           ttlMs: UNDO_WINDOW_MS,
           action: {
             label: 'Undo',
@@ -2939,7 +2951,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             kind: 'receipt',
             icon: 'check',
             title: STOOD_DOWN_ORDER_RECEIPT,
-            body: `${done.still_open} still open. Nothing was marked sold.`,
+            body: `${done.still_open} still open. Nothing was marked sold.${copiesOwedOf(order) > 0 ? ` ${ITS_COPIES_NOT_HELD}` : ''}`,
             extra: beside === '' ? undefined : <ToastLine current="since" states={{ since: { text: beside } }} />,
             ttlMs: UNDO_WINDOW_MS,
             action: {
@@ -2989,7 +3001,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           kind: 'receipt',
           icon: 'check',
           title: receipt,
-          body: `${done.still_open} still open. Nothing was marked sold.`,
+          body: `${done.still_open} still open. Nothing was marked sold. ${notHeldOf(done.moved)}`,
           ttlMs: UNDO_WINDOW_MS,
           action: {
             label: 'Undo',
@@ -3039,7 +3051,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           kind: 'receipt',
           icon: 'check',
           title: receipt,
-          body: 'Nothing was marked sold and no copy is claimed to have gone.',
+          body: `Nothing was marked sold and no copy is claimed to have gone.${line.outstanding > 0 ? ` ${ITS_COPIES_NOT_HELD}` : ''}`,
           ttlMs: UNDO_WINDOW_MS,
           action: {
             label: 'Undo',
@@ -3423,7 +3435,8 @@ function BacklogPrompt({
       </h3>
       <p>
         TCGplayer says {joinPhrases(statuses.map((status) => `“${status}”`))}, and here they still owe copies. Standing down
-        marks nothing sold, and takes part-sold orders too, whatever their date.
+        marks nothing sold, and takes part-sold orders too, whatever their date. {endsHoldOf(candidates.length)}{' '}
+        {onlyIfBoxed(candidates.reduce((sum, row) => sum + copiesOwedOf(row), 0))}
       </p>
       {answer}
       <div className="orders-standdown-row">
@@ -3502,7 +3515,7 @@ function ReconcileBacklogPanel({
       <h3 className="bn-section-title" id={`${fieldId}-title`}>
         Stand down old orders
       </h3>
-      <p>Closes open orders with nothing recorded, placed before the date. Nothing is marked sold.</p>
+      <p>Closes open orders with nothing recorded, placed before the date. Nothing is marked sold.{candidates.length === 0 ? '' : ` ${endsHoldOf(candidates.length)} ${onlyIfBoxed(candidates.reduce((sum, row) => sum + copiesOwedOf(row), 0))}`}</p>
       <div className="bn-field orders-reconcile-cutoff">
         <label className="bn-field-label" htmlFor={fieldId}>
           Placed before
@@ -5544,14 +5557,18 @@ function ManagePanel({
           />
           {/* A line already closed says so in its own box (`OrderLineRow`); every other failure is said here. */}
           <SettingsTrouble failure={refused === undefined ? failure : null} />
-          {order.open ? (
-            <SettingsGroup title={STAND_DOWN_ORDER_LABEL} note="Marks nothing sold" danger>
+          {/* A SHIPPED ORDER THAT STILL OWES COPIES holds them off every send, and its cards may still be owned: it
+              takes "Already Shipped" and no other stand-down. Pull and Mark Sold would both take a card out of stock.
+              An order that owes copies, open or shipped, holds them, so the note says that the press ends the hold.
+              An open order with every copy pulled holds none. */}
+          {order.open || (hasGoneOut(order) && copiesOwedOf(order) > 0) ? (
+            <SettingsGroup title={STAND_DOWN_ORDER_LABEL} note={copiesOwedOf(order) > 0 ? `Marks nothing sold. ${endsHoldOf(1)} ${onlyIfBoxed(copiesOwedOf(order))}` : 'Marks nothing sold'} danger>
               {(
                 [
                   ['order_not_shipping', STAND_DOWN_REASON_LABEL.order_not_shipping, 'x'],
                   ['shipped_elsewhere', STAND_DOWN_REASON_LABEL.shipped_elsewhere, 'truck'],
                 ] as const
-              ).map(([reason, label, icon]) => (
+              ).filter(([reason]) => !hasGoneOut(order) || reason === 'shipped_elsewhere').map(([reason, label, icon]) => (
                 <SettingsOp
                   key={reason}
                   icon={icon}

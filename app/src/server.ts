@@ -945,7 +945,8 @@ export function placeParts(place: Place | undefined, _departed = false): PlacePa
   let said: string
   if (prev !== null && next !== null) said = `Position: ${neighborWords(prev)} / ${neighborWords(next)}`
   else if (prev !== null) said = `Previous: ${neighborWords(prev)} (last in the box)`
-  else if (next !== null) said = `Next: ${neighborWords(next)} (first in the box)`
+  /* The first card says so before it names its neighbor: trailing words read as the neighbor's. */
+  else if (next !== null) said = `First in the box. Next: ${neighborWords(next)}`
   /* The one card whose box holds nothing else. No neighbours is no content, and null lets a
      screen render nothing rather than chrome. */
   else return null
@@ -962,7 +963,7 @@ export function placeParts(place: Place | undefined, _departed = false): PlacePa
  * three screens have imported since 2026-08-13.
  *
  * At the box's ends there is one neighbour and the sentence names only that one, with its side
- * (`Next: Mantine (first in the box)`) rather than pretending a between. */
+ * (`First in the box. Next: Mantine`) rather than pretending a between. */
 export function placeSentence(place: Place | undefined, departed = false): string | null {
   return placeParts(place, departed)?.said ?? null
 }

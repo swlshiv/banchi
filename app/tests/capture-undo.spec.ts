@@ -2,7 +2,7 @@
 // Governs: D10, D41, D58, D101, D117, D313, D164, D196
 import { afterPaint } from './motionSettled'
 import { expect, test } from '@playwright/test'
-import { raiseRefusal, sealEveryTest, unloadPrevented } from './shell'
+import { expectRetrySavingFirst, raiseRefusal, sealEveryTest, unloadPrevented } from './shell'
 import type { Page, Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { setViewport } from './phoneSwitch'
@@ -1569,13 +1569,11 @@ test('a box with a sold card shows the counted number, never the stored slot (D5
     '10',
   )
 
-  /* THE STAGE FOOT, THE THIRD PLACE THIS FACT IS DRAWN. Camera opened by `open()` already,
-   * so the foot is live. */
-  await expect(page.locator('.capture-foot-next')).toContainText('card 10')
-  await expect(page.locator('.capture-foot-next')).not.toContainText('11')
+  /* THE STAGE FOOT NAMES THE BOX ALONE, so its name has the room. */
+  await expect(page.locator('.capture-stage-foot')).not.toContainText(/next card/i)
 })
 
-/** Reads the same number off all three surfaces (Box row, odometer, stage foot) and fails
+/** Reads the same number off both surfaces (Box row, odometer) and fails
  *  loudly if they disagree — the R1d bug's own shape. */
 async function nextCardEverywhere(page: Page): Promise<number> {
   const boxText = await page
@@ -1588,13 +1586,11 @@ async function nextCardEverywhere(page: Page): Promise<number> {
     .nth(1)
     .locator('.bn-stat-value')
     .innerText()
-  const footText = await page.locator('.capture-foot-next').innerText()
-  const footMatch = /card (\d+)/.exec(footText)
-  if (boxMatch === null || footMatch === null) {
-    throw new Error(`"next card N" not found: box="${boxText}" foot="${footText}"`)
+  if (boxMatch === null) {
+    throw new Error(`"card N" not found: box="${boxText}"`)
   }
   expect(boxMatch[1], 'box row vs odometer').toBe(odoText)
-  expect(footMatch[1], 'stage foot vs odometer').toBe(odoText)
+  await expect(page.locator('.capture-stage-foot'), 'the foot says a next card').not.toContainText(/next card/i)
   return Number(odoText)
 }
 
@@ -1912,7 +1908,7 @@ async function twoSections(page: Page): Promise<{
 async function shootTwoSections(page: Page): Promise<void> {
   await shoot(page, 3)
   await page.keyboard.press('s')
-  await expect(page.locator('.capture-section-note')).toContainText('from card 4')
+  await expect(page.locator('.capture-section-note')).toContainText('from card 1')
   for (const card of [1, 2, 3]) {
     await page.keyboard.press('c')
     await expect(rows(page).first()).toHaveAttribute('aria-label', new RegExp(`Section 2, Card ${card}$`))
@@ -2325,18 +2321,18 @@ test('pressing the pause button moves nothing else on the screen (D313)', async 
    * 3 of 40 at 12 workers). One second ahead is always in the page's future. */
   await page.clock.pauseAt(Date.now() + 1000)
   await armMotion(page)
-  /* THE SECOND CONFOUND, measured (scrollY 84 -> 0 in every failing run, layout heights
-   * identical before and after): opening the Trigger field scrolls the page down to bring the
-   * open list into view (`OpenField`'s own effect), and the scroll stays after it closes. The
-   * click below then makes PLAYWRIGHT scroll the pause button back into view, which moves the
-   * shutter by exactly that offset — the test's own actionability scroll, not the control.
-   * Whether the field scrolls depends on layout at open time, hence intermittent. Bringing the
-   * button into view BEFORE the first measurement makes the click scroll nothing. */
-  await pauseplay(page).scrollIntoViewIfNeeded()
-  const before = await shutter(page).boundingBox()
+  /* The shutter's place is read on the page, not in the window. Opening the Trigger field can leave the page scrolled
+   * (`OpenField` brings its list into view), and the click below may scroll it back to reach the pause button. That
+   * scroll moves every box in the window and nothing on the page. */
+  const place = () =>
+    shutter(page).evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      return { x: box.x + window.scrollX, y: box.y + window.scrollY, width: box.width, height: box.height }
+    })
+  const before = await place()
   await pauseplay(page).click()
-  const after = await shutter(page).boundingBox()
-  expect(after).toEqual(before)
+  await expect(pauseplay(page), 'scope: the press paused motion').toHaveClass(/is-paused/)
+  expect(await place(), 'the pause press moved the shutter').toEqual(before)
 })
 
 /* THE RACE ITSELF, WITH NO `await expect` BETWEEN THE CLICK AND THE KEY. The cases above
@@ -2442,18 +2438,75 @@ for (const { code, headline } of HALT_CODES) {
     await expect(page.locator('.capture-halt-code')).toHaveText(code)
     // The photo is held, so Capture is blocked: the advice names the press that works.
     if (code === 'store_busy') await expect(page.locator('.capture-halt-main')).toContainText('Retry saving')
+    // Retry saving takes a server stop down by itself, so the words ask for no Resume before it.
+    if (['server_busy', 'store_busy', 'store_unavailable', 'server_error'].includes(code)) {
+      const words = page.locator('.capture-halt-text')
+      await expect.soft(words, 'the words do not name Retry saving as the press').toContainText(/then press Retry saving/i)
+      await expect.soft(words, 'the words ask for Resume before Retry saving').not.toContainText(/then resume/i)
+      await expectRetrySavingFirst(page.locator('.capture-halt'), page.getByRole('button', { name: /^Resume captures/ }))
+    }
   })
 }
 
-test('an unmapped code falls back to the honest, hedged sentence', async ({ page }) => {
+/* A PHOTO THAT CANNOT BE SENT STOPS THE RUN WITH A LONE CLOSE, AND ITS NOTICE, IN A NARROW COLUMN. At 1280 the
+ * stage column is narrow enough that a wrapping notice puts its mark on a line of its own. */
+for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 900 }, { width: 820, height: 1180 }] as const) {
+  test(`a cannot-send stop keeps its Close at the top right and its warn mark beside the title (${size.width})`, async ({ page }) => {
+    await setViewport(page, size)
+    await open(page)
+    await refuseCapture(page, 'image_too_large')
+    await page.keyboard.press('c')
+    await expect(page.locator('.capture-halt').getByRole('button', { name: 'Close' }), 'scope: the stop holds its Close').toBeVisible()
+    await expect(page.locator('.capture-unsaved'), 'scope: the photo is held').toContainText('was not saved')
+
+    // Both boxes of a pair are read in one frame, so a scroll between two reads cannot move one of them.
+    const at = await page.evaluate(() => {
+      const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().toJSON() as DOMRect
+      return {
+        words: box('.capture-halt-text'),
+        close: box('.capture-halt-main button[aria-label="Close"]'),
+        mark: box('.capture-unsaved .bn-notice > .bn-icon'),
+        title: box('.capture-unsaved .bn-notice-title'),
+      }
+    })
+    expect.soft(at.close.left, 'the Close does not stand to the right of the words').toBeGreaterThanOrEqual(at.words.right - 1)
+    expect.soft(at.close.top, 'the Close stands below the top of the words').toBeLessThanOrEqual(at.words.top + 8)
+    expect.soft(at.title.left, 'the warn mark is not to the left of its title').toBeGreaterThanOrEqual(at.mark.right - 1)
+    expect.soft(at.mark.top, 'the warn mark sits on a line above its title').toBeGreaterThanOrEqual(at.title.top - 6)
+  })
+}
+
+const UNKNOWN_CAUSES = [
+  { what: 'an unmapped code', code: 'a_code_this_roster_does_not_know', refuse: (page: Page) => refuseCapture(page, 'a_code_this_roster_does_not_know') },
+  {
+    what: 'a save with no answer',
+    code: 'unreachable',
+    refuse: (page: Page) =>
+      page.route(/\/capture$/, async (route) => {
+        // The status read after the lost reply is dropped too: a server that answers it names the page's address.
+        await page.route(/\/status$/, (probe) => probe.abort('connectionreset'), { times: 1 })
+        await route.abort('connectionreset')
+      }),
+  },
+] as const
+
+for (const { what, code, refuse } of UNKNOWN_CAUSES) test(`${what} falls back to the honest, hedged sentence`, async ({ page }) => {
   await open(page)
-  await refuseCapture(page, 'a_code_this_roster_does_not_know')
+  await refuse(page)
   await page.keyboard.press('c')
 
   await expect(page.locator('.capture-halt-title')).toHaveText(
     'Captures stopped — check whether that card was recorded.',
   )
-  await expect(page.locator('.capture-halt-code')).toHaveText('a_code_this_roster_does_not_know')
+  await expect(page.locator('.capture-halt-code')).toHaveText(code)
+  // With no cause known and the photo held, Retry saving is the one press the words name.
+  const words = page.locator('.capture-halt-text')
+  await expect.soft(words, 'the words do not name Retry saving as the press').toContainText('Retry saving will not save it twice.')
+  await expect.soft(words, 'the words ask for Resume before Retry saving').not.toContainText(/resume, then/i)
+  await expectRetrySavingFirst(page.locator('.capture-halt'), page.getByRole('button', { name: /^Resume captures/ }))
+  // A lost reply draws the shell's offline banner, which the next status read takes down.
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(page.locator('.bn-banner')).toHaveCount(0)
 })
 
 /* F5, THE PR 2 INTEGRATION REVIEW: A DEGRADED PLACE CARRIES `box_total: 0`, AND THAT IS "NO
@@ -2545,7 +2598,7 @@ const CAPTURE_DIALOGS = [
   {
     name: 'Clear',
     open: async (page: Page) => {
-      await page.getByRole('button', { name: 'Clear', exact: true }).click()
+      await page.getByRole('button', { name: /^Clear( Setup)?$/ }).click()
       await expect(page.getByRole('alertdialog')).toBeVisible()
     },
     heading: 'Clear the setup?',

@@ -263,7 +263,8 @@ def file_entry(
                 f"{os.path.relpath(path, where)}, written {local(at)[:16]}, {count} line{'' if count == 1 else 's'}")
     if not named:
         return []
-    more = f", and {len(dated) - NAMED_FILES} more files" if len(dated) > NAMED_FILES else ""
+    others = len(dated) - NAMED_FILES
+    more = f", and {others} more file{'' if others == 1 else 's'}" if others > 0 else ""
     return [Entry(dated[nearest][0], record.name, f"no line times: {'; '.join(named)}{more}", "file")]
 
 
@@ -319,9 +320,8 @@ def read_cards(conn: sqlite3.Connection) -> Cards:
         sku: numbers.strip_name_suffix(name)
         for sku, name in select(conn, "SELECT key, product_name FROM skus WHERE product_name != ''")
     }
-    lines = db.events_named(conn, queues.REMOVED) + db.events_named(conn, queues.RENUMBERED)
     removals = [
-        (moment, line) for line in queues.removals_in_order(lines)
+        (moment, line) for line in db.events_named(conn, queues.REMOVED, queues.RENUMBERED)[::-1]
         if (moment := clock.parse(line.get("at"))) is not None
     ]
     return Cards(by_position, by_cid, by_sku, removals)

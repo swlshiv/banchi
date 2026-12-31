@@ -6575,8 +6575,7 @@ def _layout_digest(inventory: master.Inventory, box: int) -> str:
     list's own row has made, so the list's digests cost no statement of their own.
 
     `layout_of` ALREADY WALKS EVERY SLOT IN SECTION ORDER, so the ordinal it hands back at
-    each slot is read here rather than recomputed — the same shape `_section_idents` reads,
-    one call earlier in every move already in this file.
+    each slot is read here rather than recomputed.
     """
     entry = inventory.box(box)
     try:
@@ -6652,7 +6651,6 @@ def _section_move_receipt(
     landmarks: Tuple[Optional[str], Optional[str], int],
     target: Optional[Tuple[int, Optional[str]]],
     dst_empty: bool,
-    renumbered: List[str],
 ) -> dict:
     """The physical instruction for a section move: a heading and numbered steps (5.4).
 
@@ -6700,29 +6698,37 @@ def _section_move_receipt(
         ordinal, name = target
         at = f"the divider {name}" if name else f"the divider of Section {ordinal}"
         steps.append(f"In {dst_title}, find {at}. Put them just on the far side of it, in the same order.")
-    return {"heading": heading, "steps": steps, "renumbered": renumbered}
+    return {"heading": heading, "steps": steps, "renumbered": []}
 
 
-def _section_idents(sections: Sequence[Dict[str, object]]) -> Dict[str, int]:
-    """A section's identity (its first slot's index, or its divider) to its ordinal."""
-    return {
-        (str(sec["slots"][0]) if sec["slots"] else f"at{sec['div']}"): ordinal
-        for ordinal, sec in enumerate(sections, start=1)
-    }
+def _number_runs(numbers: Sequence[int]) -> str:
+    """`[1, 2, 3, 5]` as `1-3 and 5`."""
+    runs: List[List[int]] = []
+    for n in numbers:
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    said = [str(a) if a == b else f"{a}-{b}" for a, b in runs]
+    return said[0] if len(said) == 1 else f"{', '.join(said[:-1])} and {said[-1]}"
 
 
-def _renumbered(
-    title: str, names: Dict[int, str], was: Dict[str, int], now: Dict[str, int]
+def _renumber_lines(
+    inventory: master.Inventory, numbering: Dict[int, List[Optional[int]]]
 ) -> List[str]:
-    """`In RB Origins, Signatures moves from Section 3 to Section 2.` for each section that
-    stayed in this box and whose number changed."""
+    """`RB Origins: sections 3-4 are now 2-3.`: one line for each box whose section numbers
+    changed. `numbering[box]` lists the box's sections as they now stand, each as the number it
+    had before the moves, or None for a section a move carried, which the steps already tell."""
     lines = []
-    for ident, old in sorted(was.items(), key=lambda kv: kv[1]):
-        new = now.get(ident)
-        if new is None or new == old:
+    for box, order in numbering.items():
+        changed = [(old, new) for new, old in enumerate(order, start=1) if old not in (None, new)]
+        if not changed:
             continue
-        label = names.get(old) or f"Section {old}"
-        lines.append(f"In {title}, {label} moves from Section {old} to Section {new}.")
+        noun, verb = ("section", "is") if len(changed) == 1 else ("sections", "are")
+        lines.append(
+            f"{inventory.box_title(box)}: {noun} {_number_runs([old for old, _ in changed])} "
+            f"{verb} now {_number_runs([new for _, new in changed])}."
+        )
     return lines
 
 
@@ -6884,14 +6890,16 @@ def _parse_section_move(payload: dict) -> Tuple[int, int, Optional[int]]:
 
 
 def _move_sections_core(
-    snapshot, inventory: master.Inventory, box: int, payload: dict, *, check_freshness: bool
+    snapshot, inventory: master.Inventory, box: int, payload: dict, *, check_freshness: bool,
+    numbering: Dict[int, List[Optional[int]]],
 ) -> dict:
     """The one section-move mechanism (D264), shared by the single-move route and the batch
     route. `check_freshness` runs `cid`/`layout_token` against what the payload claims to have
     seen — the single route's own concurrent-edit guard. The batch route checks freshness once,
     up front, against the whole draft (see `do_move_sections_batch`), and turns this off here so
     a section a batch itself already moved is not re-checked against a token from before the
-    batch began."""
+    batch began. `numbering` carries each box's section numbers from one move to the next, for
+    `_renumber_lines`."""
     first, last, before = _parse_section_move(payload)
     if inventory.box(box) is None:
         raise BadRequest(HTTPStatus.NOT_FOUND, "box_not_found", "That box does not exist.")
@@ -6948,8 +6956,8 @@ def _move_sections_core(
     dst_empty = not same and not any(
         inventory._on_hand(to_box, at) for sec in dst_sections for at in sec["slots"]
     )
-    was_src = {k: v for k, v in _section_idents(sections).items() if not first <= v <= last}
-    was_dst = {} if same else _section_idents(dst_sections)
+    src_order = numbering.setdefault(int(box), list(range(1, len(sections) + 1)))
+    dst_order = numbering.setdefault(int(to_box), list(range(1, len(dst_sections) + 1)))
     undo = {
         "src": _box_state(inventory, box),
         "dst": None if same else _box_state(inventory, to_box),
@@ -6986,15 +6994,11 @@ def _move_sections_core(
             to_box, items, ("end", None) if before is None else ("before", before)
         )
 
-    renumbered = _renumbered(
-        src_title, src_names, was_src, _section_idents(inventory.layout_of(box))
-    )
-    if not same:
-        renumbered += _renumbered(
-            dst_title, dst_names, was_dst, _section_idents(inventory.layout_of(to_box))
-        )
+    # `landed` holds the numbers the arriving dividers took.
+    del src_order[first - 1 : last]
+    dst_order[landed[0] - 1 : landed[0] - 1] = [None] * len(chosen)
     receipt = _section_move_receipt(
-        src_names, src_title, dst_title, chosen, landmarks, target, dst_empty, renumbered
+        src_names, src_title, dst_title, chosen, landmarks, target, dst_empty
     )
     receipt["owed"] = _owed_line(snapshot, moved_skus)
     receipt["next_capture"] = (
@@ -7019,7 +7023,11 @@ def do_move_sections(box: int, payload: dict) -> dict:
     _reject_unknown(payload, MOVE_SECTIONS_FIELDS)
     with Store().write() as snapshot:
         inventory = snapshot.inventory
-        step = _move_sections_core(snapshot, inventory, box, payload, check_freshness=True)
+        numbering: Dict[int, List[Optional[int]]] = {}
+        step = _move_sections_core(
+            snapshot, inventory, box, payload, check_freshness=True, numbering=numbering
+        )
+        step["receipt"]["renumbered"] = _renumber_lines(inventory, numbering)
         return _record_move(
             snapshot, kind="sections", box=step["box"], to_box=step["to_box"],
             created=step["created"], moved=step["moved"], undo=step["undo"],
@@ -7107,7 +7115,7 @@ def do_move_sections_batch(payload: dict) -> dict:
         pairs: List[List[object]] = []
         created_boxes: List[int] = []
         receipt_steps: List[str] = []
-        renumbered_all: List[str] = []
+        numbering: Dict[int, List[Optional[int]]] = {}
         moved_all: Dict[str, str] = {}
         last_boxes: List[int] = []
         moved_total = 0
@@ -7141,7 +7149,9 @@ def do_move_sections_batch(payload: dict) -> dict:
                         f"{inventory.box_title(move_box)} was not on the map as drawn, so nothing was moved. "
                         f"The map shows it as it is now.",
                     )
-                step = _move_sections_core(snapshot, inventory, move_box, move, check_freshness=False)
+                step = _move_sections_core(
+                    snapshot, inventory, move_box, move, check_freshness=False, numbering=numbering
+                )
             else:
                 _reject_unknown(move, MOVE_BATCH_RANGE_STEP_FIELDS)
                 step = _move_range_core(snapshot, inventory, move_box, move, check_freshness=False)
@@ -7152,7 +7162,6 @@ def do_move_sections_batch(payload: dict) -> dict:
                 created_boxes.append(int(step["created"]))
             pairs.extend(step["undo"].get("pairs") or [])
             receipt_steps.extend(step["receipt"]["steps"])
-            renumbered_all.extend(step["receipt"]["renumbered"])
             moved_total += step["moved"]
             moved_all.update(step["moved_skus"])
             if step["last_box"] is not None and step["last_box"] not in last_boxes:
@@ -7169,7 +7178,8 @@ def do_move_sections_batch(payload: dict) -> dict:
             "1 change to make." if len(moves) == 1 else f"{len(moves)} changes to make."
         )
         receipt = {
-            "heading": heading, "steps": receipt_steps, "renumbered": renumbered_all,
+            "heading": heading, "steps": receipt_steps,
+            "renumbered": _renumber_lines(inventory, numbering),
             "owed": _owed_line(snapshot, moved_all),
             "next_capture": [
                 line for n in last_boxes if (line := _next_capture_line(inventory, n))
@@ -10883,7 +10893,7 @@ def _give_back_listing(
 
     `Listing.release` (D34) is the primitive `do_correct_answer` spends when it gives up the
     old SKU's copy; this is that spend running backwards, through the SAME record's own
-    public writers rather than a second direct-`setattr` path — `bump` for `pushed`/`staged`,
+    public writers rather than a second direct-`setattr` path — `put_back` for `pushed`/`staged`,
     `set` for `live`, since `bump` REFUSES `live` on purpose (D115). Only an older line holds a
     released live copy: `_sent_copy_listing` refuses one now.
 
@@ -10904,7 +10914,7 @@ def _give_back_listing(
         if stage == master.LIVE:
             entry.set(master.LIVE, int(entry.live) + count)
         elif stage in (master.PUSHED, master.STAGED):
-            entry.bump(stage, count)
+            entry.put_back(stage, count)
     if stamps is not None:
         entry.staged_at = stamps.get("staged_at")
         if released.get(master.LIVE):

@@ -455,11 +455,6 @@ def slid_into(event, key: str) -> bool:
     return event.get("box") == box and isinstance(event.get("from"), int) and index >= event["from"]
 
 
-def removals_in_order(lines) -> List[dict]:
-    """`removed` and `renumbered` lines, oldest first, as `place_now` takes them."""
-    return sorted(lines, key=lambda line: (str(line.get("at") or ""), line.get("event") != REMOVED))
-
-
 def place_now(lines, key: str) -> Optional[str]:
     """Where the card that stood at `key` before these lines stands after them, or None where one of them
     removed it. `lines` are `removed` and `renumbered` lines, oldest first. A moved card's marker is
