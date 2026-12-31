@@ -17320,24 +17320,48 @@ const contrastBetween = (a: readonly number[], b: readonly number[]) => {
   return (high! + 0.05) / (low! + 0.05)
 }
 
-test('the box list ends above the sale’s message, at 820', async ({ page }) => {
-  await setViewport(page, { width: 820, height: 900 })
-  const { store, sell } = sellableStore(MANY)
-  await open(page, BOXES, store, () => PRICING, movesOnSale((undo) => { if (!undo) sell('2/1') }))
-  await expandAll(page)
-  await copyRow(page, CARD_1).getByRole('button', { name: /^Mark Sold/ }).click()
-  const said = receiptToast(page)
-  await expect(said, 'control: the sale’s message stands').toContainText(/sold/i)
-  await settled(page)
-  await settleAnimations(page)
-  await afterPaint(page)
-  const list = page.locator('.browse-list')
-  expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight), 'scope: the box list is full to its foot').toBe(true)
-  const at = (await list.boundingBox())!
-  const message = (await said.first().boundingBox())!
-  expect(message.x < at.x + at.width && message.x + message.width > at.x, 'scope: the message stands on the list’s side').toBe(true)
-  expect(at.y + at.height - message.y, 'pixels of the box list under the sale’s message').toBeLessThanOrEqual(0)
-})
+/* A tall window ends the list above the message. In a shorter one that left a single row, so the list keeps its height
+ * behind the message and scrolls further. */
+for (const size of [
+  { width: 820, height: 900 },
+  { width: 820, height: 800 },
+  { width: 1023, height: 768 },
+]) {
+  const tall = size.height > 840
+  const name = tall
+    ? 'the box list ends above the sale’s message, at 820'
+    : `the box list keeps its height behind the sale’s message, and every row scrolls clear of it, at ${size.width}x${size.height}`
+  test(name, async ({ page }) => {
+    await setViewport(page, size)
+    const { store, sell } = sellableStore(MANY)
+    await open(page, BOXES, store, () => PRICING, movesOnSale((undo) => { if (!undo) sell('2/1') }))
+    await expandAll(page)
+    const list = page.locator('.browse-list')
+    await settled(page)
+    const before = (await list.boundingBox())!.height
+    await copyRow(page, CARD_1).getByRole('button', { name: /^Mark Sold/ }).click()
+    const said = receiptToast(page)
+    await expect(said, 'control: the sale’s message stands').toContainText(/sold/i)
+    await settled(page)
+    await settleAnimations(page)
+    await afterPaint(page)
+    expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight), 'scope: the box list is full to its foot').toBe(true)
+    const at = (await list.boundingBox())!
+    const message = (await said.first().boundingBox())!
+    expect(message.x < at.x + at.width && message.x + message.width > at.x, 'scope: the message stands on the list’s side').toBe(true)
+    if (tall) {
+      expect(at.y + at.height - message.y, 'pixels of the box list under the sale’s message').toBeLessThanOrEqual(0)
+      return
+    }
+    expect.soft(before - at.height, 'pixels of its height that the box list gives up to the message').toBeLessThanOrEqual(1)
+    const rows = await list.locator('.browse-row').all()
+    expect(rows.length, 'scope: the walk draws its rows').toBeGreaterThanOrEqual(39)
+    const stuck: number[] = []
+    for (const [index, row] of rows.entries()) if (!(await canBeScrolledClear(list, row))) stuck.push(index + 1)
+    expect.soft(stuck, 'no scroll of the box list gets these rows out from under the message').toEqual([])
+    await expect(said, 'scope: the message stood while the rows were read').toContainText(/sold/i)
+  })
+}
 
 /** A walk of one card with its Actions press, in Light. */
 for (const width of [1440, 820]) {
@@ -17426,7 +17450,11 @@ for (const width of [1440, 820]) {
     await expect.soft(dialog.getByRole('heading', { name: 'Move This Copy' }), 'the window’s title').toBeVisible()
     await expect.soft(dialog, 'the ten-word question stands').not.toContainText(/which box, and which section/i)
     await expect.soft(dialog.locator(`[aria-label="${place}"]`), 'the window draws no card and section').toBeVisible()
-    await expect.soft(dialog, 'the window names no box').toContainText('ME01 commons')
+    /* This fixture's label says Box 2 and the box's name is ME01 commons, so a second naming reads as another box. */
+    const block = await dialog.locator('.inventory-retire-card').innerText()
+    expect.soft(block.match(/ME01 commons/gi) ?? [], 'the card block does not name the box once, by its name').toHaveLength(1)
+    expect.soft(block, 'the card block names the box a second time, by its number').not.toMatch(/box\s*2\b/i)
+    await expect.soft(dialog.locator('.inv-dialog-head'), 'a line stands over the window’s title').toHaveText('Move This Copy')
     await expect.soft(dialog.locator('img'), 'the window shows no photograph').toBeVisible()
     const mark = (at: Locator) => at.locator('svg').first().innerHTML()
     const onRow = await mark(row.locator('.card-locations-action').getByRole('button', { name: 'Move', exact: true, includeHidden: true }))
@@ -17463,16 +17491,38 @@ for (const width of [1440, 820]) {
     await openDetails(page)
     await expect(details.locator('.browse-facts').first(), 'control: the fold opens on its facts').toBeVisible()
   })
+}
 
-  test(`the sale’s message covers neither the sold row’s Undo nor its ruler, at ${width}`, async ({ page }) => {
-    await setViewport(page, { width, height: 900 })
+/* Between the phone's width and a wide window the message stands beside the nav rail, in either state of the box list.
+ * A refusal stays until it is closed, so a press of the rail under a message stays hidden. With the box list folded the
+ * sold row stands higher and further left than the pane's foot: a narrow short window puts its Undo at the right
+ * corner, and at 820 a refusal standing with the sale's message makes the stack tall enough to reach it.
+ * `row` is whether the sold row is read too. At 820x800 the rail alone is read: the card panel there can be left
+ * scrolled sideways by a sale, which moves the row whatever the message does. */
+for (const size of [
+  { width: 1440, height: 900, folded: false, refusal: false, row: true },
+  { width: 820, height: 900, folded: false, refusal: false, row: true },
+  { width: 820, height: 800, folded: false, refusal: false, row: false },
+  { width: 1023, height: 768, folded: false, refusal: false, row: true },
+  { width: 768, height: 700, folded: true, refusal: false, row: true },
+  { width: 820, height: 700, folded: true, refusal: true, row: true },
+]) {
+  const at = size.height === 900 ? `${size.width}` : `${size.width}x${size.height}`
+  const state = `${size.folded ? ' with the box list folded' : ''}${size.refusal ? ' and a refusal standing' : ''}`
+  test(`the sale’s message covers neither the sold row’s Undo nor its ruler, at ${at}${state}`, async ({ page }) => {
+    await setViewport(page, size)
     const { store, sell, unsell } = sellableStore()
     await open(page, BOXES, store, () => PRICING, movesOnSale((undo) => (undo ? unsell('2/1') : sell('2/1'))))
+    if (size.folded) {
+      await page.getByRole('button', { name: 'Collapse the Box Rail' }).click()
+      await expect(page.locator('.browse-body'), 'scope: the box list is folded').toHaveAttribute('data-rail', 'collapsed')
+    }
     const row = copyRow(page, CARD_1)
     await row.getByRole('button', { name: /^Mark Sold/ }).click()
     const undo = row.getByRole('button', { name: 'Undo sale:' })
     await expect(undo).toBeVisible()
     await expect(receiptToast(page), 'control: the sale’s message stands').toContainText(/sold/i)
+    if (size.refusal) await raiseRefusal(page)
     /* The screen's own scroll after a sale ends first. Then the person brings the sold row to the window's foot, where
        the message stands. */
     await settled(page)
@@ -17481,8 +17531,43 @@ for (const width of [1440, 820]) {
     await settleAnimations(page)
     await afterPaint(page)
     await expect(undo, 'scope: the sold row’s Undo stands at the window’s foot').toBeInViewport({ ratio: 0.9 })
-    expect(await covered(page, [['the row’s Undo', undo], ['the row’s ruler', row.locator('.position-bar')]]), 'the sale’s message covers these').toEqual([])
+    if (size.row) {
+      expect.soft(await covered(page, [['the row’s Undo', undo], ['the row’s ruler', row.locator('.position-bar')]]), 'the sale’s message covers these').toEqual([])
+    }
+    const presses = await page.locator('.bn-side :is(a, button):visible').all()
+    const rail: Control[] = []
+    for (const press of presses) rail.push([await press.evaluate((el) => el.getAttribute('aria-label') ?? el.textContent!.trim()), press])
+    expect(rail.map(([name]) => name), 'scope: the nav rail draws its foot presses').toEqual(expect.arrayContaining(['Go To', 'Theme']))
+    expect.soft(await covered(page, rail), 'the sale’s message covers these presses of the nav rail').toEqual([])
     /* At its usual width, so its words do not wrap to a narrow column. */
     expect((await receiptToast(page).first().boundingBox())!.width, 'the sale’s message is narrowed').toBeGreaterThanOrEqual(340)
   })
 }
+
+/* With no cap meter beside it the press has no room of its own below the count, and a thumb's height took it past the
+ * card head. */
+test.describe('Re-Sort with no cap meter, on a touch screen', () => {
+  test.use({ hasTouch: true })
+
+  test('Re-Sort stays inside the card head when the last copy has just sold, at 820', async ({ page }) => {
+    await setViewport(page, { width: 820, height: 900 })
+    const { store, sell } = sellableStore({ '2/1': CARDS['2/1']! })
+    await open(page, BOXES, store, () => PRICING, movesOnSale((undo) => { if (!undo) sell('2/1') }))
+    expect(await page.evaluate(() => matchMedia('(hover: none) and (pointer: coarse)').matches), 'the pointer is not the one this case names').toBe(true)
+    await copyRow(page, CARD_1).getByRole('button', { name: /^Mark Sold/ }).click()
+    const count = page.locator('.browse-hero-fig-onhand .browse-hero-fig-value')
+    await expect(count, 'scope: no copy is on hand').toHaveText('0')
+    await expect(page.locator('.browse-hero-lead .bn-meter'), 'scope: no cap meter stands').toHaveCount(0)
+    const press = page.locator('.browse-hero-rerank')
+    await expect(press).toBeVisible()
+    await settled(page)
+    await settleAnimations(page)
+    await afterPaint(page)
+    const at = (await press.boundingBox())!
+    const head = (await page.locator('.browse-hero-head').boundingBox())!
+    const figure = (await count.boundingBox())!
+    expect(at.height, 'scope: the press is a thumb’s height').toBeGreaterThanOrEqual(40)
+    expect.soft(at.y + at.height - (head.y + head.height), 'pixels of Re-Sort past the card head').toBeLessThanOrEqual(0)
+    expect.soft(figure.y + figure.height - at.y, 'pixels of Re-Sort over the On Hand count').toBeLessThanOrEqual(1)
+  })
+})
