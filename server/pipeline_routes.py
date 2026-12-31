@@ -4879,7 +4879,7 @@ def _unreachable(
             rows = run.read_identifications().get("cards") or {}
             since: List[dict] = []
             if any(_answered(record) and not record.get("cid") for record in rows.values()):
-                since = _removals_since(removal_lines, run.path(run_files.IDENTIFICATIONS).stat().st_mtime)
+                since = _removals_since(removal_lines, 0)
             for key, record in rows.items():
                 if not _answered(record):
                     continue

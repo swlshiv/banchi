@@ -2397,7 +2397,7 @@ def events_named(conn: sqlite3.Connection, *names: str) -> List[dict]:
     out = []
     marks = ",".join("?" * len(names))
     rows = conn.execute(
-        f"SELECT id, payload FROM events WHERE event IN ({marks}) ORDER BY id DESC", names
+        f"SELECT id, payload FROM events WHERE +event IN ({marks}) ORDER BY id DESC", names
     ).fetchall()
     for row_id, text in rows:
         try:
