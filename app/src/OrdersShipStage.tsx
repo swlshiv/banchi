@@ -132,6 +132,8 @@ function keptWhole(text: string, parts: readonly (string | RegExp)[]): ReactNode
 const foundAny = (batch: ShippingBatch) =>
   (batch.stamps?.stamped ?? 0) > 0 || batch.rows.some((row) => row.stamp !== null)
 
+const doNot = (orders: number) => `${orders} ${orders === 1 ? 'does' : 'do'} not`
+
 /* An export the server no longer holds. The card names which end it met. */
 const LOST_SAYS: Record<'expired' | 'gone', { readonly label: string; readonly why: string }> = {
   expired: { label: 'Export expired', why: 'This file’s time ran out.' },
@@ -376,8 +378,8 @@ export function ShipStage({
         const filled = await fillShippingStamps(batch.batch)
         setHub({ batch: filled, gone: null })
         const counts = filled.stamps
-        /* A fill that found none in any lane is said by the card alone. */
-        if (!foundAny(filled)) {
+        /* A fill that put no location on a parcel order is said by the card's warning alone. */
+        if (counts === null ? !foundAny(filled) : counts.stamped === 0) {
           dropFillToast()
           return
         }
@@ -395,7 +397,7 @@ export function ShipStage({
           body:
             counts === null
               ? batch.name
-              : `${counts.stamped} of ${filled.parcel_count} parcel orders carry one; ${counts.unstamped} do not.`,
+              : `${counts.stamped} of ${filled.parcel_count} parcel orders carry one; ${doNot(counts.unstamped)}.`,
         })
       } catch (err) {
         const said = describeFailure(err)
@@ -672,7 +674,8 @@ export function ShipStage({
      is a press for it. */
   const inSavedFile = (row: ShippingRow) => row.lane === 'parcel' && hub.savedOrders.has(row.order) && isOut(row)
   const canceledSince = batch.rows.filter(inSavedFile).length
-  /* It stands under the presses, so it moves none of them. */
+  /* A re-read can bring it with no press, so it stands out of the flow, under the cards in the
+     legend's place, and moves nothing. */
   const sinceWarning =
     canceledSince === 0 ? null : (
       <div className="shipping-card-foot">
@@ -716,17 +719,20 @@ export function ShipStage({
      This line keeps only what the button cannot say — the stamp state. Before a fill it has
      nothing to say, and its line is held so the presses stay put when it does. */
   const filledNone = stamps !== null && !foundAny(batch)
+  /* The fill put no location on a parcel order, wherever else one was found. The server's count, so only a
+     press can add the mark, which may wrap the line. */
+  const noParcel = batch.stamps?.stamped === 0
   /* An order that needs more locations than a label holds gets none, and they were still found. */
   const overLimit = batch.over_limit ?? []
   const tooMany = batch.rows.filter((row) => row.lane === 'parcel' && !isOut(row) && overLimit.includes(row.order)).length
-  const tooManySays = tooMany === 0 ? '' : ` ${tooMany} ${tooMany === 1 ? 'needs' : 'need'} more than a label’s 3.`
+  const tooManySays = tooMany === 0 ? '' : ` ${tooMany} ${tooMany === 1 ? 'needs' : 'need'} more than 3 locations.`
   const stampNote =
     stamps === null ? null : (
       <>
-        {filledNone ? <Icon name="alert" size={13} /> : null}
+        {noParcel ? <Icon name="alert" size={13} /> : null}
         {filledNone && overLimit.length === 0
           ? 'No pick locations found'
-          : `${stamps.stamped} of ${going} carry a pick location, ${stamps.unstamped} do not.${tooManySays}`}
+          : `${stamps.stamped} of ${going} carry a pick location, ${doNot(stamps.unstamped)}.${tooManySays}`}
       </>
     )
   const stampsLabel = stamps === null || filledNone ? 'Locations' : 'Refill'
@@ -834,7 +840,7 @@ export function ShipStage({
               <Slot
                 as="p"
                 role="status"
-                className={`shipping-ship-note shipping-stamp-note${filledNone ? ' shipping-note-warn' : ''}`}
+                className={`shipping-ship-note shipping-stamp-note${noParcel ? ' shipping-note-warn' : ''}`}
                 show={lost === null}
                 ghost={stampNote}
               >
@@ -894,12 +900,9 @@ export function ShipStage({
         )}
       </div>
 
-      {/* Under both cards, so it moves no press on either. */}
-      {refusalNotice}
-
       {/* THE WORD, SAID ONCE (TXT-03), rather than on up to 292 cards. The icon on each row
           still carries it, in its tooltip and its accessible name. */}
-      <p className="shipping-quality-legend">
+      <p className="shipping-quality-legend" data-covered={canceledSince > 0 ? 'true' : undefined}>
         {/* "Ship To" is said once here and keyed to the bold name; each row keeps the words for a
             screen reader only (`ShipTo` with `bare`). Drawn only when a row carries a name. */}
         {!batch.rows.some((row) => row.ship_to != null) ? null : (
@@ -916,6 +919,10 @@ export function ShipStage({
           <Icon name="circle" size={11} /> Inferred
         </span>
       </p>
+
+      {/* Under both cards, so it moves no press on either, and under the legend's place, so the
+          canceled-order warning never covers it. */}
+      {refusalNotice}
 
       <div className="shipping-lanes" role="group" aria-label="The three lanes">
         {SHIP_LANES.map((lane) => {

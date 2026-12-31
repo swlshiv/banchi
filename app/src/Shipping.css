@@ -4,13 +4,6 @@
 
 .shipping-stage { display: flex; flex-direction: column; gap: var(--bn-5); }
 
-/* ---- notices --------------------------------------------------------------- */
-/* The notices are the kit's `Notice` — tone, title and the reason code in its own slot — so a
-   refusal here is drawn exactly as a refusal on Runs or Pricing is. This rule only bounds the
-   measure. */
-.shipping-note { max-width: 720px; }
-/* In the empty branch the notice shares the hero's column rather than sitting beside it. */
-.shipping-empty > .shipping-note { max-width: none; }
 /* A file name or a menu path inside a sentence: a line ends before it, and inside it only where it is wider than the line. */
 .shipping-whole { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 
@@ -114,7 +107,7 @@
 /* ---- the two file cards ------------------------------------------------------- */
 /* Side by side they stand at one height. Each keeps its rows at the top, so a sentence that lengthens
    one card moves nothing in the other. */
-.shipping-files { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--bn-4); }
+.shipping-files { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--bn-4); }
 .shipping-file-card,
 .shipping-ship {
   display: grid;
@@ -369,8 +362,11 @@ p.shipping-stamp-note { display: flex; align-items: flex-start; gap: var(--bn-1-
 .shipping-file-card-gone { outline: 1.5px solid var(--bn-warn); outline-offset: -1.5px; }
 .shipping-file-icon-warn { background: var(--bn-warn-tint); color: var(--bn-warn); }
 
-/* A row across the whole card, under its presses, so its sentence moves none of them. */
-.shipping-card-foot { grid-column: 1 / -1; margin: 0; }
+/* The canceled-order warning can arrive with no press. It hangs under both cards, out of the flow, over
+   the legend's line and the gaps beside it, where no press stands. */
+.shipping-card-foot { position: absolute; inset-inline: 0; top: calc(100% + var(--bn-1)); }
+/* The legend keeps its room under the warning. */
+.shipping-quality-legend[data-covered] { visibility: hidden; }
 
 /* Download is off on a device that is not the Mac: the reason is the line directly under the button. */
 .shipping-off-why { flex: 1 0 100%; margin: 0; }
