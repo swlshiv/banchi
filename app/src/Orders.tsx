@@ -4101,10 +4101,11 @@ function PullStage({
      search) holds no buyer back. Read once, at mount, so a pick made later never flips the rest state under the
      hand. */
   const viewQuery = useViewQuery()
-  /* NOT IN THE PUBLISHED DEMO (a stopgap, named, DEBT60): there Start Walk ticks every walkable buyer and no buyer
-     is held back, so the walk asks for the walk-all plan, which `app/tests/demo-coverage.spec.ts` reads. The demo
-     refuses a set its recording holds no plan for. The committed mirror holds the pickable set's plan too, so this
-     can go with that case. Module-local, like `OrdersShipStage.tsx`'s own, so an ordinary build folds it. */
+  /* NOT IN THE PUBLISHED DEMO (a stopgap, named, DEBT60): no buyer is held back there, and Start Walk ticks every
+     walkable buyer. The committed mirror's open orders all read "Completed - Paid", so the hold would leave the demo
+     with no open buyer at rest. The demo refuses a ticked set its recording holds no plan for, and
+     `app/tests/demo-coverage.spec.ts` reads the walk-all plan. Module-local, like `OrdersShipStage.tsx`'s own, so an
+     ordinary build folds it. */
   const IS_DEMO = __BN_DEMO__
   /* THE OLD URL VALUE STILL WORKS: `show=missing` was this facet's value before it was named Flagged. */
   useEffect(() => {
@@ -4608,18 +4609,21 @@ function PullStage({
 
   /* Keyed by the keys drawn, not by the array's identity: the list is rebuilt every render. */
   const shownSig = shownGroups.map((group) => group.key).join('\n')
-  /* ONLY A BUYER WITH SOMETHING TO PICK IS TICKED. The demo ticks every walkable buyer (`IS_DEMO`). */
-  const pickSig = shownGroups.filter((group) => IS_DEMO || kept(group)).map((group) => group.key).join('\n')
-  const tickableKeys = useMemo(() => {
-    const pickable = new Set(pickSig.split('\n'))
+  /* The rows that draw a tick: each buyer with an order to walk, one with nothing on hand too, so a person can walk
+     to the missing list by hand. */
+  const tickableKeys = useMemo(
     /* A ticked buyer whose last order a sale closed keeps the tick while the row is drawn, so the
        walk's head, the bar and the list stay where they are (D313). */
-    return new Set(
-      shownSig
-        .split('\n')
-        .filter((key) => key !== '' && (walkTicked.has(key) || (pickable.has(key) && (walkableByGroup.get(key)?.length ?? 0) > 0))),
-    )
-  }, [shownSig, pickSig, walkableByGroup, walkTicked])
+    () => new Set(shownSig.split('\n').filter((key) => key !== '' && (walkTicked.has(key) || (walkableByGroup.get(key)?.length ?? 0) > 0))),
+    [shownSig, walkableByGroup, walkTicked],
+  )
+  /* START WALK TICKS ONLY A BUYER WITH SOMETHING TO PICK, and keeps the ticks a person made. The demo ticks every
+     walkable buyer (`IS_DEMO`). */
+  const pickSig = shownGroups.filter((group) => IS_DEMO || kept(group)).map((group) => group.key).join('\n')
+  const startKeys = useMemo(() => {
+    const pickable = new Set(pickSig.split('\n'))
+    return new Set([...tickableKeys].filter((key) => walkTicked.has(key) || pickable.has(key)))
+  }, [tickableKeys, pickSig, walkTicked])
   /* A TICK DOES NOT SURVIVE A FILTER THAT HIDES ITS ROW, AND FILTERING BACK DOES NOT BRING IT
    * BACK (§12 answer 1, the owner's ruling 2026-09-18): a real prune of the stored set, never a
    * render-time intersection. AND THE WALK SAYS SO (UX-182): the number of buyers a filter took
@@ -4889,16 +4893,16 @@ function PullStage({
      already carries the ON/OFF state; the word only needs to say what THIS PRESS does next.
      IT SITS IN THE FILTER BAR, JUST BEFORE THE COUNT OF THE ROWS IT WALKS (the owner's ruling).
      The count is last, so a count that changes width never moves it. */
-  const allTicked = tickableKeys.size > 0 && [...tickableKeys].every((key) => walkTicked.has(key))
+  const allTicked = startKeys.size > 0 && [...startKeys].every((key) => walkTicked.has(key))
   const walkAll =
-    tickableKeys.size < 2 ? null : (
+    startKeys.size < 2 ? null : (
       <Button
         size="sm"
         className="orders-walkall"
         aria-pressed={allTicked}
         onClick={() => {
           setWalkNote(null)
-          setWalkTicked(allTicked ? new Set() : new Set(tickableKeys))
+          setWalkTicked(allTicked ? new Set() : new Set(startKeys))
           if (!allTicked) walk.startOnFirstStop()
         }}
       >
@@ -4906,10 +4910,10 @@ function PullStage({
       </Button>
     )
   /* A ticked buyer whose last order closed keeps the tick and leaves every "N buyers" count. */
-  const openTickable = [...tickableKeys].filter((key) => (walkableByGroup.get(key)?.length ?? 0) > 0).length
+  const openTickable = [...startKeys].filter((key) => (walkableByGroup.get(key)?.length ?? 0) > 0).length
   const walkAllCaption =
     walkAll === null ? null : (
-      <span className="orders-walkall-caption" data-room={countOf(tickableKeys.size, 'buyer')}>
+      <span className="orders-walkall-caption" data-room={countOf(startKeys.size, 'buyer')}>
         <span>{openTickable === 0 ? null : countOf(openTickable, 'buyer')}</span>
       </span>
     )
@@ -4924,6 +4928,7 @@ function PullStage({
         shown: shownGroups.length,
         total: base.length,
         noun: { one: 'buyer', many: 'buyers' },
+        wideOnly: true,
         aside: { count: shippedCount, words: 'already shipped', press: 'Show Shipped', shown: showShipped, onChange: setShowShipped },
       }}
       search={{ query, onChange: setQuery, placeholder: 'Buyer or order…', label: 'Search Buyers' }}
@@ -5929,7 +5934,7 @@ function BuyerRow({
           </>
         ) : nothingOnHand ? (
           <>
-            <b>{figures.owed}</b> {groupFacetCopies(group, answers, FLAGGED_FACET).copies >= figures.owed ? 'flagged' : 'short'}
+            <b>{figures.owed}</b> {groupFacetCopies(group, answers, FLAGGED_FACET).copies >= figures.owed ? 'Flagged' : 'Short'}
           </>
         ) : (
           /* The number only: the headline's "copies owed" says the unit once (the owner's ruling). */

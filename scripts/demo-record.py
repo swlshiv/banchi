@@ -813,7 +813,8 @@ def default_view_walkable_orders(listed: Sequence[dict], resolution: Optional[di
     WITH `resolution` (`GET /orders`' own `resolution`), ONLY THE PULLABLE BUYERS, the set Start
     Walk ticks outside the demo (`Orders.tsx`'s `hasPick`: a buyer with an open order whose
     line still owes a copy that is on hand, `owed - outstanding > 0`). Without it, every buyer
-    with an open order, the set Start Walk ticks in the demo (DEBT60)."""
+    with an open order, the set Start Walk ticks in the demo (DEBT60). It does not apply the app's hold on a buyer
+    whose open orders are all shipped or completed (DEBT60)."""
     lines_of = {
         str(one.get("key")): one.get("lines") or []
         for one in ((resolution or {}).get("orders") or [])

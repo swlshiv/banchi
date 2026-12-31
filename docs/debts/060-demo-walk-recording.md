@@ -1,7 +1,7 @@
-## DEBT60 — the demo's Start Walk still ticks every open buyer
+## DEBT60 — the demo holds nobody back and Start Walk ticks every open buyer
 
-**What.** On Orders, Start Walk ticks only buyers with something on hand to pull, and the list holds back a buyer whose open orders are all shipped or completed. The demo build does neither (`app/src/Orders.tsx` `IS_DEMO`): Start Walk there sends the recorded walk-all set. The reason was that the recording held no walk plan for the pickable set. The committed mirror now holds that plan. What still needs the stopgap is the case `Orders draws a walk` in `app/tests/demo-coverage.spec.ts`, which reads the walk-all plan.
+**What.** On Orders, the app holds back at rest a buyer whose open orders are all shipped or completed, and Start Walk ticks only buyers with something on hand to pull. The demo build does neither (`app/src/Orders.tsx` `IS_DEMO`). Every open order in the committed mirror reads `Completed - Paid`, so the hold would leave the demo's list at rest with no open buyer. The demo refuses a ticked set its recording holds no plan for. The case `Orders draws a walk` (`app/tests/demo-coverage.spec.ts`) reads the walk-all plan. The pickable set that `scripts/demo-record.py` `default_view_walkable_orders` records does not apply the hold.
 
 **Outcome at risk.** The public demo does not show the rest view and the walk that the app has.
 
-**Closes when.** That case reads the pickable set's plan. Then delete `IS_DEMO` and each use of it in `app/src/Orders.tsx`, and this entry.
+**Closes when.** The mirror holds open orders that TCGplayer does not call shipped or completed, the recorder's pickable set applies the hold, and that case reads the pickable set's plan. A new mirror takes `make demo-mirror` on the owner's Mac, because it needs the real store (`docs/specs/demo.md` §13). Then delete `IS_DEMO` and each use of it in `app/src/Orders.tsx`, and this entry.

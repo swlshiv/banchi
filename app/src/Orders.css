@@ -141,10 +141,11 @@
 
 /* ---- THE FILTER BAR IS ONE ROW: the search, ONE Filters button with its count badge, and the count
    line beside them. Only a column too narrow to hold the count beside Start Walk gives the count a
-   second row. Show, the TCGplayer status, the sort and the hide toggle live in the Filters sheet.
-   The kit's own default is one line plus the popover (D270 amended by kit-tighten), so this file
-   only sizes ITS OWN row: the trigger's own `flex: none` and how the search field and the count
-   line share the rest. */
+   second row. Under 560px the line is drawn only while it holds buyers back or has shown them
+   (`FilterBar`'s `count.wideOnly`). Show, the TCGplayer status, the sort and the hide toggle live in
+   the Filters sheet. The kit's own default is one line plus the popover (D270 amended by
+   kit-tighten), so this file only sizes ITS OWN row: the trigger's own `flex: none` and how the
+   search field and the count line share the rest. */
 /* The bar keeps the walk button's height when no button is drawn, so an undo that brings it back moves nothing (D313). */
 .orders-filterbar { flex-direction: row; align-items: center; gap: var(--bn-3); min-height: var(--bn-control-h-lg); }
 .orders-filterbar .bn-filterbar-controls { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; }
@@ -167,8 +168,9 @@
    cut sentence hides which filter is on. Two lines fit inside the bar's height. */
 .orders-filterbar .bn-filtercount-text { white-space: normal; overflow: visible; }
 @container bn-page (max-width: 559px) {
+  .orders-filterbar { flex-wrap: wrap; row-gap: var(--bn-1); }
   .orders-filterbar .bn-filterbar-lead { flex: 1 1 auto; max-width: none; }
-  .orders-filterbar .bn-filtercount { display: none; }
+  .orders-filterbar .bn-filtercount { flex-basis: 100%; }
 }
 /* The controls keep their width and the sentence takes what is left, so it never squeezes the search. */
 @container bn-page (min-width: 560px) {

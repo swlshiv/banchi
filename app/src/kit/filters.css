@@ -50,6 +50,11 @@
    already needed to, the same as any other flex item — no rule of its own decides that. */
 .bn-filterbar-compact { display: block; }
 
+/* A count line that a narrow column leaves out (`FilterBar`'s `count.wideOnly`). */
+@container bn-page (max-width: 559px) {
+  .bn-filtercount.bn-filtercount-wideonly { display: none; }
+}
+
 /* ---- HideToggle: quiet, one bar height ------------------------------------------------------- */
 /* The same field edge, surface and height as a pick trigger beside it (`--bn-control-h`: 34px on
    a desk, 42px under a thumb). On, it is marked by the check filling with the accent, never by

@@ -88,6 +88,9 @@ export type FilterBarCount = {
   /** The caller already says the total elsewhere (the search placeholder): draw the line only
    *  once something narrows the list, where it carries the "filtered by" words and the clear. */
   readonly quietAtRest?: boolean
+  /** A screen whose narrow column (under 560px) has no room for the line leaves it out there. A line that holds rows
+   *  back (`aside`), or has shown them, is drawn at every width: it holds the only press for them. */
+  readonly wideOnly?: boolean
   /** The one card a multi-card search is narrowed to (`FilterCount`'s `card`). While set, the
    *  line leads with the card, the typed search text drops out of its "filtered by" words
    *  (the card stands for it), and Show All (`onShowAll`) takes Clear's place. */
@@ -231,6 +234,7 @@ export function FilterBar<K extends string = string>({
   ]
   const aside = count.aside
   const leftOut = aside !== undefined && !aside.shown && aside.count > 0 ? aside : null
+  const omitNarrow = count.wideOnly === true && leftOut === null && aside?.shown !== true
   const clearable = active > 0 || typed !== '' || hideMoved || aside?.shown === true
   const clearAll = () => {
     onChange(Object.fromEntries(facets.map((facet) => [facet.key, restPicks(facet)])))
@@ -323,6 +327,7 @@ export function FilterBar<K extends string = string>({
           also={leftOut === null ? undefined : `${countText(leftOut.count)} ${leftOut.words}`}
           offer={leftOut === null ? undefined : { label: leftOut.press, onPress: () => leftOut.onChange(true) }}
           lineRef={count.lineRef}
+          className={omitNarrow ? 'bn-filtercount-wideonly' : undefined}
         />
       )}
     </div>
