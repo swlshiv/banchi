@@ -405,6 +405,8 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
     case 'suggestion_past_cap':
       /* TRUE FOR A TYPED PRICE AS FOR A KEPT SUGGESTION: a press of price changes alone checks both. */
       return `A price on this list moves further from TCGplayer than your limit allows, so nothing was ${done}.`
+    case 'cap_invalid':
+      return `The number of each card to keep live could not be read, so nothing was ${done}. Type a whole number, then try again.`
     case 'quantities_invalid':
       return `A quantity on this list could not be read, so nothing was ${done}. Check the copies you typed, then try again.`
     case 'take_back_not_yet':
