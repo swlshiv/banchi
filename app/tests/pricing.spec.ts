@@ -13182,7 +13182,7 @@ for (const one of KEPT) {
       const questions = questionsAsked(page)
       let wire: Wire[] = []
       const sent: Record<string, string> = {}
-      wire = await open(page, keptStore(() => wire, undefined, () => sent))
+      wire = await open(page, { ...keptStore(() => wire, undefined, () => sent), sendDelayMs: 500 })
       await typeKept(page, wire, one, '2.25')
       /* A price that this tab alone has holds the page on every screen, not on Pricing alone. */
       const held = async () => {
@@ -13194,6 +13194,10 @@ for (const one of KEPT) {
       expect(await sendNames(page, wire, one), 'the send left out the price he typed').toEqual([{ sku: one.sku, price: '2.25', was: one.asking }])
       /* IT WENT. The same tab, reloaded, does not send it a second time. */
       sent[one.sku] = '2.25'
+      /* The tab drops the price when the send's answer reaches it, which is after the press reaches the server. */
+      await expect
+        .poll(() => page.evaluate((sku) => sku in (JSON.parse(sessionStorage.getItem('banchi.session.typedPrices') ?? '{}').typed ?? {}), one.sku), 'the tab still holds the price that the send published')
+        .toBe(false)
       await leaveAndReturn(page, 'a reload')
       expect(await sendNames(page, wire, one), 'a price that was sent went again after a reload').toEqual([])
     })
