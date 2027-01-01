@@ -878,6 +878,8 @@ button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through
   border-color: var(--bn-accent);
   box-shadow: 0 0 0 3px var(--bn-accent-tint-2);
 }
+/* A FIELD IN A LINE OF WORDS (`InlineField`): the words are small and quiet beside it. */
+.bn-inline-field { display: flex; align-items: center; gap: var(--bn-2); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
 .bn-input-mono { font-family: var(--bn-font-mono); font-size: var(--bn-fs-md); }
 /* A FIELD THAT WRAPS (`WrapInput`): the mirror and the box share one cell, so the box is as tall as its words. */
 .bn-wrapfield { display: grid; min-width: 0; }

@@ -38,7 +38,7 @@
 import { count } from './kit/dataRules'
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode, Ref } from 'react'
-import { Button, CardLine, Count, Icon, IconButton, Money, MONEY_CLASS, Notice, Pill, Refusal, Retry, ServerSaid, useOverlayLayer } from './kit'
+import { Button, CardLine, Checkbox, Count, Icon, IconButton, InlineField, Money, MONEY_CLASS, Notice, Pill, Refusal, Retry, ServerSaid, useOverlayLayer } from './kit'
 import { fetchStoppedSays, LIVE_STOPPED, pageSavedSince, SignInNotice, SignInPress, useSavedSince, useSaysSignIn, useSignIn, type SignIn } from './SignIn'
 import { absoluteDate, atClockTime, clockTime, dayMonth } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
@@ -184,30 +184,24 @@ export function SendCap({
 }) {
   return (
     <div className="send-cap">
-      <label className="send-cap-field">
-        At most
-        <input
-          name="bn-input"
-          className="bn-input send-cap-input"
-          type="text"
-          inputMode="numeric"
-          aria-label="At most this many of each card live"
-          placeholder="no cap"
-          value={cap}
-          disabled={disabled}
-          onChange={(event) => {
-            const text = event.currentTarget.value
-            if (/^([1-9]\d{0,2})?$/.test(text)) onCap?.(text)
-          }}
-        />
-        of each
-      </label>
+      <InlineField
+        before="At most"
+        after="of each"
+        className="send-cap-input"
+        inputMode="numeric"
+        aria-label="At most this many of each card live"
+        placeholder="no cap"
+        value={cap}
+        disabled={disabled}
+        onChange={(text) => {
+          if (/^([1-9]\d{0,2})?$/.test(text)) onCap?.(text)
+        }}
+      />
       {cap === '' || over === undefined ? null : (
         <>
-          <label className="bn-check">
-            <input type="checkbox" checked={takeDown} disabled={disabled} onChange={(event) => onTakeDown?.(event.currentTarget.checked)} />
-            <span>Also take listed copies down to {cap}</span>
-          </label>
+          <Checkbox checked={takeDown} disabled={disabled} onChange={(next) => onTakeDown?.(next)}>
+            Also take listed copies down to {cap}
+          </Checkbox>
           <span className="send-why">
             {[
               over.cards > 0 ? `${count(over.copies, 'copy', 'copies')} of ${count(over.cards, 'card', 'cards')} ${takeDown ? 'come' : 'would come'} off TCGplayer.` : null,
