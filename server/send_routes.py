@@ -1744,7 +1744,8 @@ def _nothing_held_refusal(console: str, payload: dict, offered: bool, trimmed: l
     whose held cards the store named before the read. A press that held a copy back, or named a
     price, held more than take-offs. A held card no send can file may still be for sale, so the
     sentence then speaks only of what Banchi can take off."""
-    if not offered or trimmed or payload.get("prices") or _json_line(console, "send_outstanding"):
+    down = bool(pipeline_routes._cap_flag(payload)) and payload.get("take_down") is True
+    if not (offered or down) or trimmed or payload.get("prices") or _json_line(console, "send_outstanding"):
         return None
     unfiled = bool(_held_take_offs(Store().read(), _receipts())[1])
     said = (
@@ -1752,11 +1753,13 @@ def _nothing_held_refusal(console: str, payload: dict, offered: bool, trimmed: l
         if unfiled
         else "TCGplayer shows no copy of a held card for sale, so there is nothing to take off."
     )
+    if down:
+        said = "TCGplayer shows nothing to take off: no held card for sale, and no card with more listed than your number."
     return PipelineRefusal(
         HTTPStatus.CONFLICT,
         "nothing_to_take_off",
         f"Nothing was {step}. {said}{_beside_words(console)}",
-        data={"unfiled": unfiled},
+        data={"unfiled": unfiled, **({"down": True} if down else {})},
     )
 
 
@@ -3154,6 +3157,8 @@ def _unknown(
     carries = _carries(record)
     one_taken = _one_taken(record)
     held_cards = "the held card" if one_taken else "the held cards"
+    if record.get("taken_down"):
+        held_cards = "the copy" if one_taken else "the copies"
     went, counted = {
         CARRIES_MASTER: (f"the {'copy' if one_taken else 'copies'} came off", "wrote the take-off"),
         CARRIES_PRICES: (f"{change} went live", f"wrote {change}"),

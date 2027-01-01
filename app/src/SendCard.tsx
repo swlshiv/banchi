@@ -101,11 +101,12 @@ const whole = (words: string) => <span className="send-whole">{words}</span>
 
 /** What the PRESS says it carries: the copies that go and the prices that change, in the figures the bar says above it,
  *  whatever a filter draws (the filter note, moved onto the act). */
-function pressCarries(copies: number, prices: number): ReactNode {
+function pressCarries(copies: number, prices: number, capped = false): ReactNode {
   const goes = copies > 0 || prices === 0
   return (
     <>
-      {goes ? whole(count(copies, 'Copy', 'Copies')) : null}
+      {/* UNDER A CAP THE SCREEN CANNOT KNOW HOW MANY GO (the server spends it on its own counts), so no number. */}
+      {goes ? (capped && copies > 0 ? 'Copies' : whole(count(copies, 'Copy', 'Copies'))) : null}
       {goes && prices > 0 ? ' and ' : null}
       {prices > 0 ? whole(count(prices, 'Price Change', 'Price Changes')) : null}
     </>
@@ -177,7 +178,8 @@ export function SendCap({
   readonly onCap?: (next: string) => void
   readonly takeDown?: boolean
   readonly onTakeDown?: (next: boolean) => void
-  readonly over?: { readonly copies: number; readonly cards: number }
+  /** `cards` come down to the cap, `held` come off whole, `later` wait for a later send. */
+  readonly over?: { readonly copies: number; readonly cards: number; readonly held: number; readonly later: number }
   readonly disabled?: boolean
 }) {
   return (
@@ -207,9 +209,14 @@ export function SendCap({
             <span>Also take listed copies down to {cap}</span>
           </label>
           <span className="send-why">
-            {over.cards === 0
-              ? `No card has more than ${cap} listed.`
-              : `${count(over.copies, 'copy', 'copies')} of ${count(over.cards, 'card', 'cards')} ${takeDown ? 'come' : 'would come'} off TCGplayer.`}
+            {[
+              over.cards > 0 ? `${count(over.copies, 'copy', 'copies')} of ${count(over.cards, 'card', 'cards')} ${takeDown ? 'come' : 'would come'} off TCGplayer.` : null,
+              over.held > 0 ? `${count(over.held, 'held card', 'held cards')} above ${cap} ${over.held === 1 ? 'comes' : 'come'} off whole.` : null,
+              over.later > 0 ? `${count(over.later, 'card', 'cards')} with more than ${cap} listed ${over.later === 1 ? 'waits' : 'wait'} for a later send.` : null,
+              over.cards + over.held + over.later === 0 ? `No card has more than ${cap} listed.` : null,
+            ]
+              .filter((line) => line !== null)
+              .join(' ')}
           </span>
         </>
       )}
@@ -353,6 +360,9 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
         : `${nothing} ${named ?? 'The card'} is not live at TCGplayer, so its price cannot change.`
     case 'nothing_to_take_off':
       /* A HELD CARD BANCHI CANNOT TAKE OFF may still be for sale, and the notice beside names it. */
+      if ((data as { down?: boolean } | undefined)?.down) {
+        return `${nothing} TCGplayer shows nothing to take off: no held card for sale, and no card with more listed than your number.`
+      }
       return (data as { unfiled?: boolean } | undefined)?.unfiled
         ? `${nothing} TCGplayer shows no held card for sale that Banchi can take off.`
         : `${nothing} TCGplayer shows no held card for sale, so there is nothing to take off.`
@@ -1302,6 +1312,14 @@ function SuggestionNotes({ answer, stands }: { readonly answer: Pick<SendAnswer,
       </ul>
     </Notice>
   )
+}
+
+/** What becomes of a take-off that did not land: a held copy goes again by itself, a card taken down only on the choice. */
+function lapsedLine(send: SendSummary, goes: string): string {
+  const down = send.taken_down ?? 0
+  const held = send.taken_off > down ? `Any held copies still for sale go with your ${goes}.` : ''
+  const kept = down > 0 ? 'Copies still above your number stay listed until you choose to take them down again.' : ''
+  return [held, kept].filter(Boolean).join(' ')
 }
 
 /** What stays of what came off: a held card in its box, and the other copies of a card taken down (`down`) listed. */
@@ -2469,7 +2487,9 @@ function SendStanding({
           <Notice tone="warn" compact className="send-standing send-turned-away" title={`TCGplayer took ${send.accepted} of ${count(send.rows, 'card', 'cards')}.`}>
             {/* NO CHECK NAMES A TAKE-OFF ROW, and TCGplayer says only how many rows it turned away, so a press that took held
                 cards off promises no names. A take-off stays outstanding until the check, so no send before it writes a second row. */}
-            {kind === 'takes'
+            {(send.taken_down ?? 0) > 0
+              ? `Banchi checks TCGplayer again after ${clockTime(send.check_after)}. ${lapsedLine(send, 'first send after that check')}`
+              : kind === 'takes'
               ? `Banchi checks TCGplayer again after ${clockTime(send.check_after)}. Any still for sale go with your first send after that check.`
               : send.taken_off > 0
                 ? `Banchi checks TCGplayer again after ${clockTime(send.check_after)}. Any held copies still for sale go with your first send after that check.`
@@ -2505,7 +2525,7 @@ function SendStanding({
           tone={send.take_lapsed || send.takeable > 0 ? 'warn' : 'ok'}
           compact
           className="send-standing"
-          title={send.take_lapsed ? 'Not every held card came off TCGplayer.' : older ? 'An earlier send is live.' : 'Your last send is live.'}
+          title={send.take_lapsed ? ((send.taken_down ?? 0) > 0 ? 'Not every copy came off TCGplayer.' : 'Not every held card came off TCGplayer.') : older ? 'An earlier send is live.' : 'Your last send is live.'}
           action={
             fetched === undefined ? (
               action
@@ -2518,7 +2538,7 @@ function SendStanding({
           }
         >
           {foundLine(send)} at TCGplayer, checked {atClockTime(send.checked_at)}.
-          {send.take_lapsed ? ' Any held copies still for sale go with your next send.' : null}
+          {send.take_lapsed ? ` ${lapsedLine(send, 'next send')}` : null}
           <OtherSendShort send={send} />
           <StagedWarning send={send} />
           {fetched === undefined ? null : (
@@ -2790,14 +2810,22 @@ export function SendCard({
      price or live copies this press names is left for a later one (`cli/cmd_emit.py` `_takeoffs`). */
   const cap = capText === '' ? undefined : Number(capText)
   const over = useMemo(() => {
-    if (cap === undefined) return { copies: 0, cards: 0 }
+    if (cap === undefined) return { copies: 0, cards: 0, held: 0, later: 0 }
+    const held = new Set(owed.held.map((card) => card.sku))
     const left = new Set([
       ...[...owed.held, ...owed.unfiled].map((card) => card.sku),
       ...owed.outstanding,
       ...[...priceChanges, ...carried, ...liveMoves].map((change) => change.sku),
     ])
-    const above = listed.filter((one) => (one.copies ?? 0) > cap && !left.has(one.sku))
-    return { copies: above.reduce((sum, one) => sum + (one.copies ?? 0) - cap, 0), cards: above.length }
+    const over = listed.filter((one) => (one.copies ?? 0) > cap)
+    const above = over.filter((one) => !left.has(one.sku))
+    const whole = over.filter((one) => held.has(one.sku)).length
+    return {
+      copies: above.reduce((sum, one) => sum + (one.copies ?? 0) - cap, 0),
+      cards: above.length,
+      held: whole,
+      later: over.length - above.length - whole,
+    }
   }, [cap, listed, owed.held, owed.unfiled, owed.outstanding, priceChanges, carried, liveMoves])
   const trimCopies = takeDown ? over.copies : 0
   const offCopies = heldCopies + trimCopies
@@ -3194,7 +3222,7 @@ export function SendCard({
        price wraps with its words: the press is a flex box, where a figure on its own would sit apart. */
     <span>
       {'Send '}
-      {pressCarries(copies, priceChanges.length)}
+      {pressCarries(copies, priceChanges.length, cap !== undefined)}
       {', '}
       <MovesPhrase moves={liveMoves} />
       {takeWords}
@@ -3203,13 +3231,13 @@ export function SendCard({
     /* A PRICE CHANGE IS NO COPY, so the two are counted apart. */
     <span>
       {'Send '}
-      {pressCarries(copies, priceChanges.length)}
+      {pressCarries(copies, priceChanges.length, cap !== undefined)}
       {takeWords ?? (oneList ? ' to TCGplayer' : '')}
     </span>
   ) : copies > 0 ? (
     <span>
       {'Send '}
-      {pressCarries(copies, 0)}
+      {pressCarries(copies, 0, cap !== undefined)}
       {takeWords ?? ' to TCGplayer'}
     </span>
   ) : (
