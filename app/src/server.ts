@@ -2159,8 +2159,8 @@ export async function masterTakeOff(at: CardAim): Promise<MasterTakeOffAnswer> {
  *  once it is sent and settled, the listing matches, or the retirement is undone.
  *  `held_take_offs` is the held cards still for sale, which the next send takes off, and
  *  `held_unfiled` the ones no send can, their game having no list; the demo answers neither. */
-export async function getOwedTakeOffs(): Promise<{ owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[]; held_unfiled?: HeldTakeOff[] }> {
-  return (await request('/pipeline/sends/owed')) as { owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[]; held_unfiled?: HeldTakeOff[] }
+export async function getOwedTakeOffs(): Promise<{ owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[]; held_unfiled?: HeldTakeOff[]; outstanding?: string[] }> {
+  return (await request('/pipeline/sends/owed')) as { owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[]; held_unfiled?: HeldTakeOff[]; outstanding?: string[] }
 }
 
 // ------------------------------------------------------------------ search, and the boxes
@@ -3280,6 +3280,8 @@ export async function sendCopies(
     quantities?: Record<string, number>
     /** At most this many of each card live (D7). Absent is no cap. */
     cap?: number
+    /** With `cap`: also take listed copies down to it (D100). */
+    takeDown?: boolean
     /** The price changes the button named. Only these may ride the send (round 6). */
     prices?: readonly PriceChange[]
     /** The live copies the button said listing rows move (round 7). */
@@ -3300,7 +3302,7 @@ export async function sendCopies(
       ...(options.download ? { download: true } : { confirm: true }),
       ...(options.download && options.splitThreshold ? { split_threshold: true } : {}),
       ...quantitiesClaim(options.quantities),
-      ...(options.cap === undefined ? {} : { cap: options.cap }),
+      ...(options.cap === undefined ? {} : { cap: options.cap, ...(options.takeDown ? { take_down: true } : {}) }),
       ...(options.prices !== undefined && options.prices.length > 0 ? { prices: options.prices } : {}),
       ...(options.moves !== undefined && options.moves.length > 0
         ? { moves: options.moves.map((move) => ({ sku: move.sku, price: move.price, copies: move.copies, was: move.was })) }

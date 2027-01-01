@@ -469,6 +469,9 @@ function restoreSkipBody(skipped: PricingRestoreSkip[]): string {
   return `${answered} answered again since, ${newer} held by a later clear.`
 }
 
+/** One value while no worklist is read, so the send card's count keeps its memo. */
+const NOTHING_LISTED: readonly never[] = []
+
 /** What TCGplayer holds of a row NOW: the newest live export on disk (`live_now`, round 7), or
  *  the join's own figures where no live export was ever fetched. */
 function liveOf(row: PricingSku): { copies: number; price: string | null } {
@@ -5426,6 +5429,7 @@ export function Pricing() {
             saveFailed={saveFailed}
             saveUnconfirmed={saveUnconfirmed}
             quantities={quantitiesAsked}
+            listed={work?.live ?? NOTHING_LISTED}
             unsettled={unsettledPress}
             owed={owedTakeOffs}
             revision={readRevision}

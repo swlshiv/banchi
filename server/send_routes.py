@@ -1020,6 +1020,7 @@ def _summary(
         "held": stamp in held,
         # THE COPIES THIS PRESS TOOK OFF TCGPLAYER for held cards (D100, the owner's ruling).
         "taken_off": sum((record.get("taken_off") or {}).values()),
+        "taken_down": sum((record.get("taken_off") or {}).get(sku, 0) for sku in record.get("taken_down") or []),
         # OF THOSE, WHAT MAY STILL BE FOR SALE: a settled one is off, and a lapsed one is owed again.
         "taken_off_outstanding": sum(_open_takes(record).values()),
         "taken_off_names": [
@@ -1829,7 +1830,8 @@ def _do_send(payload: dict) -> dict:
         )
     pipeline_routes.refuse_oversize_runs(wanted)
     download = bool(payload.get("download"))
-    pipeline_routes._cap_flag(payload)  # THIS SEND'S CAP (D7), refused before anything is read
+    # THIS SEND'S CAP, and the choice to take listed copies down to it (D7, D100). Refused before anything is read.
+    take_down = bool(pipeline_routes._cap_flag(payload)) and payload.get("take_down") is True
     press_id = payload.get("press_id")
     # ONLY AN ID'S SHAPE IS STORED: it is written into the receipt and sent to every screen.
     press_id = press_id if isinstance(press_id, str) and 0 < len(press_id) <= 64 else None
@@ -1837,7 +1839,7 @@ def _do_send(payload: dict) -> dict:
     # NO RUN IS ENOUGH FOR TWO THINGS ONLY: named prices, each a price-only row on a listing that
     # is already live (`_checked_prices` gates them), and a held card still for sale, whose take-off
     # needs no run (D100). Neither has a copy for a run to carry.
-    if not wanted and not payload["prices"]:
+    if not wanted and not payload["prices"] and not take_down:
         pipeline_routes._refuse_lost_prices()  # a lost file holds no card, which is not "nothing to take off"
         receipts = _receipts()
         # A FILE THAT CANNOT BE READ goes on to `emit`, which names it and says how to restore it.
@@ -2653,7 +2655,10 @@ def _write_and_send(
     if download and payload.get("split_threshold"):
         argv.append("--split-threshold")
     argv += pipeline_routes._quantity_flags(payload)
-    argv += pipeline_routes._cap_flag(payload)
+    cap = pipeline_routes._cap_flag(payload)
+    argv += cap
+    if cap and payload.get("take_down") is True:
+        argv.append("--take-down")
     # FROM HERE A DOWNLOAD'S FILE MAY STAND, until the store says no copy was counted.
     _ASKED.written = download
     code, console = pipeline_routes._run_sync(argv, pipeline_routes.STEP_TIMEOUT_S)
@@ -2734,6 +2739,8 @@ def _write_and_send(
             "copies": copies,
             "copies_total": sum(copies.values()),
             "taken_off": taken_off,
+            # OF THOSE, THE CARDS TAKEN DOWN TO THE CAP RATHER THAN HELD: their other copies stay listed.
+            "taken_down": sorted(set(taken_off) & set(_json_line(console, "send_takedown") or {})),
             # THE PRICE-ONLY ROWS, SKU -> the price the file carries and the live price it
             # replaces. The check past the wait compares TCGplayer's price with `price`, the
             # mark-down's own test (`_resolve_markdown`), and never offers one back.
@@ -3023,6 +3030,8 @@ def _back(record: dict) -> str:
     wording from here. A master pull's retirement stands; a send with no copy puts none back, so
     it says what is still for sale or still shown."""
     still = "the held card is still for sale" if _one_taken(record) else "the held cards are still for sale"
+    if record.get("taken_down"):
+        still = "the copies are still listed"
     return {
         CARRIES_MASTER: "the retirement stands",
         CARRIES_PRICES: f"TCGplayer still shows {_old_price(record)}",
@@ -5397,4 +5406,10 @@ def do_owed_take_offs() -> dict:
     snapshot = Store().read()
     receipts = _receipts()
     takes, unfiled = _held_take_offs(snapshot, receipts)
-    return {"owed": _owed_entries(snapshot, receipts), "held_take_offs": takes, "held_unfiled": unfiled}
+    return {
+        "owed": _owed_entries(snapshot, receipts),
+        "held_take_offs": takes,
+        "held_unfiled": unfiled,
+        # ONE TAKE-OFF WAITS PER SKU (D100), so the screen leaves these out of what a press would take down.
+        "outstanding": sorted(_outstanding_takes(receipts)),
+    }

@@ -2924,6 +2924,8 @@ export type LiveGroup = 'needs_you' | 'suggested' | 'at_rule'
 export type LiveListing = {
   sku: string
   asking: string | null
+  /** The copies TCGplayer shows of it in the newest read of what is live. Absent on a recorded bundle. */
+  copies?: number
   last_sold_at: string | null
   /** The card's facts, all off the one reading the engine used for the SKU. `image_url` is the
    *  stock photo for the reading's set and the export row's game and number, `null` on a miss. */
@@ -5226,6 +5228,8 @@ export type SendSummary = {
   taken_off_outstanding?: number
   /** The cards those copies are of, by name, where the receipt holds one. */
   taken_off_names?: readonly string[]
+  /** Of `taken_off`, the copies that came off to bring a card down to this send's cap, not for a hold. */
+  taken_down?: number
   /** True when the take-off is a master-set pull's: its card was retired, and is not held. */
   master_set_pull?: boolean
   /** True when a check found one of those take-offs still for sale. */

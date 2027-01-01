@@ -5113,6 +5113,7 @@ def _live_wire(
                     product_name=reading.name if reading else None,
                 ),
                 "live": True,
+                "copies": live_now[sku][1],
                 "asking": money(asking),
                 "market": money(reading.market) if reading else None,
                 "low": money(reading.low) if reading else None,

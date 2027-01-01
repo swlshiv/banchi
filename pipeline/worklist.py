@@ -160,6 +160,7 @@ def live_rows(listings: list, policy: dict, today: str) -> list:
     return [
         {
             "sku": row["sku"],
+            "copies": card[row["sku"]].get("copies"),
             "asking": _money(row["asking"]),
             "last_sold_at": sold[row["sku"]],
             "name": card[row["sku"]].get("name"),

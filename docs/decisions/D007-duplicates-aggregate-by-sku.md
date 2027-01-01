@@ -9,6 +9,8 @@ Plan: docs/decisions/D147-committed-copies-oldest.md#the-rule (web)
 
 **THERE IS NO STANDING CAP (rewritten in place, 2026-09-07, operator's instruction).** Every copy a run holds that TCGplayer does not already have goes out. A cap is something a SEND asks for. That is `emit --cap N`, and the field under the press on `#/pricing`'s send bar. The ordinary press asks for none.
 
+**A send may also take listed copies down to its cap.** The choice beside that field starts off, and the screen counts what would come off. It is `emit --cap N --take-down`, and it writes D100's take-off row for each SKU with more than N live.
+
 **The operator retired both reasons.** Asked whether either still applied, the operator said neither did. The struck text stays as the record of why the bound existed.
 
 **A cap never stopped a copy being sent twice.** That is what makes removing it safe. The unsent count stops that (D147). The cap reads a quantity. Removing the bound removes exposure limiting only. A re-emit is still a no-op.
