@@ -2062,10 +2062,6 @@ export function Pricing() {
     tickQueue.current = turn.catch(() => {})
     void turn.then(layTicks).catch(failed).finally(() => setTicksPending((n) => n - 1))
   }, [layTicks])
-  /** A press on a suggestion, or a drop, replaces the kept untick of a typed price. */
-  const forgetOff = useCallback((sku: string) => {
-    setWork((held) => (held?.unticked?.includes(sku) ? { ...held, unticked: held.unticked.filter((one) => one !== sku) } : held))
-  }, [])
   const pressTick = useCallback(
     (sku: string, on: boolean) => {
       const one = listed.get(sku) ?? liveBySku.get(sku)
@@ -2074,7 +2070,6 @@ export function Pricing() {
       if (price === null || price === undefined || group === undefined || group === 'at_rule') return
       const asking = moneyField(one?.asking)
       setListedTicks((held) => ({ ...held, [sku]: { on, price, asking, group, load: loadKey } }))
-      forgetOff(sku)
       if (on) tickTyped(sku)
       setListedDropped((held) => {
         if (!held.has(sku)) return held
@@ -2105,7 +2100,7 @@ export function Pricing() {
         toast({ ...refusalToast(err, `Tick not kept for ${one?.name || sku}`) })
       })
     },
-    [listed, liveBySku, loadKey, writeTicks, forgetOff],
+    [listed, liveBySku, loadKey, writeTicks],
   )
   const doc = useMemo(() => corpusAsDoc(book, run), [book, run])
 
@@ -2634,11 +2629,6 @@ export function Pricing() {
     },
     [listed, liveBySku, movedTyped, runNeedsYou, pressedTick, tickOverTyped, listedDropped, startsSaved, groupAtLoad],
   )
-  /** Whether he unticked this listing's box and that untick stands: nothing of the row goes. */
-  const boxOff = useCallback(
-    (sku: string): boolean => (listedTicks[sku]?.on ?? (listedDropped.has(sku) ? undefined : listed.get(sku)?.ticked)) === false,
-    [listedTicks, listedDropped, listed],
-  )
   /* DRAWN, NEVER SENT (D273): the saved price fills the field until a price is typed over it or the suggestion is
      ticked. `answerFor` stays what the press carries. */
   const savedOn = useCallback(
@@ -2779,58 +2769,9 @@ export function Pricing() {
   const sendOn = useMemo(() => oneList || rows.some(canTick), [oneList, rows, canTick])
   /* THE SEND AND NOW COLUMNS TAKE THE RANGE COLUMN'S ROOM: with either, the item column would shrink to a few letters and its facts line run over three. */
   const rangeOn = listWidth >= RANGE_ROOM_PX && !sendOn
-  /** The cards whose typed price he unticked, as the server keeps them, so the untick outlives the screen and a new
-   *  read. An untick of a suggestion alone is not one: its new copies still go. */
-  const unticked = useMemo(() => {
-    const suggestions = new Set(work?.unticked_suggestions)
-    return new Set(work?.unticked?.filter((sku) => !suggestions.has(sku)))
-  }, [work])
-  /** Keeps or forgets the untick of a new copy with a price on it. */
-  const pressOff = useCallback(
-    (row: PricingSku, on: boolean) => {
-      const price = moneyField(String(answerFor(row)))
-      if (!on && price === null) return
-      setListedTicks((held) => {
-        const { [row.sku]: _was, ...rest } = held
-        return rest
-      })
-      setWork((held) => {
-        if (held === null) return held
-        const off = new Set(held.unticked)
-        if (on) off.delete(row.sku)
-        else off.add(row.sku)
-        return { ...held, unticked: [...off], unticked_suggestions: held.unticked_suggestions?.filter((sku) => sku !== row.sku) }
-      })
-      const group = liveBySku.get(row.sku)?.group
-      writeTicks(
-        on || price === null ? {} : { [row.sku]: { price, on, group: group === 'suggested' ? group : 'needs_you', typed: true } },
-        on ? [row.sku] : [],
-        (err) => {
-          if (describeFailure(err).code === 'demo_read_only') return
-          toast({ ...refusalToast(err, `Tick not kept for ${row.name}`) })
-        },
-      )
-    },
-    [answerFor, liveBySku, writeTicks],
-  )
-  /* A NEW COPY'S BOX STAYS ONCE HE TYPES ITS PRICE, ticked: the price goes. Only a row that had a box keeps one, and
-     an unticked one keeps it. */
-  const typedBox = useCallback(
-    (row: PricingSku) => {
-      if (readView || source.kind !== 'run' || listed.has(row.sku) || row.at_cap) return null
-      const answer = answerFor(row)
-      if (typeof answer !== 'string' || isWithheld(answer)) return null
-      const off = unticked.has(row.sku)
-      return off || (typedHere.has(row.sku) && (canTick(row) || offerRows.has(row.sku)))
-        ? { on: !off, onChange: (on: boolean) => pressOff(row, on) }
-        : null
-    },
-    [readView, source, listed, typedHere, answerFor, canTick, offerRows, unticked, pressOff],
-  )
   const waitsForTick = useCallback(
-    (row: PricingSku): boolean =>
-      typedBox(row)?.on === false || (tickableFresh(row) && !(offerOf(row) === null ? freshTick(row).on : tickedOf(row.sku))),
-    [typedBox, tickableFresh, offerOf, freshTick, tickedOf],
+    (row: PricingSku): boolean => tickableFresh(row) && !(offerOf(row) === null ? freshTick(row).on : tickedOf(row.sku)),
+    [tickableFresh, offerOf, freshTick, tickedOf],
   )
   /** `standing.ts:rowShare` for this screen's row: a kept suggestion gives a row the rule cannot price its figure. */
   const shareOf = useCallback((row: PricingSku, standing: unknown) => rowShare(row, standing, offerPrice(row) !== null), [offerPrice])
@@ -3489,7 +3430,7 @@ export function Pricing() {
     if (source.kind !== 'run') return out
     for (const row of rows) {
       /* A LISTED ROW'S PRICE IS NAMED ONCE, IN `listedChanges`. */
-      if (listed.has(row.sku) || typedBox(row)?.on === false) continue
+      if (listed.has(row.sku)) continue
       const offered = offerPrice(row)
       if (offered === null && !typedHere.has(row.sku)) continue
       const typed = offered ?? answerFor(row)
@@ -3500,7 +3441,7 @@ export function Pricing() {
       out.push(offered === null ? { sku: row.sku, price: typed, was: now.price } : keptChange(row, typed, now.price))
     }
     return out
-  }, [rows, listed, typedBox, answerFor, offerPrice, addsNoCopy, typedHere, source.kind, keptChange])
+  }, [rows, listed, answerFor, offerPrice, addsNoCopy, typedHere, source.kind, keptChange])
   /* THE KEPT SUGGESTIONS THAT RIDE WITH NEW COPIES. The button already names their copies and their moves, so they
      are counted nowhere: they only travel with the press. */
   const carried = useMemo(
@@ -3525,7 +3466,6 @@ export function Pricing() {
       if (isWithheld(standing)) continue
       const was = moneyField(one.asking)
       if (typeof standing === 'string' && standing.trim() !== '') {
-        if (boxOff(row.sku)) continue
         const price = moneyField(standing) ?? standing.trim()
         if (centsOf(price) !== centsOf(one.asking)) out.push({ sku: row.sku, price, was })
         continue
@@ -3537,7 +3477,7 @@ export function Pricing() {
       }
     }
     return out
-  }, [rows, listed, source, answerFor, tickedOf, boxOff])
+  }, [rows, listed, source, answerFor, tickedOf])
 
   useEffect(() => {
     latestRows.current = rows
@@ -3707,7 +3647,7 @@ export function Pricing() {
       ? [{ head: titleCase('Kept off', true), lede: 'No send lists these. Release one to put it back.', rows: kept }]
       : [
           { head: titleCase('Needs you', true), lede: needsYouLede(needs, listed, answerFor, sentAtLoad), rows: needs },
-          { head: titleCase('Suggested changes', true), lede: 'Ticked rows and prices typed on this visit go. New copies go too, unless you untick a price you typed.', rows: suggested },
+          { head: titleCase('Suggested changes', true), lede: 'Ticked rows and prices typed on this visit go. New copies go, ticked or not.', rows: suggested },
           { head: titleCase('Going at the rule', true), lede: 'New copies go at your rule, the floor or a price you chose.', rows: ready },
         ]
     /* THE SERVER'S SENTENCE, VERBATIM (D59): the client never composes a reason. */
@@ -3748,7 +3688,6 @@ export function Pricing() {
       return next
     })
     setListedDropped((held) => new Set(held).add(sku.sku))
-    forgetOff(sku.sku)
     /* A tick the server still holds would come back on this row, so a failure is said, like a press that failed. */
     writeTicks({}, [sku.sku], (err) => {
       const trouble = describeFailure(err)
@@ -3765,7 +3704,7 @@ export function Pricing() {
       }
       toast({ ...refusalToast(err, `Tick not cleared for ${sku.name}`) })
     })
-  }, [writeTicks, forgetOff])
+  }, [writeTicks])
 
   /* A PRICE TYPED WHILE NO BATCH HELD ITS CARD IS SAVED ONCE ONE DOES (D273), because the send refuses a price for such
      a card that the store was not given (`not_saved`). A price or a hold that another writer saved since wins, and the
@@ -3822,29 +3761,19 @@ export function Pricing() {
         /* AFTER THE WRITE, whose Undo keeps what was typed before. */
         const stored = book?.skus?.[sku.sku]?.value
         if (text === '') dropTyped([sku.sku])
-        else typePrice(sku.sku, text, moneyField(listed.get(sku.sku)?.asking), !backed.has(sku.sku), typeof stored === 'string' ? stored : null, true)
+        else typePrice(sku.sku, text, moneyField(listed.get(sku.sku)?.asking), !backed.has(sku.sku), typeof stored === 'string' ? stored : null)
         /* CLEARING THE PRICE TYPED OVER A SUGGESTION TAKES THE KEPT TICK WITH IT. So does a price typed on a card a run
            holds, over a ticked box: the saved price would else be hidden under the suggestion on the next visit. */
-        if (text === '' ? had : (backed.has(sku.sku) && ticked) || boxOff(sku.sku)) dropTick(sku)
-        /* A HAND EDIT TICKS THE ROW AGAIN: an untick pressed before the price was typed does not hold it. */
-        if (text !== '') {
-          setListedTicks((held) => {
-            const { [sku.sku]: _was, ...rest } = held
-            return rest
-          })
-        }
+        if (text === '' ? had : backed.has(sku.sku) && ticked) dropTick(sku)
       } else if (text !== '' || book?.skus?.[sku.sku] !== undefined) {
-        /* A HAND EDIT TICKS THE ROW AGAIN. */
-        const off = unticked.has(sku.sku) || listedTicks[sku.sku]?.on === false
         write(sku.sku, sku.bucket, text === '' ? undefined : text)
-        if (text !== '' && off) pressOff(sku, true)
       }
       /* AN ERASED BOX IS AN ANSWER: the typed price goes, and the box shows what goes in its place. */
       const input = inputs.current.get(sku.sku)
       if (text === '' && input) input.value = source.proposes ? (offerPrice(sku) ?? suggestionFor(sku)) : ''
       touched.current.delete(sku.sku)
     },
-    [write, book, source, offerPrice, suggestionFor, boxOf, isListed, listed, backed, savedOn, savedPrice, keptOn, dropTick, boxOff, unticked, listedTicks, pressOff],
+    [write, book, source, offerPrice, suggestionFor, boxOf, isListed, listed, backed, savedOn, savedPrice, keptOn, dropTick],
   )
 
   const snap = useCallback((sku: PricingSku, field: keyof PricingSku['snap']) => {
@@ -5145,7 +5074,7 @@ export function Pricing() {
     rows.filter((row) => {
       /* A HELD 'unlisted' ANSWER IS A STRING AND A HOLD, not a typed price: the held tile counts it. */
       const answer = answerFor(row)
-      if (readsAsSuggestion(row.sku) || isWithheld(answer) || noFileHere.has(row.sku) || boxOff(row.sku)) return false
+      if (readsAsSuggestion(row.sku) || isWithheld(answer) || noFileHere.has(row.sku)) return false
       return (listed.has(row.sku) || !addsNoCopy(row)) && offerPrice(row) === null && typeof answer === 'string'
     }).length + priceChanges.filter((change) => change.source !== 'suggested' && !noFileHere.has(change.sku)).length
   const showRows = (picks: typeof facetPicks, held: boolean) => {
@@ -5944,7 +5873,7 @@ export function Pricing() {
                                   Worth <Money value={Number(valueLine)} /> or more. Check the price before it goes.
                                 </>
                               ) : null,
-                            tick: typedBox(sku) ?? (tickableFresh(sku) ? freshTick(sku) : null),
+                            tick: tickableFresh(sku) ? freshTick(sku) : null,
                           }
                     }
                     listed={(() => {
@@ -5957,16 +5886,7 @@ export function Pricing() {
                           priceGoes: ticking && tickedOf(sku.sku),
                           tone: own.group === 'needs_you' ? ('warn' as const) : ('quiet' as const),
                           suggested: own.source === 'Suggested',
-                          /* A TYPED PRICE GOES, SO ITS BOX READS TICKED until he unticks it. `tickedOf` alone says whether
-                             the suggestion goes in its place. */
-                          tick: ticking
-                            ? {
-                                on: tickedOf(sku.sku) || (typedMarks[sku.sku]?.hand === true && listedTyped[sku.sku] !== undefined && !boxOff(sku.sku)),
-                                /* An untick over a suggestion that stands in place of a typed price gives the typed price back. */
-                                onChange: (on: boolean) =>
-                                  !on && listedTyped[sku.sku] !== undefined && tickOverTyped(sku.sku) ? dropTick(sku) : pressTick(sku.sku, on),
-                              }
-                            : null,
+                          tick: ticking ? { on: tickedOf(sku.sku), onChange: (on: boolean) => pressTick(sku.sku, on) } : null,
                         }
                       }
                       if (offer === undefined) return undefined
@@ -5979,13 +5899,9 @@ export function Pricing() {
                         suggested: true,
                         /* COPIES THAT WAIT KEEP A TICK, whether or not the suggestion still stands on the row. */
                         tick:
-                          typedBox(sku)?.on === false
-                            ? typedBox(sku)
-                            : offerOf(sku) !== null
+                          offerOf(sku) !== null
                             ? { on: tickedOf(sku.sku), onChange: (on: boolean) => pressTick(sku.sku, on) }
-                            : typedBox(sku) !== null
-                              ? typedBox(sku)
-                              : tickableFresh(sku)
+                            : tickableFresh(sku)
                               ? freshTick(sku)
                               : null,
                       }

@@ -122,12 +122,6 @@ def _wire_rows(port) -> dict:
     return {row["sku"]: row for row in _json(raw).get("live") or []}
 
 
-def _wire_unticked(port):
-    """`GET /pipeline/pricing`'s `unticked`: every SKU with a kept untick, one with no live row too."""
-    status, raw, _ = request(port, "GET", PRICING_PATH)
-    return _json(raw).get("unticked", "<absent>") if status == 200 else status
-
-
 def _wire_row(port, sku) -> dict:
     return _wire_rows(port).get(sku) or {}
 
@@ -222,10 +216,6 @@ def check_ticks_are_kept_and_read_back(checks: Checks) -> None:
                          "the untick is kept as on false, not dropped as no tick")
             checks.equal(_ticked(port, DUNSPARCE_SKU), False,
                          "a reload reads the untick back: the row reads unticked, and it holds")
-            checks.equal(_wire_unticked(port), [DUNSPARCE_SKU],
-                         "the worklist serves the untick in `unticked`, which a new copy with no live row needs")
-            _press(port, drop=[DUNSPARCE_SKU])
-            checks.equal(_wire_unticked(port), [], "a dropped untick leaves `unticked` empty")
 
 
 def check_ticks_drop_removes_and_empty_file_goes(checks: Checks) -> None:

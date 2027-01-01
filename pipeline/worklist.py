@@ -196,9 +196,7 @@ def with_ticks(rows: list, ticks: dict) -> list:
     question for the owner, and past the drift the suggestion is a different one: both read as not yet
     ticked. A row with no suggested price (a Live or Rule row), or none at all, holds none.
 
-    AN UNTICK NEVER LAPSES with a price or a group: it holds on every suggested row until he ticks or types a price.
-
-    A TICK ALSO LAPSES WITH THE ASKING PRICE it was pressed against: a price he has since set by hand on
+    A TICK, NOT AN UNTICK, ALSO LAPSES WITH THE ASKING PRICE it was pressed against: a price he has since set by hand on
     TCGplayer is one he never ticked to overwrite. A tick kept with no asking price holds nothing.
     """
     out = []
@@ -207,14 +205,13 @@ def with_ticks(rows: list, ticks: dict) -> list:
         ticked = None
         if (
             kept is not None
-            and (not kept["on"] or kept.get("group") == row.get("group"))
+            and kept.get("group") == row.get("group")
             and row.get("source") == suggest.SOURCE
             and row.get("price") is not None
         ):
             try:
-                if not kept["on"] or (
-                    sendguard.drift_allowed(Decimal(kept["price"]), Decimal(row["price"]))
-                    and _same_asking(kept.get("asking"), row.get("asking"))
+                if sendguard.drift_allowed(Decimal(kept["price"]), Decimal(row["price"])) and (
+                    not kept["on"] or _same_asking(kept.get("asking"), row.get("asking"))
                 ):
                     ticked = kept["on"]
             except InvalidOperation:
