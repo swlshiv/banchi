@@ -121,7 +121,8 @@
   white-space: nowrap;
   color: var(--bn-ink-3);
 }
-.position-bar-here .position-bar-segment-num { color: var(--bn-ink-2); }
+/* Positioned, so it draws over the card's mark, which stands before it in the same chip. */
+.position-bar-here .position-bar-segment-num { position: relative; color: var(--bn-ink-2); }
 
 /* A box the server could not size: one object rather than an empty row. */
 .position-bar-segment-blank { flex: 1; }
@@ -163,6 +164,7 @@
    width are the marker's own (top/bottom -2px, `--pb-marker`): the track's overflow clips the overhang. */
 .position-bar-owner[data-depth] .position-bar-here > .position-bar-marker {
   left: calc(var(--pb-in, 0.5) * 100%);
+  z-index: 0;
 }
 /* A 7px head on an 8px strip IS the strip, so the demoted box mark is a plain tick. */
 .position-bar-owner[data-depth] .position-bar-marker::after { display: none; }

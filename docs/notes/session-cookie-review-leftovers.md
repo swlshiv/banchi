@@ -1,1 +1,0 @@
-- session-cookie-review-leftovers: Findings left after review of the `banchi session` branch, none blocking. (1) `scripts/session-cookie-selftest.py` `real_hosts` stubs above `server/portal_http.py` `send`, so no case proves a redirect is not followed; fix: one case through a real loopback socket.

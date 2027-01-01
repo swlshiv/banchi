@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react'
 
 import { Icon, type IconName } from './Icon'
 import { Button, Notice, Segmented, useTip } from './index'
@@ -276,12 +276,15 @@ export type PickGroup = {
  * `picked` is null for all, or the list of picked indices. */
 export function CardPicker({
   whole,
+  noun = { one: 'Card', many: 'Cards' },
   sections,
   picked,
   onChange,
 }: {
   /** What the unnarrowed choice is called: "Whole box". The screen says its own noun. */
   whole: string
+  /** What that choice's figure counts, where the items are not simply every card. */
+  noun?: { readonly one: string; readonly many: string }
   sections: readonly PickGroup[]
   picked: readonly number[] | null
   /** `fresh` lists the indices picked anew as a set (the switch, "All", a group's own box). */
@@ -304,7 +307,7 @@ export function CardPicker({
         label="Cards to include"
         value={picked === null ? 'all' : 'some'}
         options={[
-          { value: 'all', label: `${whole}, ${count(all.length, 'Card', 'Cards')}` },
+          { value: 'all', label: `${whole}, ${count(all.length, noun.one, noun.many)}` },
           { value: 'some', label: 'Some Cards' },
         ]}
         onChange={(next) => onChange(next === 'all' ? null : all, all)}
@@ -360,6 +363,57 @@ export function CardPicker({
           </ul>
         </>
       )}
+    </div>
+  )
+}
+
+/** An on/off switch: a checkbox with the switch role, painted by `.bn-switch-input` (kit.css). */
+export function Switch({
+  checked,
+  onChange,
+  className,
+  ...rest
+}: Omit<InputHTMLAttributes<HTMLInputElement>, 'checked' | 'onChange' | 'type' | 'role' | 'disabled'> & {
+  readonly checked: boolean
+  readonly onChange: (next: boolean) => void
+}) {
+  return (
+    <input
+      {...rest}
+      className={['bn-switch-input', className].filter(Boolean).join(' ')}
+      type="checkbox"
+      role="switch"
+      aria-checked={checked}
+      checked={checked}
+      onChange={(event) => onChange(event.target.checked)}
+    />
+  )
+}
+
+/** A one-value field that grows to show the whole value, for a list that runs past the field's width: what is about to
+ *  be saved is read whole. Enter adds no line, as in a one-line field. The mirror behind the box holds the same words,
+ *  and it sets the height. */
+export function WrapInput({
+  value,
+  onChange,
+  className,
+  ...rest
+}: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange' | 'rows' | 'onKeyDown' | 'disabled'> & {
+  readonly value: string
+  readonly onChange: (next: string) => void
+}) {
+  return (
+    <div className={['bn-wrapfield', className].filter(Boolean).join(' ')} data-value={value}>
+      <textarea
+        {...rest}
+        className={['bn-input', className].filter(Boolean).join(' ')}
+        rows={1}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.preventDefault()
+        }}
+      />
     </div>
   )
 }

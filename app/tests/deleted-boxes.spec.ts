@@ -1,10 +1,10 @@
 // Protects: Inventory's Deleted boxes shelf lists the records of deleted boxes, the old Graveyard tab is gone, and a moved card names where it came from.
 // Governs: D134, D196, D313
-import { test, expect, type Page, type Route } from '@playwright/test'
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
 import { setViewport } from './phoneSwitch'
-import { sealEveryTest } from './shell'
+import { openDetails, sealEveryTest } from './shell'
 
 /* THE DELETED BOXES SHELF, AND `#/inventory`'S "MOVED FROM" (D134 point 5, amended by the owner's
  * ruling "A: delete the tab"; the UX review's ruling "Move Moved out of Graveyard").
@@ -134,6 +134,25 @@ test.describe('the Deleted boxes shelf', () => {
     expect(asked, 'a pane that draws no Market figure asked for a price').toEqual([])
   })
 
+  for (const width of [1440, 820]) {
+    test(`box panels: the shelf's name stands in the boxes' column and is said once, at ${width}`, async ({ page }) => {
+      await setViewport(page, { width, height: 900 })
+      await openInventory(page, DEPARTED)
+      const shelf = page.getByRole('button', { name: 'Records from deleted boxes' })
+      const box = page.locator('.browse-boxcell').first().locator('.browse-boxcell-name')
+      const left = async (name: Locator) => Math.round((await name.boundingBox())!.x)
+      expect
+        .soft(await left(shelf.locator('.browse-boxcell-name')), "the shelf's name stands off the column of box names")
+        .toBe(await left(box))
+      await shelf.click()
+      await expect(page.getByRole('list', { name: 'Records from deleted boxes' })).toBeVisible()
+      const rail = page.locator('.browse-map')
+      await expect.soft(rail.getByText('Deleted boxes', { exact: true }).filter({ visible: true }), '"Deleted boxes" stands twice').toHaveCount(1)
+      await expect.soft(rail.getByText('3 records', { exact: true }).filter({ visible: true }), 'the record count stands twice').toHaveCount(1)
+      await expect(rail, 'the shelf still explains itself').not.toContainText('before their box was deleted')
+    })
+  }
+
   test('moves nothing above the shelf when it is pressed (D313)', async ({ page }) => {
     await openInventory(page, DEPARTED)
     const first = page.locator('.browse-boxcell').first()
@@ -228,6 +247,7 @@ test.describe('the Deleted boxes shelf reads and steps like a box', () => {
     await expect(cells, 'the rail left while the pressed box was being read').toHaveCount(many.boxes.length + 1)
     release()
     // "Moved from" is a fact of the box's own card, which no record of a deleted box draws.
+    await openDetails(page)
     await expect(page.getByText('Moved from', { exact: true })).toBeVisible()
   })
 
@@ -536,6 +556,7 @@ test.describe('#/inventory names where a moved card came from', () => {
     await page.getByPlaceholder('Search').fill('Thievul')
 
     await expect(page.getByRole('heading', { name: 'Thievul' })).toBeVisible()
+    await openDetails(page)
     const fact = page.locator('.browse-fact', { hasText: 'Moved from' })
     await expect(fact).toBeVisible()
     await expect(fact).toContainText('Rares')
@@ -546,6 +567,7 @@ test.describe('#/inventory names where a moved card came from', () => {
     await page.getByPlaceholder('Search').fill('Sableye')
 
     await expect(page.getByRole('heading', { name: 'Sableye' })).toBeVisible()
+    await openDetails(page)
     const fact = page.locator('.browse-fact', { hasText: 'Moved from' })
     await expect(fact).toBeVisible()
     await expect(fact).toContainText('another box')

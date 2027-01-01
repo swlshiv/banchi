@@ -23,7 +23,7 @@
 # Each input is its own job. An input reaches the shell only through `env`, quoted, and is refused
 # before anything else runs when it holds a character it does not need.
 #
-# THE BROWSER JOB DOES NOT INSTALL THE DEJAVU FONTS that `design-check` in `checks.yml` installs, so a
+# THE BROWSER JOB HAS NO DEJAVU FONTS, and `design-check` in `checks.yml` draws with the runner's own, so a
 # width or stability case can differ here from the full run. A green full run does not clear a red from here.
 
 name: try

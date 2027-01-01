@@ -33,6 +33,7 @@ from harness.tests.t7.card_aim import _accepted, _digest, _home_and_server, _ref
 from harness.tests.t7.cli_identify import _claim
 from harness.tests.t7.read_budget import _Meter
 from harness.tests.t7.common import (
+    REPO_ROOT,
     _refusal_text,
     ARTICUNO_SKU,
     CANDIDATES,
@@ -5099,6 +5100,10 @@ def _group_answer_by_facts(checks: Checks) -> None:
         11: [row("9401"), row("9402", "SVP", "Promo")],
         12: [row("9411")],
         13: [row("9421"), row("9422", "SVP", "Promo")],
+        # 14 to 16: no listing, so every row offered is a guess.
+        14: [row("9431"), row("9432", "SVP", "Promo")],
+        15: [row("9441")],
+        16: [row("9451")],
     }
     pick = {"name": "Other", "number": "001/001", "set": "SV09", "reason": "the name differs"}
     extra = {
@@ -5108,6 +5113,9 @@ def _group_answer_by_facts(checks: Checks) -> None:
         10: {"reason": "set_ambiguous"},
         11: {"reason": "low_confidence", "confidence": "high", "read": {"matcher_pick": pick}},
         13: {"reason": "low_confidence", "confidence": "high"},
+        14: {"reason": "no_catalog_row"},
+        15: {"reason": "no_catalog_row"},
+        16: {"reason": "no_catalog_row"},
     }
     facts = [
         {"field": "rarity", "value": "Promo"},
@@ -5168,6 +5176,17 @@ def _group_answer_by_facts(checks: Checks) -> None:
             (12, "a card that the facts rule nothing out of"),
         ):
             refused([member(index)], index, label)
+        # A GUESSED ROW NEVER MAKES A GROUP, one row on each card or facts that leave one.
+        for members, body, label in (
+            ([member(14)], {"facts": facts}, "facts that leave a card with no listing one guessed row"),
+            ([member(15), member(16)], {}, "two cards with no listing and one guessed row each"),
+        ):
+            before = state()
+            got = _refusal_text(
+                lambda sent={"answers": members, **body}: capture_server.do_review_group_answer(sent)
+            )
+            checks.ok(got is not None, f"{label}: the group is refused", "it was answered")
+            checks.equal(state(), before, f"{label}: nothing is written")
         answers(
             checks,
             lambda: capture_server.do_review_group_answer({"answers": [member(13)], "facts": facts}),
@@ -5205,6 +5224,45 @@ def _group_answer_by_facts(checks: Checks) -> None:
                 f"card {index} of the group is undone",
             )
         checks.equal(state()[:4], [(None, False)] * 4, "the undo of all puts every card back to waiting")
+
+    # THE JOIN'S OWN ENTRY: a rarity claim that no row of the number holds, and a guessed row of the read name's half
+    # that does. A fact that leaves the guess alone must not answer it.
+    export = tcgcsv.read_export(REPO_ROOT / "fixtures/riftbound_export_untouched.csv")
+    base = next(r for r in export.rows if r[tcgcsv.CONDITION_COLUMN] == "Near Mint" and r[tcgcsv.NUMBER_COLUMN])
+    rows = tuple(
+        dict(base, **{
+            tcgcsv.SKU_COLUMN: sku, tcgcsv.NAME_COLUMN: name, tcgcsv.NUMBER_COLUMN: number,
+            tcgcsv.RARITY_COLUMN: rarity, tcgcsv.SET_COLUMN: "Origins",
+        })
+        for sku, name, number, rarity in (
+            ("9461", "Zorblatimus, Ancient Keeper of Storms", "001/298", "Common"),
+            ("9462", "Vex, Keeper of Storms", "002/298", "Rare"),
+        )
+    )
+    catalog = join.Catalog.from_export(tcgcsv.Export(header=export.header, rows=rows), "riftbound")
+    with isolated_home():
+        capture_server.do_capture(capture_payload(6))
+        card = join.IdentifiedCard(
+            position=join.Position(box=6, index=1), name="Keeper of Storms", number="001/298",
+            rarity_claim=("Rare",), photo="p.jpg", confidence="high", game="riftbound",
+        )
+        queued = join.join_batch([card], catalog, router=join.default_router()).queued
+        made = resolve.queue_entry(queued[0])
+        with Store().write() as snapshot:
+            snapshot.inventory.set_state("6/1", master.IDENTIFIED)
+            snapshot.review.upsert(made)
+            _seed_sku_table(snapshot, made.candidates, product_line="Riftbound")
+        checks.equal(
+            (made.reason, sorted(r["sku"] for r in made.candidates)),
+            ("rarity_claim_mismatch", ["9461", "9462"]),
+            "a rarity claim that no row holds: the number's row and the guessed row are offered",
+        )
+        got = _refusal_text(lambda: capture_server.do_review_group_answer({
+            "answers": [{"box": 6, "index": 1, "sku": "9462", "condition": "Near Mint", "cid": cid_at(6, 1)}],
+            "facts": [{"field": "rarity", "value": "Common"}],
+        }))
+        checks.ok(got is not None, "a fact never answers a card with a guessed row", "it was answered")
+        checks.equal(Store().read().inventory.get("6/1").sku, None, "and nothing is written")
 
 
 # ------------------------------------------------------------------------------ mark sold

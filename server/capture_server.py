@@ -355,7 +355,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from codes import products  # noqa: E402
-from pipeline import games, join, setnames, stockimages, stockmix, tcgcsv  # noqa: E402
+from pipeline import games, join, setnames, stockimages, stockmix, tcgcsv, variant  # noqa: E402
 from pipeline.identity_binding import (  # noqa: E402
     CHOICES_AND_TAKE_BACKS, _read_number_key, claims_disagree, newest_human_sku,
 )
@@ -369,6 +369,7 @@ from cli import runs as run_files  # noqa: E402
 from identify.sidecar import PHOTO_SUFFIXES  # noqa: E402
 from server import match  # noqa: E402
 from store import Store, clock, db, files, master, numbers, photos, queues  # noqa: E402
+from store import records as log_records  # noqa: E402
 from store.photos import SIDECAR_SUFFIX  # noqa: E402
 from store import cache as cache_mod  # noqa: E402
 from store import orders as order_store  # noqa: E402
@@ -7862,7 +7863,7 @@ def do_reclaim_box_photos(box: int, payload: dict) -> dict:
                 HTTPStatus.CONFLICT,
                 "nothing_to_reclaim",
                 f"{join.said_place(inventory, box)} holds no sold card with a photograph still on disk"
-                + (f", and {len(already)} {'was' if len(already) == 1 else 'were'} reclaimed already" if already else "")
+                + (f", and {len(already)} {'was' if len(already) == 1 else 'were'} deleted already" if already else "")
                 + ". Only sold cards give up their photographs. Retired cards keep theirs, "
                 "and cards on hand need theirs for the pull preview.",
             )
@@ -11860,11 +11861,18 @@ def do_review_group_answer(payload: dict) -> dict:
         ]
         mixed = not facts and len(reasons) > 1
         grades = sorted({_condition_grade(target) for target in targets})
-        if mixed or many_rows or len(grades) > 1:
+        # A card with no listing offers only guesses (`pipeline/join.py` `_guessed_rows`), so neither kind of group
+        # takes it.
+        guessed = sum(1 for target in targets if target["governing"].reason == variant.NO_CATALOG_ROW)
+        if mixed or many_rows or guessed or len(grades) > 1:
             findings = []
             if mixed:
                 findings.append(f"reasons {', '.join(reasons)} are mixed")
             findings.extend(many_rows)
+            if guessed:
+                findings.append(
+                    f"{guessed} {'card has' if guessed == 1 else 'cards have'} no listing, so every row offered is a guess"
+                )
             if len(grades) > 1:
                 findings.append(f"grades {', '.join(grades)} are mixed")
             raise BadRequest(
@@ -17977,6 +17985,13 @@ class CaptureHandler(BaseHTTPRequestHandler):
     #: THE SLOT THIS REQUEST STILL HOLDS, or None (`_free_slot`).
     _slot: Optional[threading.BoundedSemaphore] = None
 
+    #: When the request line in hand was read, for the request line's `ms=`.
+    _began: Optional[float] = None
+
+    def parse_request(self) -> bool:
+        self._began = time.monotonic()
+        return super().parse_request()
+
     def _free_slot(self) -> None:
         """Give the request's slot back, once. A slot bounds the making of an answer, not its sending."""
         slot, self._slot = self._slot, None
@@ -19766,6 +19781,16 @@ class CaptureHandler(BaseHTTPRequestHandler):
 
         self._dispatch(run)
 
+    def log_request(self, code="-", size="-") -> None:
+        """The one line each request has, with how long it took, its time in line counted."""
+        if isinstance(code, HTTPStatus):
+            code = code.value
+        took = ""
+        if self._began is not None:
+            took = f" ms={(time.monotonic() - self._began + getattr(_IN_LINE, 'seconds', 0.0)) * 1000:.0f}"
+        with log_records.kept():
+            self.log_message('"%s" %s %s%s', self.requestline, str(code), str(size), took)
+
     def log_message(self, fmt: str, *args) -> None:
         # `command` is unset until a request line arrives (an idle connection timing out) and None
         # for one that does not parse. A full disk holds this log too, and the answer must still go.
@@ -19864,8 +19889,8 @@ SORT_SECONDS = 1.0
 
 # THE SLOW-REQUEST LINE (`CaptureHandler._note_slow`): a request over this many seconds is logged.
 SLOW_REQUEST_SECONDS = 2.0
-# What the line starts with. `scripts/status.py` greps the log for it.
-SLOW_LINE_PREFIX = "slow request:"
+# What the line starts with, after its time. `store/records.py` holds it, for this writer and its readers.
+SLOW_LINE_PREFIX = log_records.SLOW_PREFIX
 # The supervisor (`scripts/serve.py`) writes this file while it rebuilds the app, syncs the tree
 # or debounces a source change, and deletes it after. Older than this, it is a crash's leftover.
 SUPERVISOR_BUSY_FILE = Path(__file__).resolve().parent.parent / ".serve" / "busy"
@@ -20269,6 +20294,7 @@ def _capture_server(host: str, port: int) -> Tuple[CaptureServer, str]:
     return CaptureServer((host, port), CaptureHandler), host
 
 
+@log_records.stamped(files.REPO_ROOT / ".serve" / log_records.CAPTURE_LOG)
 def serve(host: str = HOST, port: int = PORT) -> None:
     root = captures_root()
     root.mkdir(parents=True, exist_ok=True)

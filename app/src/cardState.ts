@@ -162,18 +162,16 @@ export function soldSince(soldHere: number | null | undefined): number {
   return figure(soldHere)
 }
 
-/* THE FIVE WAYS A CARD LEAVES WITHOUT A SALE (D26), ONE LABEL AND ONE SENTENCE EACH (UX-241).
+/* THE FIVE WAYS A CARD LEAVES WITHOUT A SALE (D26), ONE LABEL EACH (UX-241).
  *
- * Inventory's Retire dialog and Review's Close dialog named the same stored codes two ways:
- * "Pulled out" beside "Pulled", "Not in a condition to sell" beside "Not sellable at the
- * condition listed". This is the one table both read. The stored code never reaches the screen
- * (D196): a screen draws `label` and `said`. */
-export const RETIRE_REASONS: readonly { readonly reason: RetireReason; readonly label: string; readonly said: string }[] = [
-  { reason: 'pulled', label: 'Removed', said: 'Taken out of the box by hand.' },
-  { reason: 'damaged', label: 'Damaged', said: 'Not in a condition to sell.' },
-  { reason: 'lost', label: 'Lost', said: 'Gone, and not sold.' },
-  { reason: 'given_away', label: 'Given away', said: 'Left as a gift or a trade.' },
-  { reason: 'master_set', label: 'Master set', said: 'Kept for your own collection.' },
+ * The one table of their words, for every screen that draws a stored code. The code itself never
+ * reaches the screen (D196): a screen draws `label`. */
+export const RETIRE_REASONS: readonly { readonly reason: RetireReason; readonly label: string }[] = [
+  { reason: 'pulled', label: 'Removed' },
+  { reason: 'damaged', label: 'Damaged' },
+  { reason: 'lost', label: 'Lost' },
+  { reason: 'given_away', label: 'Given away' },
+  { reason: 'master_set', label: 'Master set' },
 ]
 
 /** The retire reason as a person reads it: `given_away` is `Given away`. Takes `string` because

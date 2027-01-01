@@ -3830,7 +3830,8 @@ test(title, async ({ page }) => {
   const facts = page.locator('.pricing-row .pricing-where')
   await expect(facts, 'precondition: the order holds two copies').toContainText(`${held} bought, not pulled`)
 
-  await page.evaluate(() => void (window.location.hash = '#/orders?pullable=0'))
+  /* A link that names the Open view holds no buyer back, so this buyer, whose one order shipped, is listed. */
+  await page.evaluate(() => void (window.location.hash = '#/orders?show=open&pullable=0'))
   await page.locator('.orders-index-row').first().click()
   await page.locator('main.orders .orders-manage').first().click()
   await page.locator('.orders-manage-sheet .bn-set-op').first().click()

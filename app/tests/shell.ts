@@ -1518,6 +1518,14 @@ export async function expectWidePhoto(img: Locator, what: string) {
   await expectWholePhoto(img, what)
 }
 
+/** Opens the Details fold under a card on Inventory, whose rows and listing presses stand inside it. */
+export async function openDetails(page: Page): Promise<void> {
+  const details = page.locator('details.browse-details')
+  await expect(details).toBeVisible()
+  if ((await details.getAttribute('open')) === null) await details.locator('> summary').click()
+  await expect(details).toHaveAttribute('open', '')
+}
+
 /** A capture stop over a held photo that can be sent: `Retry saving` stands once in the words of the banner and its
  *  notice, and it is the focused press, above `below`. */
 export async function expectRetrySavingFirst(stop: Locator, below: Locator): Promise<void> {

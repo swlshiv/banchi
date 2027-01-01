@@ -85,7 +85,8 @@
 # in it — `app/tests/shell.ts` seals the capture port, so the suite cannot see a server change
 # by construction. Acted on for `pull_request` only: on a push to main the classifier prints
 # its answer and the matrix runs unless D136's record says the tree passed, and a dispatch
-# always runs. The two gates never act on the same event, and a docs-only merge still pays
+# runs it, unless a run by hand already proved the work and the whole job skips (D136). The two
+# gates never act on the same event, and a docs-only merge still pays
 # the matrix ONCE: in the queue's run with a merge queue on the base. With none it pays on
 # main, because its tree was never tested, which is the price of leaving `already-passed`
 # exactly as D136 built it.
@@ -140,6 +141,10 @@ on:
         description: Open or update the nightly-failure issue if this run fails (a schedule always does)
         type: boolean
         default: false
+      again:
+        description: Run the whole suite on work that a run by hand has already proven green (a flaky case, a new runner). Without it such a run skips the heavy jobs
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -177,18 +182,26 @@ jobs:
   # draft, and on a ready run whose base has a merge queue. `draft_unqueued` is true on a draft whose base has
   # no queue. `draft_proven` is true on the run of marking a draft ready, on a queued base, when the draft run
   # of the same head passed. The rollup's name and this job's name are fixed: `draft_proven` reads both.
+  # A RUN BY HAND ON PROVEN WORK ALSO ANSWERS `pr_full` FALSE (D136): the shared action `full-run-once` says whether a
+  # run by hand already ran the whole suite green on this work. The answer goes into `pr_full`, not a new output, because
+  # the rollup passes a skipped heavy job on that flag alone. `long_sitting` asks for a case no earlier run need hold.
   scope:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      actions: read   # `draft_proven` reads the earlier run of this head
+      actions: read   # `draft_proven` reads the earlier run of this head, `proven` the earlier runs of checks.yml
     outputs:
-      pr_full: ${{ steps.stage.outputs.pr_full }}
+      pr_full: ${{ steps.proven.outputs.skip == 'true' && 'false' || steps.stage.outputs.pr_full }}
       draft_unqueued: ${{ steps.stage.outputs.draft_unqueued }}
       draft_proven: ${{ steps.stage.outputs.draft_proven }}
     steps:
       - id: stage
         uses: swlshiv/claude-settings/actions/queue-scope@stable # tracks claude-settings stable
+
+      - id: proven
+        uses: swlshiv/claude-settings/actions/full-run-once@stable # tracks claude-settings stable
+        with:
+          again: ${{ inputs.again || inputs.long_sitting }}
 
   # SAYS THIS HEAD HAD NO FULL RUN. The shared merge tool reads this job by name, and refuses a direct merge of
   # such a head when the base has no queue. Keep the name. `all-jobs-passed` does not need it: its skip is the
@@ -446,7 +459,7 @@ jobs:
   # THIS IS THE PLATFORM THE GATE RUNS ON: a PR checkout here is GitHub's own merge of the
   # branch into its base, so `HEAD` is exactly what would land and `origin/<base>` is what it
   # lands on — the two things the script compares. No venv, no node, no browser: python3 and a
-  # full-depth clone, because the window is the base's last sixty first-parent commits.
+  # full-depth clone, because the window is the base's last 250 first-parent commits.
   revert-guard:
     needs: [scope]
     if: ${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
@@ -507,9 +520,9 @@ jobs:
 
       # THE SHARED RECORD SLUG CHECK (claude-settings' `lint/check_record_slugs.py`), in its file-argument form. With no
       # argument the script reads claude-settings' own tree, never this repo's, so this step names the record files the
-      # PR adds and the script judges their file-name length (at most 32 characters, `.md` not counted, the `D-`, `_`
+      # PR adds or renames (the new name) and the script judges their file-name length (at most 32 characters, `.md` not counted, the `D-`, `_`
       # or `D<n>-` prefix counted). Its note-form, Seen and feel-fix checks need the no-argument form and do not run here.
-      # The step skips when the PR adds no file: an empty argument list is that no-argument form. The file form reads
+      # The step skips when the PR adds or renames no file: an empty argument list is that no-argument form. The file form reads
       # no git, so `CI` (set as claude-settings' own step sets it) changes nothing here. The shared copy is the one the `uses:` lines above downloaded, as in the map job.
       - name: Record slug length
         env:
@@ -524,11 +537,11 @@ jobs:
             exit 1
           fi
           checker="${1%/}/lint/check_record_slugs.py"
-          git diff -z --name-only --diff-filter=A "origin/$BASE_REF...HEAD" > "$RUNNER_TEMP/added.nul"
+          git diff -z --name-only --diff-filter=AR "origin/$BASE_REF...HEAD" > "$RUNNER_TEMP/added.nul"
           added=()
           while IFS= read -r -d '' f; do added+=("$f"); done < "$RUNNER_TEMP/added.nul"
           if [ "${#added[@]}" -eq 0 ]; then
-            echo "Record slug length: the PR adds no file, nothing to check."
+            echo "Record slug length: the PR adds or renames no file, nothing to check."
             exit 0
           fi
           python3 "$checker" "${added[@]}"
@@ -763,7 +776,7 @@ jobs:
   # a twenty-dispatch table (at most 1 red run in 20) landing in a decision
   # entry of its own in a later commit of the same task; this comment is not the ongoing reader. Twelve shards over two runners'
   # worth of CPU is the same total runner-minutes as three ever were, spread thinner; wall-clock
-  # per shard drops further and the browser comes with the job image.
+  # per shard drops further.
   # `fail-fast: false` because a red shard is a claim about its own cases and the others are
   # still worth their verdict.
   design-check:
@@ -778,17 +791,6 @@ jobs:
     # the gate out again, because a step's output cannot reach it.
     if: ${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}
     runs-on: ubuntu-latest
-    # The official image, by tag and digest. Chromium is preinstalled at the version the pin
-    # needs (the "Image matches" step enforces it). `--ipc=host` is Playwright's own advice for
-    # Chromium in a container.
-    # A SKIP STILL PULLS THIS IMAGE. A `container:` written as an expression that yields none on a
-    # skip was tried and zizmor refuses it (`unpinned-images` cannot read an image inside
-    # `fromJSON`), so the pin stays literal and a skipped job pays the pull and runs no step.
-    container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
-      options: --ipc=host
-    env:
-      APT_PACKAGES: make fonts-dejavu-core # what the image lacks; see "Install make and DejaVu"
     strategy:
       fail-fast: false
       matrix:
@@ -834,78 +836,22 @@ jobs:
         if: steps.gate.outputs.run == 'true'
         run: npm ci --prefix app
 
-      # THE BROWSER COMES WITH THE IMAGE (the job's `container:`), so there is no browser cache
-      # and no `playwright install --with-deps`: those cost 13 to 33 s per shard and
-      # were the source of the mirror-stall hangs. Besides `app/package.json`'s exact
-      # `@playwright/test` pin, the version is typed only in the image tags under
-      # `.github/workflows`, and this step fails the shard when one differs from the pin: an older
-      # image cannot find its browser, a newer one would silently run a different Chromium.
-      - name: Image matches the Playwright pin
-        id: image
+      # NO CONTAINER AND NO APT STEP. The runner image carries Chromium's system libraries, `make` and DejaVu Sans, so the
+      # shared action installs only the browser the lockfile pins and caches it by that version. `npm-ci` is off because
+      # the Install step above already ran it.
+      - name: Install the browser
         if: steps.gate.outputs.run == 'true'
-        run: |
-          pin="$(node -p "require('./app/package.json').devDependencies['@playwright/test']")"
-          tags="$(grep -rhoE 'mcr\.microsoft\.com/playwright:v[0-9.]+' .github/workflows | sed 's/.*:v//' | sort -u || true)"
-          if [ -z "$tags" ]; then
-            echo "no workflow names a Playwright image, so the pin $pin has nothing to match" >&2
-            exit 1
-          fi
-          if [ "$(echo "$tags" | wc -l)" -gt 1 ]; then
-            echo "the workflows name more than one Playwright image: $(echo "$tags" | tr '\n' ' ')(app/package.json pins $pin): move them together" >&2
-            exit 1
-          fi
-          if [ "$pin" != "$tags" ]; then
-            echo "image is Playwright $tags but app/package.json pins $pin: move them together" >&2
-            exit 1
-          fi
-          image="$(grep -oE 'mcr.microsoft.com/playwright:v[^ ]+' .github/workflows/checks.yml | head -1)"
-          echo "debs-key=design-check-debs-${image}-$(echo "$APT_PACKAGES" | tr ' ' '-')" >> "$GITHUB_OUTPUT"
-
-      # TWO THINGS THE IMAGE LACKS THAT THE RUNNER HAD (measured by a probe job on this PR):
-      # `make`, and DejaVu Sans. Without DejaVu, fontconfig resolves `Verdana` and `sans-serif` to
-      # WenQuanYi Zen Hei, a CJK face, so every `wide` case (D313: web fonts blocked, Verdana
-      # injected) and every stability measure would draw a different face than on the runner,
-      # where both resolve to DejaVu Sans. The runner also carries Lato, which no stylesheet
-      # names.
-      #
-      # THE PACKAGE FILES ARE CACHED, so a slow package server cannot fail a shard on a hit. The key
-      # is the image reference and `APT_PACKAGES`. A branch reads its own caches and main's, never
-      # another branch's: the nightly run on main is what fills main's. Only a miss asks the server,
-      # in two tries, so a failed try gets a second one; the hang stop ends a hung step. The cache is
-      # saved after the install and the font check passed, so it never holds half a download.
-      - name: Restore the packages
-        id: debs
-        if: steps.gate.outputs.run == 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: swlshiv/claude-settings/actions/playwright-setup@stable # tracks claude-settings stable
         with:
-          path: /tmp/design-check-debs
-          key: ${{ steps.image.outputs.debs-key }}
+          package-dir: app
+          npm-ci: 'false'
 
-      - name: Install make and DejaVu
+      # A runner image that stops resolving `Verdana` to DejaVu Sans would draw every `wide` case (D313: web fonts
+      # blocked, Verdana injected) and every stability measure in another face.
+      - name: Verdana is DejaVu Sans
         if: steps.gate.outputs.run == 'true'
-        env:
-          CACHE_HIT: ${{ steps.debs.outputs.cache-hit }}
         run: |
-          if [ "$CACHE_HIT" != 'true' ]; then
-            export FETCH=/tmp/design-check-fetch
-            mkdir -p "$FETCH/partial" /tmp/design-check-debs
-            fetch() {
-              sh -c '
-                apt="apt-get -qq -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Dir::Cache::archives=$FETCH"
-                $apt update && $apt install -y --no-install-recommends --download-only $APT_PACKAGES'
-            }
-            fetch || fetch || { echo "::error::$APT_PACKAGES not downloaded in two tries. Likely the package server did not answer; apt's lines above show a missing package or a full disk."; exit 1; }
-            cp "$FETCH"/*.deb /tmp/design-check-debs/
-          fi
-          dpkg -i /tmp/design-check-debs/*.deb
           fc-match Verdana | grep -q DejaVuSans || { echo "Verdana does not resolve to DejaVu Sans" >&2; exit 1; }
-
-      - name: Keep the packages
-        if: steps.gate.outputs.run == 'true' && steps.debs.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: /tmp/design-check-debs
-          key: ${{ steps.image.outputs.debs-key }}
 
       # Playwright starts its own dev server here: `webServer.reuseExistingServer` finds nothing
       # serving on a fresh runner, which is exactly the state it is written for. The port comes
@@ -1004,6 +950,9 @@ jobs:
     needs: [scope, design-check, browser-scope, already-passed, ci-static]
     if: ${{ needs.scope.outputs.pr_full != 'false' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # the shards' timings, for `shard-drift`
     steps:
       - name: Does the record gate pass
         id: gate
@@ -1044,6 +993,28 @@ jobs:
           name: design-check-pass-${{ steps.tree.outputs.tree }}
           path: design-check-pass.txt
           retention-days: 30
+
+      # A WARNING WHEN THE SHARD TIMES TABLE IS FAR OFF, never a red run, so the step swallows its own
+      # failure as a warning. Its gate is the pass record's: a green run of the full suite. A long
+      # sitting is skipped in the script (the `if:` may hold the gate answer alone): its 300-capture case
+      # skews the times, and `shard-refresh` is never fed one.
+      - name: Say when the shard times table is far off
+        if: steps.gate.outputs.record == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # as `design-check` sets it
+          BANCHI_LONG_SITTING: ${{ (github.event.schedule == '47 4 1 * *' || inputs.long_sitting) && '1' || '' }}
+        run: |
+          if [ -n "$BANCHI_LONG_SITTING" ]; then
+            echo "a long sitting: the shard times table is not checked"
+            exit 0
+          fi
+          shopt -s nullglob
+          times="$RUNNER_TEMP/shard-times"
+          {
+            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -p 'design-check-times-*' -D "$times" &&
+              python3 scripts/browser-scope.py shard-drift "$times"/design-check-times-*/design-check.json
+          } || echo "::warning::the shard times table was not checked: the download or shard-drift failed"
 
   # THE NIGHTLY ALARM. Runs only after a schedule, or a dispatch that asks for it, and only
   # when a job failed. One open issue titled as below collects every repeat as a comment, so

@@ -12,6 +12,7 @@ import {
   Button, CheckTable, Chip, ConfirmSheet, EmptyState, FactFilter, Icon, IconButton, Kbd, Loading, Lockup, Logo, Modal, Money, Notice, Page, PageUndo, Pill, Popover, Refusal, ReloadButton, Retry, Slot,
   KeyHint, Meter, Section, SectionPicker, Segmented, Select, Sheet, Stat, StatusSlot, Tile, Toolbar, Verdict, VARIANTS as LOGO_VARIANTS,
   DidYouMean, EmptyFrame, FailureNotice, PageHeader, QueuedMark, QueuedNote, ServerSaid, ShipTo, Skeleton, SkeletonText, UnreadLine,
+  Switch, WrapInput,
   type ButtonSize, type ButtonVariant, type IconName, type PillTone,
 } from './kit'
 import { MARKS } from './kit/markPalettes'
@@ -426,6 +427,34 @@ function HeldSpec({ name, label, says, only, children }: { name: string; label: 
       {only === 'focus' ? null : <div data-force-state="hover">{children}</div>}
       {only === 'hover' ? null : <div data-force-state="focus">{children}</div>}
     </Spec>
+  )
+}
+
+/** A filter bar in a column of `width` px: the page's own container name, so the bar's narrow rules answer to it. */
+function BarColumn({ width, children }: { width: number; children: ReactNode }) {
+  return <div style={{ width, maxWidth: '100%', containerType: 'inline-size', containerName: 'bn-page' }}>{children}</div>
+}
+
+/** A bar whose resting view leaves rows out: the press shows them and leaves them out again. `long` passes the two
+ *  options of a count line that a narrow column has no room for. */
+function AsideBar({ width, long, shownAtStart = false }: { width: number; long?: boolean; shownAtStart?: boolean }) {
+  const [shown, setShown] = useState(shownAtStart)
+  return (
+    <BarColumn width={width}>
+      <FilterBar
+        facets={FILTER_FACETS}
+        value={{}}
+        onChange={noop}
+        search={{ query: '', onChange: noop }}
+        count={{
+          shown: shown ? 24 : 20,
+          total: 24,
+          wideOnly: long,
+          ownRow: long,
+          aside: { count: 4, words: 'sold out', press: 'Show Sold Out', undo: 'Hide Sold Out', shown, onChange: setShown },
+        }}
+      />
+    </BarColumn>
   )
 }
 
@@ -1686,6 +1715,18 @@ export function Gallery() {
                   </label>
                 </div>
               </Spec>
+              <Spec label="switches" says="Two switches, one on and one off.">
+                <div className="kit-row kit-row-wrap">
+                  <Switch checked onChange={noop} aria-label="Claim the set" />
+                  <Switch checked={false} onChange={noop} aria-label="Claim the note" />
+                </div>
+              </Spec>
+              <Spec label="wrapping field" says="A one-value field that grows to show a long list whole.">
+                <label className="bn-field">
+                  <span className="bn-field-label">Section starts</span>
+                  <WrapInput className="bn-input-mono" value="1, 58, 115, 172, 229, 286, 343, 400, 457, 514, 571, 628, 685, 742, 799" onChange={noop} />
+                </label>
+              </Spec>
             </div>
           </Section>
 
@@ -1767,6 +1808,11 @@ export function Gallery() {
               </Spec>
               <Spec name="section-pick-empty" label="section pick, empty" says="A list with no sections draws no rows.">
                 <SectionPicker value={null} onChange={noop} sections={[]} label="Section, empty" />
+              </Spec>
+              <Spec label="choice edge" says="A choice tile with a thin edge, for a theme whose shadow draws none.">
+                <button type="button" className="bn-section-pick-item bn-choice-edge">
+                  Damaged
+                </button>
               </Spec>
             </div>
           </Section>
@@ -2201,6 +2247,26 @@ export function Gallery() {
                 search={{ query: '', onChange: noop }}
                 count={{ shown: 24, total: 24 }}
               />
+            </Spec>
+            <Spec name="filterbar-aside" label="filter bar, rows left out" says="The count line says how many rows are left out, beside the press that shows them." wide>
+              <AsideBar width={900} />
+            </Spec>
+            <Spec name="filterbar-aside-shown" label="filter bar, left-out rows shown" says="The rows are shown, and the press in the same place leaves them out again." wide>
+              <AsideBar width={900} shownAtStart />
+            </Spec>
+            <Spec name="filterbar-countrow" label="filter bar, count on its own row" says="A long count line takes a row of its own under the controls." wide>
+              <AsideBar width={700} long />
+            </Spec>
+            <Spec name="filterbar-narrow-aside" label="narrow bar, rows left out" says="A narrow column keeps the count line while it leaves rows out." wide>
+              <AsideBar width={420} long />
+            </Spec>
+            <Spec name="filterbar-narrow" label="narrow bar, nothing left out" says="A narrow column leaves this count line out." wide>
+              <BarColumn width={420}>
+                <FilterBar facets={FILTER_FACETS} value={{}} onChange={noop} search={{ query: '', onChange: noop }} count={{ shown: 24, total: 24, wideOnly: true }} />
+              </BarColumn>
+            </Spec>
+            <Spec name="filtered-count-offer" label="filtered count, with a press" says="A second figure after the count, with the press for those rows.">
+              <FilterCount shown={20} total={24} also="4 sold out" offer={{ label: 'Show Sold Out', onPress: noop }} />
             </Spec>
           </Section>
 

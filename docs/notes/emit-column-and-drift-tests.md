@@ -1,0 +1,1 @@
+- emit-column-and-drift-tests: `cli/cmd_emit.py` `_run_merged`'s column check has no test, and the `<=` edge of `pipeline/sendguard.py` `drift_allowed` is not pinned by a test.

@@ -22,6 +22,7 @@ from unittest import mock
 
 from harness.tests import Checks
 from harness.tests.t7.common import REPO_ROOT, attempt, card_photo, isolated_home, quiet, scripted_wire, cid_at
+from harness.tests.t7.match_claim import offline_catalog
 from identify import batch, images as identify_images, match, prompt
 from pipeline import games, join, routing, tcgcsv
 from store import cache as cache_mod
@@ -68,7 +69,8 @@ def _read_one(sims, names, blocked=(), *, hint=None, promo_games=frozenset()):
     match.embed = lambda cards, _path=None: np.array([[1.0, 0.0, 0.0, 0.0]] * len(cards))
     try:
         request = match.Request("1/1", Path("unused.jpg"), "riftbound", "riftbound_card_v1", hint)
-        return match.read([request], _FakeIndex(sims, names, blocked), promo_games=set(promo_games))[0]
+        with mock.patch.object(match, "_stock_images", offline_catalog):
+            return match.read([request], _FakeIndex(sims, names, blocked), promo_games=set(promo_games))[0]
     finally:
         match._crop, match.embed = real_crop, real_embed
 
@@ -187,7 +189,8 @@ def check_matcher_accept_rule(checks: Checks) -> None:
             match.embed = lambda cards, _path=None: np.stack([vec] * len(cards))
             try:
                 request = match.Request("1/1", Path("unused.jpg"), "riftbound", "riftbound_card_v1")
-                real = match.read([request], index, promo_games=set())[0]
+                with mock.patch.object(match, "_stock_images", offline_catalog):
+                    real = match.read([request], index, promo_games=set())[0]
             finally:
                 match._crop, match.embed = real_crop, real_embed
         checks.equal(
@@ -222,7 +225,7 @@ class _ModelServer(http.server.BaseHTTPRequestHandler):
 def check_matcher_hub_correction(checks: Checks) -> None:
     """The hub correction on a real index. A stock photo that sits close to ten others (`r` 0.95)
     ranks by `cosine - HUB_BETA * r`, so the true card (0.70, no close neighbors) leads the hub
-    card (0.71 raw, 0.235 corrected). The floor reads the chosen entry's RAW cosine; the margin is
+    card (0.71 raw, 0.235 corrected), though its own one close neighbor takes it to 0.675. The floor reads the chosen entry's RAW cosine; the margin is
     on corrected scores."""
     import tempfile
     from unittest import mock
@@ -241,11 +244,15 @@ def check_matcher_hub_correction(checks: Checks) -> None:
     hub, target = vec(1.0), vec(0.0, 1.0)
     side = math.sqrt(1.0 - 0.95 * 0.95)
     neighbors = [vec(0.95, 0.0, *([0.0] * (1 + i)), side) for i in range(10)]
+    # One close neighbor of the true card, far from the photo: it makes the true card's `r` 0.05, so its
+    # corrected score (0.675) is under the floor and only a raw read accepts it.
+    beside = vec(-0.8, 0.5, *([0.0] * 18), math.sqrt(0.11))
     photo = vec(0.71, 0.70, math.sqrt(1.0 - 0.71 * 0.71 - 0.70 * 0.70))
     entries = [("Hub Card", hub), ("Target Card", target)] + [(f"Near {i}", v) for i, v in enumerate(neighbors)]
+    entries.append(("Beside Target", beside))
     with tempfile.TemporaryDirectory() as tmp, match.Index(Path(tmp) / "fingerprints.sqlite") as index:
         index.meta("model_sha256", match.MODEL_SHA256)
-        index.db.execute("insert into sets values(?,?,?,?,?,?,?)", ("riftbound", "Set A", "tcgcsv", "", 12, 0, "t"))
+        index.db.execute("insert into sets values(?,?,?,?,?,?,?)", ("riftbound", "Set A", "tcgcsv", "", 13, 0, "t"))
         for pid, (name, v) in enumerate(entries):
             index.db.execute(
                 "insert into vec values(?,?,?,?,?,?,?,?,?,?)",
@@ -260,7 +267,7 @@ def check_matcher_hub_correction(checks: Checks) -> None:
     checks.ok(res.accepted, "the true card is accepted over the hub card that scores higher raw", f"code={res.code} {res.detail}")
     checks.ok(bool(res.payload and res.payload.get("name") == "Target Card"), "and the pick is the true card")
     checks.ok(res.floor is not None and abs(res.floor - 0.70) < 1e-4, "the floor is the chosen entry's raw cosine", f"floor {res.floor!r}")
-    checks.ok(res.margin is not None and res.margin > 0.4, "the margin is on corrected scores (0.70 against 0.235)", f"margin {res.margin!r}")
+    checks.ok(res.margin is not None and res.margin > 0.4, "the margin is on corrected scores (0.675 against 0.235)", f"margin {res.margin!r}")
     checks.equal([c["name"] for c in res.candidates][:2], ["Target Card", "Hub Card"], "candidates rank corrected, best first")
 
 

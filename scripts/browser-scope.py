@@ -91,6 +91,10 @@ regardless — D136's pass record is the only thing that skips the matrix on mai
         file whose `status` is not `passed` gives no time and reads as a missing shard. What
         a run lacks is printed, and a spec with no whole time keeps its old one. Previews. Never feed it a long-sitting run's artifact: the
         300-capture case skews the freeze file's time.
+    scripts/browser-scope.py shard-drift FILE ...
+        One run's `design-check-times-N/design-check.json` files. Prints a `::warning::` line, also in the
+        step summary, when the table's plan has a slowest shard over 1.15 times the best on the measured
+        times. A partial run says nothing. Writes no table and exits 0. `design-check-passed` runs it.
     scripts/browser-scope.py list
     scripts/browser-scope.py selftest
 
@@ -109,7 +113,7 @@ import statistics
 import subprocess
 import sys
 from pathlib import Path
-from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Set
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -799,15 +803,142 @@ class SpecVerdict(NamedTuple):
 APP_SRC = "app/src"
 APP_TESTS = "app/tests"
 
-_BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
-_LINE_COMMENT_RE = re.compile(r"//[^\n]*")
+# One pass over a TypeScript, JavaScript or CSS source reads comments, strings, templates (a `${...}` is read through,
+# nested) and regex literals, so a quote inside a regex or a comment opens no string, and a `//` or `/*` inside a
+# string or a line comment opens no comment. A `/` opens a regex when the token before it cannot end a value, and
+# never as the slash of a JSX `</` or `}/>`; a regex that does not close on its line is a division. This is the one
+# scanner of that text in this repo: `strip_comments` and `scripts/tests-for.py` both read through it.
+_WORD = re.compile(r"[A-Za-z_$][\w$]*|\d[\w.]*")
+_BEFORE_REGEX = frozenset(["return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "else", "do", "instanceof", "yield", "await"])
+_VALUE = ("v", "")  # the token before a `/` ended a value, so the `/` divides
+_Token = Tuple[int, int, str, str]
+
+
+def _regex_allowed(prev: Optional[Tuple[str, str]]) -> bool:
+    if prev is None:
+        return True
+    kind, word = prev
+    if kind == "v":
+        return False
+    if kind == "w":
+        return word in _BEFORE_REGEX
+    return word not in (")", "]")
+
+
+def _template_end(text: str, i: int, comments: Optional[Set[Tuple[int, int]]]) -> int:
+    """Index after the backtick that closes the template opened at `i`, or -1 when it never closes."""
+    j, n = i + 1, len(text)
+    while j < n:
+        ch = text[j]
+        if ch == "\\":
+            j += 2
+        elif ch == "`":
+            return j + 1
+        elif text.startswith("${", j):
+            j = scan_source(text, j + 2, True, None, comments)
+        else:
+            j += 1
+    return -1
+
+
+def scan_source(text: str, i: int, in_expr: bool, out: Optional[List[_Token]],
+                comments: Optional[Set[Tuple[int, int]]] = None) -> int:
+    """Scan code from `i`. In a template expression, stop after its closing `}` and return that index; else read to
+    the end. Strings found go to `out` (None while reading a template's expression), and the span of each comment
+    that closes goes to `comments`."""
+    n = len(text)
+    depth = 0
+    prev: Optional[Tuple[str, str]] = None
+    while i < n:
+        c = text[i]
+        if c in " \t\r\n":
+            i += 1
+            continue
+        pair = text[i:i + 2]
+        if pair == "//":
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            if comments is not None:
+                comments.add((i, j))
+            i = j
+            continue
+        if pair == "/*":
+            j = text.find("*/", i + 2)
+            if j >= 0 and comments is not None:  # an unclosed block comment is left in the text
+                comments.add((i, j + 2))
+            i = n if j < 0 else j + 2
+            continue
+        if c in "'\"":
+            j = i + 1
+            while j < n and text[j] != c and text[j] != "\n":
+                j += 2 if text[j] == "\\" else 1
+            if j < n and text[j] == c:  # a quote that never closes on its line is text, not a string
+                if out is not None:
+                    out.append((i, j + 1, text[i + 1:j], c))
+                i, prev = j + 1, _VALUE
+            else:
+                i += 1
+            continue
+        if c == "`":
+            end = _template_end(text, i, comments)
+            if end < 0:
+                i += 1
+                continue
+            if out is not None:
+                out.append((i, end, text[i + 1:end - 1], "`"))
+            i, prev = end, _VALUE
+            continue
+        if c == "/":
+            jsx_tag = text[i - 1:i] == "<" or (pair == "/>" and prev == ("p", "}"))
+            if not jsx_tag and _regex_allowed(prev):
+                j, in_class = i + 1, False
+                while j < n and text[j] != "\n":
+                    ch = text[j]
+                    if ch == "\\":
+                        j += 2
+                        continue
+                    if ch == "[":
+                        in_class = True
+                    elif ch == "]":
+                        in_class = False
+                    elif ch == "/" and not in_class:
+                        break
+                    j += 1
+                if j < n and text[j] == "/":
+                    j += 1
+                    while j < n and text[j].isalpha():
+                        j += 1
+                    i, prev = j, _VALUE
+                    continue
+            i, prev = i + 1, ("p", "/")
+            continue
+        word = _WORD.match(text, i)
+        if word:
+            i, prev = word.end(), ("w", word.group(0))
+            continue
+        if in_expr and c == "{":
+            depth += 1
+        elif in_expr and c == "}":
+            if depth == 0:
+                return i + 1
+            depth -= 1
+        i, prev = i + 1, (_VALUE if c in ")]" else ("p", c))
+    return n
 
 
 def strip_comments(text: str) -> str:
-    """`/* */` first, then `//` to end of line. A `//` inside a string or URL is stripped
-    along with it, but that only ever REMOVES a hash mention this reads — it cannot manufacture
-    one — so this direction never opens a gap; a literal `'/#/review'` in real code survives."""
-    return _LINE_COMMENT_RE.sub("", _BLOCK_COMMENT_RE.sub("", text))
+    """`text` with each `/* */` and `//` comment removed, by `scan_source`. Strings stay, so a literal
+    `'/#/review'` in real code survives, and a `/*` inside a line comment or a string hides nothing."""
+    spans: Set[Tuple[int, int]] = set()
+    scan_source(text, 0, False, None, spans)
+    kept: List[str] = []
+    end = 0
+    for start, stop in sorted(spans):
+        if start >= end:
+            kept.append(text[end:start])
+            end = stop
+    kept.append(text[end:])
+    return "".join(kept)
 
 
 _IMPORT_RE = re.compile(
@@ -1434,7 +1565,9 @@ def _run_times(runs: Dict[str, Dict[int, Dict[str, float]]], specs: Sequence[str
     return {name: statistics.median(values) for name, values in seen.items()}
 
 
-def shard_refresh(files: Sequence[str], write: bool) -> int:
+def _read_reports(files: Sequence[str]) -> tuple:
+    """`(runs, loose)`: `fileSeconds` of each file, by run and shard for a `design-check-times-N/`
+    folder, else loose."""
     runs: Dict[str, Dict[int, Dict[str, float]]] = {}
     loose: List[Dict[str, float]] = []
     for f in files:
@@ -1451,6 +1584,11 @@ def shard_refresh(files: Sequence[str], write: bool) -> int:
             runs.setdefault(str(folder.parent), {})[int(shard.group(1))] = secs
         else:
             loose.append(secs)
+    return runs, loose
+
+
+def shard_refresh(files: Sequence[str], write: bool) -> int:
+    runs, loose = _read_reports(files)
     if runs and loose:
         print("some files are in `design-check-times-N/` folders and some are not; give one layout")
         return 1
@@ -1477,6 +1615,53 @@ def shard_refresh(files: Sequence[str], write: bool) -> int:
         SPEC_TIMES.write_text(json.dumps(table, indent=2) + "\n", encoding="utf-8")
     print(f"{len(table)} specs, {sum(table.values()):.0f}s total; "
           f"{'written' if write else 'preview, --write saves'}")
+    return 0
+
+
+#: How much slower the table's slowest shard may be than the slowest shard of a plan made from
+#: what the run measured, before the run says so.
+DRIFT_LIMIT = 1.15
+#: The specs a warning names, the largest time differences first.
+DRIFT_NAMED = 3
+
+
+def drift_warning(specs: Sequence[str], table: Dict[str, float], measured: Dict[str, float],
+                  shards: int) -> str:
+    """"" when the shards planned from `table` are close to the best on `measured` times, else the
+    warning. "" too for a partial run (a timed spec that `measured` lacks) and for no shard count."""
+    if not shards or any(Path(s).name in table and Path(s).name not in measured for s in specs):
+        return ""
+    cost = spec_cost(specs, measured)
+    planned = max((sum(cost[s] for s in p.specs) / (p.part[1] if p.part else 1)
+                   for p in plan_shards(specs, shards, table)), default=0.0)
+    best = max((p.load for p in plan_shards(specs, shards, measured)), default=0.0)
+    if planned <= DRIFT_LIMIT * best:
+        return ""
+    was = spec_cost(specs, table)
+    worst = sorted(specs, key=lambda s: (-abs(cost[s] - was[s]), s))[:DRIFT_NAMED]
+    named = ", ".join(f"{Path(s).name} {was[s]:.0f}s to {cost[s]:.0f}s" for s in worst)
+    return (f"scripts/browser-spec-times.json is far off: its slowest shard takes {planned:.0f}s "
+            f"and {best:.0f}s is possible. Worst: {named}. Refresh it with "
+            "`scripts/browser-scope.py shard-refresh --write` on this run's design-check-times files.")
+
+
+def shard_drift(files: Sequence[str]) -> int:
+    """Warns about one run's times in the log and the step summary. Writes no table, exits 0."""
+    try:
+        runs, _ = _read_reports(files)
+        if not runs:
+            print("::warning::no `design-check-times-N/design-check.json`, so the shard times table was not checked")
+            return 0
+        specs = all_specs()
+        said = drift_warning(specs, load_spec_times(), _run_times(runs, specs), matrix_shards())
+        if said:
+            print(f"::warning::{said}")
+            summary = os.environ.get("GITHUB_STEP_SUMMARY")
+            if summary:
+                with open(summary, "a", encoding="utf-8") as handle:
+                    handle.write(said + "\n")
+    except (OSError, ValueError) as error:
+        print(f"::warning::the shard times table was not checked: shard-drift could not read the run: {error}")
     return 0
 
 
@@ -1592,6 +1777,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     refresh = sub.add_parser("shard-refresh", help="re-time from design-check.json files")
     refresh.add_argument("files", nargs="+")
     refresh.add_argument("--write", action="store_true")
+    drift = sub.add_parser("shard-drift", help="warn when the times table is far off")
+    drift.add_argument("files", nargs="*")
     sub.add_parser("list", help="the scope, with each entry's reason")
     sub.add_parser("selftest", help="prove the matcher and the narrowing")
     args = parser.parse_args(argv)
@@ -1625,6 +1812,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
     if args.command == "shard-refresh":
         return shard_refresh(args.files, args.write)
+    if args.command == "shard-drift":
+        return shard_drift(args.files)
     if args.command == "history":
         return history(args.count)
     if args.command == "selftest":

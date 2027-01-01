@@ -8,7 +8,7 @@ import type { Page } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { setViewport } from './phoneSwitch'
 import { afterPaint, settleMotion } from './motionSettled'
-import { connectCanvasCamera, linesSaying } from './canvasCamera'
+import { connectCanvasCamera, installCanvasCamera, linesSaying } from './canvasCamera'
 import { armMotion, CARD, GAP_LUMA, injectScene } from './dispenserRig'
 
 /* SUB-BOX CAPTURE, LANE B — the Capture screen's own section picker
@@ -258,25 +258,7 @@ async function open(
   let holdLimit = Infinity
   let six: 'undeclared' | 'empty-last' | null = options.six ?? null
 
-  await page.addInitScript(() => {
-    const canvas = document.createElement('canvas')
-    canvas.width = 640
-    canvas.height = 360
-    const context = canvas.getContext('2d')
-    if (context !== null) {
-      context.fillStyle = 'rgb(180,180,180)'
-      context.fillRect(0, 0, 640, 360)
-    }
-    const stream = canvas.captureStream(30)
-    const media = navigator.mediaDevices as unknown as {
-      enumerateDevices: () => Promise<unknown[]>
-      getUserMedia: () => Promise<MediaStream>
-    }
-    media.enumerateDevices = async () => [
-      { deviceId: 'canvas', kind: 'videoinput', label: 'Canvas Cam Link', groupId: 'g' },
-    ]
-    media.getUserMedia = async () => stream
-  })
+  await installCanvasCamera(page)
 
   // THE FIRST FRAME GRAB, HELD ON REQUEST. `doCapture` awaits `camera.grabFrameJpeg()` before it
   // counts a save out, and the grab's first await is `createImageBitmap(video)` (useCamera.ts).
@@ -1116,8 +1098,8 @@ test('a card saved into an earlier section and removed again leaves the next car
   await page.keyboard.press('Escape')
   await expect(next, 'the read of 14 cards moved the number of a section of 3').toHaveText(/(^|\D)4$/)
 
-  await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
-  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
+  await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
   await expect(page.locator('.capture-undo-row')).toHaveCount(0)
   await expect(next, 'a card removed in front moved the number at the back').toHaveText(/(^|\D)4$/)
 })
@@ -1187,8 +1169,8 @@ test('S in the middle inserts after the pick, renumbers later sections, and coun
   await expect(success.locator('svg'), 'control: the note of a landed S draws its check in the success style').toHaveCount(1)
 
   // A card removed from the closed section, which is what its count is there to prompt.
-  await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
-  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
+  await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
   await expect(page.locator('.capture-undo-row')).toHaveCount(0)
   await expect.soft(sectionNoteLine(page), 'the note still reads the count from the time of the S').toContainText('Section 2 has 6 cards.')
 
@@ -1537,25 +1519,7 @@ test('an older server with no sections_detail[].div still lets U reach the divid
   page,
 }) => {
   const wire = { closes: [] as { div: string | null }[] }
-  await page.addInitScript(() => {
-    const canvas = document.createElement('canvas')
-    canvas.width = 640
-    canvas.height = 360
-    const context = canvas.getContext('2d')
-    if (context !== null) {
-      context.fillStyle = 'rgb(180,180,180)'
-      context.fillRect(0, 0, 640, 360)
-    }
-    const stream = canvas.captureStream(30)
-    const media = navigator.mediaDevices as unknown as {
-      enumerateDevices: () => Promise<unknown[]>
-      getUserMedia: () => Promise<MediaStream>
-    }
-    media.enumerateDevices = async () => [
-      { deviceId: 'canvas', kind: 'videoinput', label: 'Canvas Cam Link', groupId: 'g' },
-    ]
-    media.getUserMedia = async () => stream
-  })
+  await installCanvasCamera(page)
   await page.route(/\/games$/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(GAMES) }),
   )
@@ -2146,6 +2110,31 @@ test.describe('Capture asks about a new section after a pause', () => {
     await expect(askFor(page, 15), 'the ask returns at the next pause, with the count moved on').toBeVisible()
   })
 
+  test('a replayed capture does not restart the 10-second pause: it saved no new card', async ({ page }) => {
+    await page.clock.install()
+    await open(page, { spans: sectionsHolding([5, 5, 13]) })
+    const saved = page.waitForResponse((r) => r.request().method() === 'POST' && /\/capture$/.test(r.url()))
+    await captureAs(page, 24)
+    const first = (await (await saved).json()) as Record<string, unknown>
+    /* The installed clock also runs in real time. A restarted pause would need 8 more seconds here, which is past
+     * the 2 seconds the last assert waits. */
+    await page.clock.runFor(8_000)
+
+    // The server holds this id already: it answers the first card again, with `created: false`.
+    await page.route(/\/capture$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...first, created: false }) }),
+    )
+    const replayed = page.waitForResponse((r) => r.request().method() === 'POST' && /\/capture$/.test(r.url()))
+    await page.keyboard.press('c')
+    await (await replayed).finished()
+    await afterPaint(page)
+
+    await expect(page.locator('.capture-replayed'), 'control: the screen took the answer as a replay').toBeVisible()
+
+    await page.clock.runFor(2_000)
+    await expect(ask(page), 'the ask 10 seconds after the card that was saved').toBeVisible({ timeout: 2_000 })
+  })
+
   test('Not Now hides the ask until 10 more cards are in the section', async ({ page }) => {
     await page.clock.install()
     await open(page, { spans: sectionsHolding([5, 5, 13]) })
@@ -2426,11 +2415,11 @@ for (const dialog of ['Remove', 'Clear'] as const) {
   async function dialogUp(page: Page) {
     if (dialog === 'Remove') {
       await page.getByRole('button', { name: 'Capture', exact: true }).click()
-      await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
+      await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
     } else {
       await page.getByRole('button', { name: /^Clear( Setup)?$/ }).click()
     }
-    const up = page.getByRole('heading', { name: dialog === 'Remove' ? 'Remove just this card?' : 'Clear the setup?' })
+    const up = page.getByRole('heading', { name: dialog === 'Remove' ? /^Delete .*card\?/ : 'Clear the setup?' })
     await expect(up).toBeVisible()
     return up
   }
@@ -3223,9 +3212,9 @@ for (const step of ['landed', 'kept'] as const) {
       wire.otherWindow(sectionsHolding([5, 5, 0]))
       return [{ from: '12', to: '11' }]
     })
-    await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
-    await page.getByRole('button', { name: 'Remove this card' }).click()
-    await expect(page.getByText('Removed. It was the last card in its box')).toBeVisible()
+    await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
+    await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
+    await expect(page.getByText('Deleted. It was the last card in its box')).toBeVisible()
     await page.keyboard.press('u')
     await expect.poll(() => wire.closes.map((close) => close.div), { message: 'U aims at the key the divider had before the delete' }).toEqual(['11'])
     await expect(sectionRow(page)).toContainText('of 2')
@@ -3265,9 +3254,9 @@ for (const { name, picked, sent, also } of [
       wire.otherWindow(also ? keyMoved(moved, '11', '12') : moved)
       return [{ from: '6', to: '5' }]
     })
-    await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
-    await page.getByRole('button', { name: 'Remove this card' }).click()
-    await expect(page.getByText('Removed. It was the last card in its box')).toBeVisible()
+    await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
+    await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
+    await expect(page.getByText('Deleted. It was the last card in its box')).toBeVisible()
     await expect(capture).toBeEnabled()
     await capture.click()
     if (sent === null) {
@@ -3301,8 +3290,8 @@ for (const how of ['U', 'Remove'] as const) {
     const held = wire.holdReads()
     if (how === 'U') await page.keyboard.press('u')
     else {
-      await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
-      await page.getByRole('button', { name: 'Remove this card' }).click()
+      await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
+      await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
     }
     await expect.poll(() => held.length, { message: 'scope: the box is read after the delete' }).toBeGreaterThan(0)
     await afterPaint(page)
@@ -3378,8 +3367,8 @@ test('the cards set aside before a stopped S are asked for first, and one taken 
   await expect(line, 'U changed a count that no saved card had changed').toContainText(unfed)
   await captured(CARD - 40, sent + 3)
   await expect(note).toContainText(asksEither)
-  await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
-  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
+  await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
   await expect(note, 'Remove took the card back and the note does not ask for it').toContainText(asksEither)
 })
 

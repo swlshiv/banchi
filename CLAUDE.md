@@ -32,6 +32,7 @@ name. Fixtures are never modified.
 `make help` lists every target. `make help ARGS=<target>` prints that target's whole Makefile comment: its flags, what it
 writes, what it costs. `make explain` lists what `make check` runs, and `ARGS=<target>` says what one row is worth.
 `./banchi <command> --help` does the same for the CLI. `make map ARGS=<file|area|folder/|--stale>` reads `docs/map/`.
+What happened, and when (lag, error, a press): `python3 scripts/what-happened.py <date>`. Read no log by hand.
 `make map-check` holds `docs/map/`, the plain-English map of the code, in step with the code (config in `map.config.json`).
 `gh workflow run try.yml --ref tmp-run-<name> -f specs='tests/orders.spec.ts' -f grep='...'` runs one suite on GitHub.
 The top of `.github/workflows/try.yml` gives the commands and the other inputs. The branch is a throwaway with a commit of its own, so a red
@@ -146,14 +147,17 @@ whole repo:
 - An owner's Opus grant goes in `.claude/settings.local.json`. <!-- ste-disable-line STALE003 -->
 - A builder commits and pushes its branch after every pass, even red. Each commit message ends with `Done:` and
   `Next:` lines, so a lane resumes from its branch alone.
+  **NOT MECHANIZED:** a machine cannot tell a builder from the owner, so no hook checks these lines.
 - Read `docs/decisions/` before you propose an architecture change (`scripts/decision-context.py` finds the entry,
   `ls docs/decisions/` lists them).
 - A design lands in `docs/specs/`, or in the decision that owns it.
+  **NOT MECHANIZED:** a machine cannot tell which spec or decision owns a design, so no check reads where it landed.
 - The page writer copies the page's data to `waiting/` on the record branch (D327, the waiting page is committed). Shared record
   `waiting-data-in-repo` and skill `waiting-page` give the rest.
 - One session has full purview over Banchi work: `local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4`. When it needs something that another
   Banchi session is on, it says what that session lands and what it takes over. It is expected to do nearly all of the work itself.
 - When compacting, also keep the fixture schema facts.
+  **NOT MECHANIZED:** a machine cannot tell which facts a compaction must keep.
 - Archive a finished lane with no ask of the owner. Who archives it: claude-settings decision `session-tiers`, Archive.
 
 ### Writing a brief
@@ -168,6 +172,7 @@ whole repo:
   changes inside `WalkView` are in scope." **NOT MECHANIZED:** a machine cannot tell a fence around
   behavior from one around files.
 - **Show the screen before you say it looks right** (shared rule `verification-screens-verdict`). Banchi's sizes: 1440 and 820, all four themes.
+  `make shoot` runs the shared `shoot` on this checkout's own port.
 
 ## Map
 

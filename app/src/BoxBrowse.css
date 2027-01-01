@@ -121,7 +121,7 @@
 .browse-boxcell {
   position: relative;
   display: grid;
-  /* D132: no number column. The glyph column exists for the two pseudo shelves alone. */
+  /* D132: no number column. A shelf that is no box draws its glyph after its name, so the names stand in one column. */
   grid-template-columns: minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: var(--bn-2);
@@ -133,14 +133,13 @@
   transition: background-color var(--bn-t-fast) var(--bn-ease);
 }
 .browse-boxcell:hover:not(:disabled) { background: var(--bn-hover); }
-.browse-boxcell:disabled { opacity: 0.45; }
 /* The hover rule above is the more specific, so the current cell names it too and stays opaque under the pointer. */
 .browse-boxcell[aria-current='true'],
 .browse-boxcell[aria-current='true']:hover:not(:disabled) { background: var(--bn-row-here); }
 .browse-boxcell::before { content: ''; }
 .browse-boxcell[aria-current='true']::before { opacity: 1; scale: 1 1; }
 .browse-boxcell-glyph {
-  order: -1;
+  order: 1;
   width: 24px;
   height: 24px;
   border-radius: var(--bn-r);
@@ -241,10 +240,14 @@
   /* The scroller's bottom edge reads as a fade into the key hints rather than a cut row; the
      padding keeps the last row whole once the list is scrolled to its end. */
   padding-bottom: var(--bn-5);
+  /* The room the focus ring takes outside the list, inside the panel that clips it. */
+  margin: 0 var(--bn-0-5) var(--bn-1-5);
   mask-image: linear-gradient(to bottom, currentColor calc(100% - 18px), transparent);
   -webkit-mask-image: linear-gradient(to bottom, currentColor calc(100% - 18px), transparent);
 }
-.browse-list:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: -2px; }
+/* OUTSIDE THE LIST: drawn inside, the sticky section heads cover its top and bottom. The fade masks
+   everything past the list's edge, so it is off while the ring is drawn. */
+.browse-list:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: 0; mask-image: none; -webkit-mask-image: none; }
 
 /* THE PREVIOUS DRAWER, DIMMED, WHILE THE NEW ONE IS IN FLIGHT (owner's ruling, 2026-09-19).
  * `--bn-disabled` is the one opacity token this file already has for "on screen but not the
@@ -428,6 +431,28 @@
 .browse-row:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: -2px; }
 
 
+/* At a tablet's width a message stands over the box list's foot while a sold row offers Undo (`kit.css`). In a tall
+   window the list ends above it, so it lies over no row. In a short one that left a single row, so there the list
+   keeps its height behind the message and scrolls further, and every row is a scroll away. The room holds a message
+   of three lines. */
+@media (min-width: 640px) and (max-width: 1023px) and (min-height: 841px) {
+  body:has([data-toasts-left]):has([data-toast]:not([data-leaving])):not(:has([role='dialog']))
+    .browse-body:not([data-rail='collapsed']) > .browse-map {
+    max-height: calc(100dvh - var(--browse-rail-rest, var(--bn-4)) - var(--bn-4) - var(--bn-10) - var(--bn-8));
+  }
+}
+@media (min-width: 640px) and (max-width: 1023px) and (max-height: 840px) {
+  body:has([data-toasts-left]):has([data-toast]:not([data-leaving])):not(:has([role='dialog'])) .browse-list { position: relative; }
+  /* Out of the flow: it lengthens the scroll and moves nothing. */
+  body:has([data-toasts-left]):has([data-toast]:not([data-leaving])):not(:has([role='dialog'])) .browse-list::after {
+    content: '';
+    position: absolute;
+    width: 1px;
+    height: calc(var(--bn-10) + var(--bn-8));
+    visibility: hidden;
+  }
+}
+
 /* ---- the pane ---- */
 .browse-side {
   display: flex;
@@ -490,13 +515,17 @@
 /* THE NUMBER NEVER CLIPS: it is not a clipped cell, so its track cannot shrink below its digits. */
 .browse-hero-parts > .browse-hero-number { overflow: visible; text-overflow: clip; }
 .browse-hero-sub > .bn-pill-outline { flex: 0 1 auto; min-width: 0; overflow: hidden; }
-/* A moved card's old place takes a second line in place of cutting its set and game: the head says `moved` from its
-   first paint and nothing lands later, so the line moves nothing. Inventory's pane only. */
-.browse-side .browse-hero-sub.is-moved { flex-wrap: wrap; }
+/* THE LINE THAT IS READ WHOLE (`CardHeroHead`): it wraps, and its set and game wrap with it, in place of an ellipsis.
+   Each fact's dot ends it (`.bn-dotline`), so a wrapped line never starts with one. Inventory's pane only. */
+.browse-side .browse-hero-sub.is-whole { flex-wrap: wrap; }
+.browse-side .browse-hero-sub.is-whole > .browse-hero-parts { display: flex; flex-shrink: 1; min-width: 0; gap: var(--bn-1) var(--bn-2); }
+.browse-side .browse-hero-sub.is-whole > .browse-hero-parts > span { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.browse-side .browse-hero-sub.is-whole > .browse-hero-parts > span + span::before { content: none; }
 .browse-hero-parts > span + span::before { content: '·'; margin: 0 var(--bn-2); color: var(--bn-ink-4); }
 .browse-hero-number { font-family: var(--bn-font-mono); font-weight: 600; color: var(--bn-ink-2); }
 /* Side facts: history, quieter than the lead figures, equal to each other. */
 .browse-hero-side {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: var(--bn-1) var(--bn-5);
@@ -504,14 +533,15 @@
   font-size: var(--bn-fs-sm);
   color: var(--bn-ink-3);
 }
-.browse-hero-chip { position: relative; }
+/* A figure's text box hangs under its own figure, where `FigureChip` places it as it opens. A hidden box still counts
+   toward what the card panel can scroll, so until then it waits under the line's start, never wider than the line. */
 .browse-hero-chip-tip {
   position: absolute;
   inset-block-start: calc(100% + var(--bn-1));
   inset-inline-start: 0;
   z-index: 90;
   inline-size: max-content;
-  max-inline-size: 18rem;
+  max-inline-size: min(18rem, 100%);
   padding: var(--bn-1) var(--bn-2);
   border-radius: var(--bn-r-sm);
   background: var(--bn-ink);
@@ -522,12 +552,26 @@
   pointer-events: none;
 }
 .browse-hero-chip:hover .browse-hero-chip-tip,
-.browse-hero-chip:focus .browse-hero-chip-tip { visibility: visible; }
+.browse-hero-chip:focus .browse-hero-chip-tip {
+  inset-block-start: calc(var(--tip-top, 100%) + var(--bn-1));
+  inset-inline-start: var(--tip-left, 0);
+  visibility: visible;
+}
 .browse-hero-side b { color: var(--bn-ink); font-weight: 600; font-variant-numeric: tabular-nums; margin-left: var(--bn-1); }
 /* The two lead figures, equal weight, split by a hairline. */
 .browse-hero-lead { display: grid; grid-auto-flow: column; grid-auto-columns: auto; align-items: start; }
 .browse-hero-fig { display: flex; flex-direction: column; gap: var(--bn-0-5); min-width: 112px; }
 .browse-hero-fig + .browse-hero-fig { border-left: 1px solid var(--bn-line); padding-left: var(--bn-5); margin-left: var(--bn-5); }
+/* Re-Sort hangs under On Hand, in the room the taller Live figure leaves, so it holds no width and no height. Its
+   left padding is drawn outside the column, so its icon stands on the label's edge. */
+.browse-hero-fig-onhand { position: relative; }
+.browse-hero-rerank { position: absolute; top: 100%; left: calc(-1 * var(--bn-3)); }
+/* With no meter beside it there is no such room, and the press hung past the card head: it takes its own there. */
+.browse-hero-lead:not([data-metered]) > .browse-hero-fig-onhand:not(:only-child) > .browse-hero-rerank {
+  position: static;
+  align-self: flex-start;
+  margin-left: calc(-1 * var(--bn-3));
+}
 .browse-hero-fig-label { display: flex; align-items: center; gap: var(--bn-2); min-height: var(--bn-4); }
 .browse-hero-fig-label .bn-dot { width: 6px; height: 6px; }
 .browse-hero-fig-value {
@@ -586,9 +630,18 @@
     margin-top: var(--bn-2);
   }
   .browse-hero-side { order: 3; }
+  /* A card with no listing draws On Hand alone, with nothing below it in the head: Re-Sort stands beside the count. */
+  .browse-hero-fig-onhand:only-child .browse-hero-rerank { top: auto; bottom: 0; left: var(--bn-10); }
   .browse-hero-fig { min-width: 0; }
   .browse-hero-fig + .browse-hero-fig { padding-left: var(--bn-3); margin-left: var(--bn-3); }
   .browse-hero-fig-live { width: auto; }
+}
+/* With the box rail collapsed the pane is wider and still short of room for the name beside the figures, so they stand
+   under it. */
+@container pane (max-width: 760px) {
+  .browse-body[data-rail='collapsed'] .browse-hero-head { grid-template-columns: minmax(0, 1fr); }
+  .browse-body[data-rail='collapsed'] .browse-hero-lead { grid-auto-columns: minmax(min-content, 1fr); margin-top: var(--bn-2); }
+  .browse-body[data-rail='collapsed'] .browse-hero-fig { min-width: 0; }
 }
 .browse-queuechip { text-decoration: none; }
 .browse-queuechip:hover { text-decoration: none; filter: brightness(0.95); }
@@ -596,6 +649,7 @@
 
 /* ---- the printing chooser: name -> variant, one row per SKU a search answers with ---- */
 .browse-variants { display: flex; flex-direction: column; gap: var(--bn-3); padding: var(--bn-4); }
+.browse-variants-head { display: flex; align-items: center; justify-content: space-between; gap: var(--bn-3); }
 .browse-variants-lede { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
 .browse-variants-list {
   display: flex;
@@ -633,17 +687,14 @@
 .browse-variant-text { display: flex; flex-direction: column; gap: var(--bn-0-5); min-width: 0; }
 .browse-variant-name {
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .browse-variant-name.is-unnamed { color: var(--bn-ink-3); font-weight: 500; }
 .browse-variant-sub {
+  column-gap: var(--bn-2);
   font-size: var(--bn-fs-xs);
   color: var(--bn-ink-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .browse-variant-count {
   font-size: var(--bn-fs-xs);

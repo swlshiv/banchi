@@ -261,7 +261,7 @@ def check_worklist_carries_live_listings(checks: Checks) -> None:
                  `sold_here_at` is a decoy two days old with no sold card behind it: the sale
                  that counts is a sold CARD, so there is none and the suggestion stands.
       Dunsparce  two sold cards, 50 and 10 days ago. The NEWEST one counts: ten days unsold is
-                 under the 30-day trigger, so the row stays at its asking price. A sold event two
+                 under the 14-day trigger, so the row stays at its asking price. A sold event two
                  days old is a decoy: the last sale is the card state, never the event log.
       Reverse    live without a card here, first seen 5 days ago, asking at market: at its price.
     """
@@ -315,7 +315,7 @@ def check_worklist_carries_live_listings(checks: Checks) -> None:
                     "price": "2.50", "source": "Live", "reason": "",
                 },
                 "Dunsparce: the NEWEST sold card names the last sale (ten days ago, not fifty, and "
-                "not the two-day-old event), so under 30 days unsold it stays at its asking price",
+                "not the two-day-old event), so under 14 days unsold it stays at its asking price",
             )
             checks.equal(
                 _pinned(_live_row(payload, DUNSPARCE_REVERSE_SKU)),
@@ -1610,8 +1610,8 @@ def check_send_with_run_refuses_stale_readings(checks: Checks) -> None:
     """A send that NAMES A RUN refuses `readings_stale` too, the same as a zero-run send of the same row.
 
     `refresh_before_send` refreshes only the run's export, and that export is from today here, so it
-    does nothing. It never touches the market reading behind a kept suggestion. Dunsparce's reading
-    is yesterday's: the suggestion would go out at a price from an earlier day's market.
+    does nothing.
+    Dunsparce's reading is yesterday's: the suggestion would go out at a price from an earlier day's market.
     """
     checks.note("")
     checks.note("SEND WITH A RUN, STALE READINGS — a suggestion from an earlier day's reading is refused")

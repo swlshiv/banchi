@@ -538,7 +538,7 @@ test('collapsing the sidebar moves nothing sideways off its spine', async ({ pag
  * against.
  *
  * BOTH RAILS, BECAUSE THE DEFECT EXISTED TWICE. `App.css` rails the shell two ways — `data-rail`
- * above 1023px and a media query at 768-1023px that has no `data-rail` at all — and the second
+ * above 1023px and a media query at 640-1023px that has no `data-rail` at all — and the second
  * block is a deliberate copy of the first, so it carried a deliberate copy of both bugs. A test
  * that looked only at 1440 would have passed over half the fix.
  *
@@ -554,7 +554,7 @@ for (const rail of [
     await setViewport(page, { width: rail.width, height: 900 })
     await page.goto('/')
     // THE PRODUCT'S OWN AFFORDANCE, AND WAITED FOR RATHER THAN FIRED AT. Above 1023px the rail is
-    // `data-rail` and the brand IS the toggle; at 768-1023 the media query has already railed the
+    // `data-rail` and the brand IS the toggle; at 640-1023 the media query has already railed the
     // shell and that control is an <a>, so there is nothing to press. Pressing ⌘. here instead
     // raced the mount and measured the OPEN sidebar — caught by this test's own `one glyph per
     // row` arm reporting `2 at 33, 204`, which is the expanded column, not the rail.

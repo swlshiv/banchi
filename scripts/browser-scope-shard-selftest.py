@@ -20,6 +20,10 @@ WHAT THIS PROVES, on the plan the browser matrix reads (`plan_shards`, `shard`, 
   declares. Every other spec runs once, whole. With no `checks.yml` there is no shard count, so nothing is cut.
 - `draft-shards` picks the specs a diff adds or changes, writes them to GITHUB_OUTPUT, and exits 1 with no
   `shards=` line when git cannot make the diff.
+- `file_imports` reads an import that follows a `/*` held by a `//` comment, a string or a template literal.
+- `drift_warning` names the worst specs and the refresh command when the table's plan is far out of balance on the
+  measured times, and says nothing when it is close or the run is partial. `shard-drift` prints it as a
+  `::warning::` line and in the step summary, and exits 0.
 
 WHY THIS IS A FILE OF ITS OWN. The in-file `selftest` of `browser-scope.py` (a 70 s run) holds the older plan
 cases, and a test-author cannot edit that product file. This file loads the script beside it, so a checkout
@@ -35,6 +39,7 @@ import importlib.util
 import io
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -475,6 +480,235 @@ def draft_command() -> None:
             os.environ.update(saved_env)
 
 
+#: `(what holds the opener, file name, source)`. Every source imports `./kept` and ends in a `*/` that
+#: a wrongly opened block would run to.
+_OPENERS = (
+    ("a `//` comment holding `/*`", "line.ts",
+     "// covers scripts/*.mjs\nimport './kept'\n/* end */\n"),
+    ("a string holding `/*`", "string.ts",
+     "const glob = 'app/*'\nimport './kept'\n/* end */\n"),
+    ("a multi-line template literal holding `/*`", "template.ts",
+     "const help = `\n  // run scripts/*\n`\nimport './kept'\n/* end */\n"),
+    ("a `//` comment holding `/*` after a lone quote in JSX text", "quote.tsx",
+     "export const A = () => <p>Don't</p>\n// covers scripts/*.mjs\nimport './kept'\n/* end */\n"),
+)
+
+
+def import_scan() -> None:
+    print("\nan import is read past a comment opener, and never out of a comment")
+    with run_folder() as folder:
+        root = Path(folder).resolve()
+        for name in ("kept.ts", "dead.ts"):
+            (root / name).write_text("", encoding="utf-8")
+        real_root, bs.ROOT = bs.ROOT, root
+        try:
+            for what, name, source in _OPENERS:
+                (root / name).write_text(source, encoding="utf-8")
+                got = bs.file_imports(name)
+                ok(got == ["kept.ts"], f"{what}: the import after it is read (got {got})")
+            (root / "commented.ts").write_text(
+                "// import './dead'\n/*\nimport './dead'\n*/\nimport './kept'\n", encoding="utf-8")
+            got = bs.file_imports("commented.ts")
+            ok(got == ["kept.ts"], f"control: an import inside either comment kind is not read (got {got})")
+        finally:
+            bs.ROOT = real_root
+
+
+#: Two real tables, as `spec old new` seconds: `old` is a table that went stale, and `new` is
+#: the median of eight merge-queue runs. `-` is a spec the old table lacks. A snapshot, not a copy of
+#: `browser-spec-times.json`: a later refresh of that file leaves it as it is.
+_DRIFT_ROWS = """
+absent-photo 19.2 20.2
+boxmap 164.9 251.3
+brand 44.8 47.2
+button-stack 11.9 14.9
+capture-changed-elsewhere 16.9 27.2
+capture-claims 177.6 243.9
+capture-freeze 853.6 972.5
+capture-section 874.7 1722.6
+capture-undo 422.2 450.9
+capture-width 26.6 26.8
+card-variants 40.9 41.2
+codes - 48.9
+confirm-identity 26.1 26.0
+copy-checks 86.1 87.0
+correct-answer 17.1 26.7
+cursor 27.9 31.3
+deleted-boxes 38.5 53.0
+demo-coverage 0.0 0.0
+did-you-mean-coverage 0.6 0.5
+dispenser 370.5 539.1
+empty-section 6.8 7.9
+filter-standard 6.8 7.8
+filters 39.6 40.8
+fulfillment 979.2 1118.8
+gallery 298.9 1431.1
+history-float 517.9 709.4
+home-deck 13.5 9.9
+home-history 15.2 14.9
+home 120.8 161.8
+icon-button 50.0 58.0
+inventory-changed-elsewhere 42.5 89.4
+inventory-neighbor-side 1.8 2.1
+inventory-position 0.8 0.6
+inventory-sets 80.4 111.7
+inventory 1628.1 2417.8
+kit-data 24.5 23.5
+live-reconcile 93.6 129.0
+locating 20.8 27.2
+match 5.0 5.2
+money 1.1 1.2
+motion-live 5.3 5.8
+motion-theme-flash 6.3 7.3
+motion 0.1 0.5
+nav 94.3 153.5
+order-walk 500.7 835.6
+orders 972.2 1205.9
+page-edge 15.3 14.2
+phone 0.0 0.0
+photo-cache 9.4 10.3
+pricing-markdown 299.7 751.2
+pricing 1970.0 3563.8
+product-history 92.2 87.7
+request-budget 187.5 188.9
+revenue-math 2.2 2.2
+revenue 202.1 275.0
+review 643.8 970.7
+run-panel 761.5 1330.8
+scaffold 80.8 84.2
+search-card-pick 71.6 92.2
+section-ruler 80.8 84.2
+shipping-width 40.0 49.8
+shipping 146.8 180.8
+slabs 263.1 262.9
+stability 648.9 617.7
+status-busy 2.7 3.5
+text-checks 16.4 17.8
+theme-contrast 41.7 174.1
+themes 26.1 25.1
+wide 17.1 24.1
+"""
+
+
+def drift_tables() -> Tuple[dict, dict]:
+    old, new = {}, {}
+    for row in _DRIFT_ROWS.split("\n"):
+        if row:
+            name, was, now = row.split()
+            new[f"{name}.spec.ts"] = float(now)
+            if was != "-":
+                old[f"{name}.spec.ts"] = float(was)
+    return old, new
+
+
+def drift_cases() -> None:
+    """`drift_warning(specs, table, measured, shards)` is "" or the text of the warning. The specs are stand-ins
+    with two tests each, so a real spec file that changes moves no verdict."""
+    print("\na run says when the times table is far from what it measured")
+    warn = getattr(bs, "drift_warning", lambda *_: "")  # absent: every "must warn" case fails on its assert
+    old, new = drift_tables()
+    command = "scripts/browser-scope.py shard-refresh --write"
+    with run_folder() as folder:
+        specs = [f"app/tests/{name}" for name in sorted(new)]
+        (folder / "app" / "tests").mkdir(parents=True)
+        for spec in specs:
+            (folder / spec).write_text("test('a', f)\ntest('b', f)\n", encoding="utf-8")
+        real_root, bs.ROOT = bs.ROOT, folder
+        try:
+            stale = bs.plan_shards(specs, SHARDS, old)
+            cost = bs.spec_cost(specs, new)
+            planned = max(sum(cost[s] for s in p.specs) / (p.part[1] if p.part else 1) for p in stale)
+            best = max(p.load for p in bs.plan_shards(specs, SHARDS, new))
+            ok(planned > 1.25 * best and "codes.spec.ts" not in old,
+               f"scope: the stale table plans a slowest shard of {planned:.0f}s where {best:.0f}s is possible")
+            said = warn(specs, old, new, SHARDS)
+            ok(command in said, f"the stale table warns and prints the refresh command: {said!r}")
+            ok("pricing.spec.ts" in said and "gallery.spec.ts" in said,
+               f"the stale table's warning names the two specs that moved most: {said!r}")
+            ok("brand.spec.ts" not in said, f"the warning names the worst specs, not every spec: {said!r}")
+
+            got = warn(specs, new, new, SHARDS)
+            ok(got == "", f"the refreshed table says nothing: {got!r}")
+            for seed in range(20):
+                rng = random.Random(seed)
+                noisy = {name: secs * rng.uniform(0.9, 1.1) for name, secs in new.items()}
+                got = warn(specs, new, noisy, SHARDS)
+                if got:
+                    break
+            ok(got == "", f"run-to-run noise of 10% per spec says nothing (seed {seed}): {got!r}")
+            got = warn(specs, new, {name: secs * 1.5 for name, secs in new.items()}, SHARDS)
+            ok(got == "", f"a runner half as fast again on every spec moves no shard, so it says nothing: {got!r}")
+            lacks = {name: secs for name, secs in new.items() if name != "codes.spec.ts"}
+            got = warn(specs, lacks, new, SHARDS)
+            ok(got == "", f"one small spec the table lacks says nothing: {got!r}")
+
+            # both read the stale table, so a function that ignores what is absent would warn
+            lost = {Path(s).name for s in stale[-1].specs}
+            got = warn(specs, old, {n: v for n, v in new.items() if n not in lost}, SHARDS)
+            ok(bool(lost) and got == "", f"a run with one shard's specs absent says nothing: {got!r}")
+            few = {name: new[name] for name in ("pricing.spec.ts", "gallery.spec.ts", "brand.spec.ts")}
+            got = warn(specs, old, few, SHARDS)
+            ok(got == "", f"a run of three specs says nothing: {got!r}")
+        finally:
+            bs.ROOT = real_root
+
+
+def drift_command(specs) -> None:
+    """`shard-drift FILE...` reads one run's files, laid out as `design-check-times-N/design-check.json`."""
+    print("\nshard-drift warns in the log and the step summary, and never fails the run")
+    table = {Path(s).name: 100.0 for s in specs}
+    moved = ("brand.spec.ts", "cursor.spec.ts", "scaffold.spec.ts")
+    ok(all(name in table for name in moved), "scope: the three specs that move are specs of this checkout")
+    drifted = {**table, **{name: 2000.0 for name in moved}}
+    saved, summary_was = bs.SPEC_TIMES, os.environ.get("GITHUB_STEP_SUMMARY")
+    with run_folder() as folder:
+        bs.SPEC_TIMES = folder / "times.json"
+        bs.SPEC_TIMES.write_text(json.dumps(table), encoding="utf-8")
+
+        def drift(name: str, measured: dict, without: int = 0) -> Tuple[object, str, str]:
+            plan = bs.plan_shards(specs, SHARDS, table)
+            files = []
+            for n, leg in enumerate(plan, 1):
+                if n == without:
+                    continue
+                parts = leg.part[1] if leg.part else 1
+                secs = {Path(s).name: measured[Path(s).name] / parts for s in leg.specs}
+                path = folder / name / f"design-check-times-{n}" / "design-check.json"
+                path.parent.mkdir(parents=True)
+                path.write_text(json.dumps({"status": "passed", "fileSeconds": secs}), encoding="utf-8")
+                files.append(str(path))
+            summary = folder / f"{name}.md"
+            summary.write_text("", encoding="utf-8")
+            os.environ["GITHUB_STEP_SUMMARY"] = str(summary)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                try:
+                    rc = bs.main(["shard-drift", *files])
+                except SystemExit as stop:
+                    rc = stop.code
+            return rc, out.getvalue(), summary.read_text(encoding="utf-8")
+
+        try:
+            rc, out, summary = drift("far", drifted)
+            notes = [line for line in out.splitlines() if line.startswith("::warning")]
+            ok(rc == 0, f"a table far off exits 0: {rc!r}")
+            ok(len(notes) == 1 and "shard-refresh --write" in notes[0] and all(n in notes[0] for n in moved),
+               f"a table far off prints one ::warning:: line with the specs and the command: {out!r}")
+            ok("shard-refresh --write" in summary and all(n in summary for n in moved),
+               f"the step summary holds the specs and the command: {summary!r}")
+            ok(json.loads(bs.SPEC_TIMES.read_text(encoding="utf-8")) == table, "the command writes no table")
+            for name, measured, without in (("close", table, 0), ("partial", drifted, SHARDS)):
+                rc, out, summary = drift(name, measured, without)
+                ok(rc == 0 and "::warning" not in out and "shard-refresh" not in summary,
+                   f"{name} run: exit 0 and no warning: {rc!r} {out!r} {summary!r}")
+        finally:
+            bs.SPEC_TIMES = saved
+            if summary_was is None:
+                os.environ.pop("GITHUB_STEP_SUMMARY", None)
+            else:
+                os.environ["GITHUB_STEP_SUMMARY"] = summary_was
+
+
 def main() -> int:
     times, specs = bs.load_spec_times(), bs.all_specs()
     print("browser-scope shard plan self-test\n" + "=" * 72)
@@ -487,6 +721,9 @@ def main() -> int:
     draft_parts(times, specs)
     draft_shard_count()
     draft_command()
+    import_scan()
+    drift_cases()
+    drift_command(specs)
     print()
     if FAILURES:
         print(f"{len(FAILURES)} failed")

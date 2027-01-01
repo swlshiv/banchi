@@ -5,7 +5,7 @@ import { Icon } from './Icon'
 import { Button, FailureNotice, IconButton, Pill } from './index'
 import { Popover, Sheet } from './overlay'
 import { atRest, restPicks } from './viewState'
-import { Count, FilterChips, FilterCount, SortControl, type FilterFacet, type FilterValue, type SortOption, type SortValue } from './data'
+import { Count, FilterChips, FilterCount, SortControl, countText, type FilterFacet, type FilterValue, type SortOption, type SortValue } from './data'
 import { SearchField } from '../SearchField'
 import './filters.css'
 
@@ -75,6 +75,8 @@ export type FilterBarHide = {
   readonly onChange: (next: boolean) => void
   readonly label: string
   readonly count?: number
+  /** There is nothing this could hide (`HideToggle`'s `empty`). */
+  readonly empty?: boolean
   /** The screen's resting state. Hide sold is ON at rest (D132), so its badge, its Clear and
    *  the count line's "filtered by" words all skip it while it stays `true`: only a change from
    *  this value is marked. Default `false`. */
@@ -88,10 +90,28 @@ export type FilterBarCount = {
   /** The caller already says the total elsewhere (the search placeholder): draw the line only
    *  once something narrows the list, where it carries the "filtered by" words and the clear. */
   readonly quietAtRest?: boolean
+  /** A screen whose narrow column (under 560px) has no room for the line leaves it out there. A line that holds rows
+   *  back (`aside`), or has shown them, is drawn at every width: it holds the only press for them. */
+  readonly wideOnly?: boolean
+  /** A screen whose line can be long passes this: in a column under 1100px the line takes a row of its own. Decide it
+   *  from the list's data, not from the view's picks, so a press never moves the row. */
+  readonly ownRow?: boolean
   /** The one card a multi-card search is narrowed to (`FilterCount`'s `card`). While set, the
    *  line leads with the card, the typed search text drops out of its "filtered by" words
    *  (the card stands for it), and Show All (`onShowAll`) takes Clear's place. */
   readonly card?: { readonly name: string; readonly onShowAll: () => void }
+  /** Rows the resting view leaves out that no facet names; `count` is how many, shown or not, and 0 draws nothing
+   *  (a screen whose empty state says them passes it). While they are left out, the line says `count` and `words`
+   *  after "N of M" and draws `press`, which shows them. Once `shown`, `undo` stands in that place and leaves them out
+   *  again, as Clear does. The line keeps the room of the first sentence, so a second press at the same point works. */
+  readonly aside?: {
+    readonly count: number
+    readonly words: string
+    readonly press: string
+    readonly undo: string
+    readonly shown: boolean
+    readonly onChange: (shown: boolean) => void
+  }
   /** Ask which card (`FilterCount`'s `onAsk`). Pass it only while the search matches several. */
   readonly onAsk?: () => void
   /** The count line's element: the anchor of a panel opened under it. */
@@ -174,7 +194,7 @@ function FiltersAndSort<K extends string>({
       {facets.length > 0 ? <FilterChips facets={facets} value={value} onChange={onChange} label={label} /> : null}
       {sort === undefined ? null : <SortControl options={sort.options} value={sort.value} onChange={sort.onChange} label={sort.label} />}
       {hide.map((one) => (
-        <HideToggle key={one.label} checked={one.checked} onChange={one.onChange} count={one.count}>
+        <HideToggle key={one.label} checked={one.checked} onChange={one.onChange} count={one.count} empty={one.empty}>
           {one.label}
         </HideToggle>
       ))}
@@ -220,15 +240,27 @@ export function FilterBar<K extends string = string>({
     ...(typed === '' ? [] : [`“${typed}”`]),
     ...hides.filter((one) => one.checked && !(one.defaultChecked ?? false) && (one.count ?? 1) > 0).map((one) => one.label),
   ]
+  const aside = count.aside
+  const leftOut = aside !== undefined && !aside.shown && aside.count > 0 ? aside : null
+  const offer =
+    aside === undefined || aside.count === 0
+      ? undefined
+      : {
+          label: aside.shown ? aside.undo : aside.press,
+          onPress: () => aside.onChange(!aside.shown),
+          held: { shown: count.shown - (aside.shown ? aside.count : 0), also: `${countText(aside.count)} ${aside.words}` },
+        }
+  const omitNarrow = count.wideOnly === true && leftOut === null && aside?.shown !== true
   const clearable = active > 0 || typed !== '' || hideMoved
   const clearAll = () => {
     onChange(Object.fromEntries(facets.map((facet) => [facet.key, restPicks(facet)])))
     if (typed !== '') search?.onChange('')
     for (const one of hidesMoved) one.onChange(one.defaultChecked ?? false)
+    if (aside?.shown === true) aside.onChange(false)
   }
 
   return (
-    <div className={['bn-filterbar', className].filter(Boolean).join(' ')} data-bn-filterbar>
+    <div className={['bn-filterbar', count.ownRow === true ? 'bn-filterbar-countrow' : null, className].filter(Boolean).join(' ')} data-bn-filterbar>
       <div className="bn-filterbar-controls">
         {search === undefined && beside === undefined ? null : (
           <div className="bn-filterbar-lead">
@@ -298,7 +330,7 @@ export function FilterBar<K extends string = string>({
         <FailureNotice failure={search.failure} title="The search did not answer." onRetry={search.onRetry} retryLabel="Try Again" compact />
       )}
 
-      {count.quietAtRest === true && words.length === 0 && count.shown === count.total ? null : (
+      {count.quietAtRest === true && words.length === 0 && offer === undefined && count.shown === count.total ? null : (
         <FilterCount
           shown={count.shown}
           total={count.total}
@@ -308,7 +340,10 @@ export function FilterBar<K extends string = string>({
           card={count.card?.name}
           onShowAll={count.card?.onShowAll}
           onAsk={count.onAsk}
+          also={leftOut === null ? undefined : `${countText(leftOut.count)} ${leftOut.words}`}
+          offer={offer}
           lineRef={count.lineRef}
+          className={omitNarrow ? 'bn-filtercount-wideonly' : undefined}
         />
       )}
     </div>
@@ -331,6 +366,7 @@ export function HideToggle({
   checked,
   onChange,
   count,
+  empty,
   note,
   block,
   children,
@@ -339,8 +375,12 @@ export function HideToggle({
   readonly checked: boolean
   readonly onChange: (next: boolean) => void
   /** How many rows this hides, drawn on the control itself (FLT-16: "with no count" was the
-   *  defect on Orders' checkbox). A zero is drawn. Omit only when the count is not yet known. */
+   *  defect on Orders' checkbox). Omit when the count is not yet known, or when a zero would say nothing beside a
+   *  press that still hides rows elsewhere. */
   readonly count?: number
+  /** There is nothing this could hide: it stands off, says so and draws no figure. A caller whose `count` is the rows
+   *  hidden right now says this itself, since that count can be zero with rows still to hide. */
+  readonly empty?: boolean
   /** Words at the row's end, where a bare count does not say what the press does. */
   readonly note?: ReactNode
   /** A row of a list: the whole width, the words at its start, a long one cut with the whole in the title. */
@@ -348,19 +388,29 @@ export function HideToggle({
   readonly children: ReactNode
   readonly className?: string
 }) {
+  const why = useId()
+  const nothing = empty ?? (count === 0 && !checked)
   return (
     <button
       type="button"
       className={['bn-hidetoggle', block === true ? 'bn-hidetoggle-block' : '', className].filter(Boolean).join(' ')}
       title={block === true && typeof children === 'string' ? children : undefined}
-      aria-pressed={checked}
+      aria-pressed={nothing ? false : checked}
+      aria-describedby={nothing ? why : undefined}
+      disabled={nothing}
       onClick={() => onChange(!checked)}
     >
       <span className="bn-hidetoggle-mark" aria-hidden="true">
         <Icon name="check" size={11} strokeWidth={3} />
       </span>
       <span className="bn-hidetoggle-label">{children}</span>
-      {count === undefined ? null : <span className="bn-hidetoggle-count bn-live-count">{Number.isFinite(count) ? Math.round(count).toLocaleString('en-US') : '—'}</span>}
+      {nothing || count === undefined ? null : <span className="bn-hidetoggle-count bn-live-count">{Number.isFinite(count) ? Math.round(count).toLocaleString('en-US') : '—'}</span>}
+      {/* The description, and out of the name: the toggle is still called by its own words. */}
+      {nothing ? (
+        <span className="bn-hidetoggle-why" id={why} aria-hidden="true">
+          Nothing to hide
+        </span>
+      ) : null}
       {note === undefined ? null : <span className="bn-hidetoggle-note">{note}</span>}
     </button>
   )

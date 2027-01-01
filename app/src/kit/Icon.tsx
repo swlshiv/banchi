@@ -45,7 +45,8 @@ const PATHS = {
   download: 'M12 4v12 M7 11l5 5 5-5 M4 20h16',
   keyboard: 'M3 6h18v12H3z M7 10h.01 M11 10h.01 M15 10h.01 M7 14h10',
   settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
-  more: 'M5 12h.01 M12 12h.01 M19 12h.01',
+  /* Three small rings, not zero-length dots: a dot as thin as the stroke is too faint to read at 16px. */
+  more: 'M5 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2z M12 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2z M19 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2z',
   menu: 'M4 7h16 M4 12h16 M4 17h16',
   sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4',
   moon: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z',
@@ -77,6 +78,11 @@ const PATHS = {
   flag: 'M5.8 21V4 M5.8 4h12l-2 4 2 4H5.8',
   filter: 'M3 5h18l-7 8v6l-4 2v-8z',
   columns: 'M4 4h16v16H4z M12 4v16',
+  /* A window with a narrow left column: the side panel a press folds away or brings back. Not a chevron, which reads
+     as Back. */
+  panelLeft: 'M4 5h16v14H4z M9 5v14 M5.5 8.5h2 M5.5 11.5h2',
+  /* Three sliders: the facts about a card that a person sets by hand. */
+  sliders: 'M4 7h10 M18 7h2 M16 5v4 M4 17h4 M12 17h8 M10 15v4',
   external: 'M13.6 4.4h6v6 M19.6 4.4l-9 9 M18.6 14.4v5H4.6V5.4h5',
   copy: 'M9 9h11v11H9z M5 15H4V4h11v1',
   circle: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
@@ -175,6 +181,8 @@ export const ICON_MEANINGS: Partial<Record<keyof typeof PATHS, string>> = {
   unlock: 'Release a held price',
   eye: 'Reveal what is hidden',
   chevronLeft: 'The previous item',
+  panelLeft: 'Collapse or expand a side panel',
+  sliders: 'Set the claims on cards',
   chevronRight: 'The next item, or open this row',
   chevronUp: 'Collapse',
   chevronDown: 'Expand',

@@ -2,7 +2,7 @@
 // Governs: D313, D252
 import { test, expect, type Page } from '@playwright/test'
 import { settleFonts } from './fontsReady'
-import { sealEveryTest } from './shell'
+import { openDetails, sealEveryTest } from './shell'
 import { whatMoved, settled } from './motionSettled'
 
 /* THE CONFIRM CONTROL — identity-follows-sku.md §8.1, the sibling `correct-answer.spec.ts`
@@ -42,6 +42,7 @@ const VIEW_ROUTE = '/#/inventory'
 const CARD = {
   box: 2,
   index: 1,
+  cid: 'held-cid',
   label: 'Box 2 · Section 1 · Card 1',
   section: 1,
   card: 1,
@@ -247,6 +248,7 @@ async function open(page: Page, card: Record<string, unknown> = CARD): Promise<v
   await page.goto(VIEW_ROUTE)
   await settleFonts(page)
   await expect(page.locator('.browse-hero-name')).toHaveText(card.name as string)
+  await openDetails(page)
 }
 
 sealEveryTest()
@@ -278,9 +280,9 @@ test('the confirm control is reachable on #/inventory for a held card, and its u
   await rightCard.click()
 
   await expect.poll(() => confirmed).not.toBeNull()
-  // NEVER TAKES A `sku` — the listing already on the card is what gets confirmed (§8.1). The card
-  // carries no cid in this fixture, so the aim is the empty one `cardAim` sends for it.
-  expect((confirmed as unknown as { body: Record<string, unknown> }).body).toEqual({ cid: '' })
+  // NEVER TAKES A `sku` — the listing already on the card is what gets confirmed (§8.1). The write
+  // names the card on screen by its `cid`.
+  expect((confirmed as unknown as { body: Record<string, unknown> }).body).toEqual({ cid: 'held-cid' })
 
   const toast = page.locator('.bn-toast', { hasText: 'Listing confirmed' })
   await expect(toast).toBeVisible()

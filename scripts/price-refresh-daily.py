@@ -52,7 +52,8 @@ import sys
 import time
 from pathlib import Path
 
-import launchagent  # scripts/launchagent.py, the shared installer
+import launchagent  # scripts/launchagent.py, the shared installer; it puts the repo root on the path
+from store import records
 
 LOCK_WAIT_S = 30 * 60  # how long the sweep waits for a server refresh to end before it skips tonight
 LOCK_POLL_S = 30
@@ -64,13 +65,11 @@ REFRESH_STEPS = ("listings", "catalog", "join", "history")
 HERE = Path(__file__).resolve()
 ROOT = HERE.parent.parent
 LABEL = "com.banchi.price-refresh-daily"
-LOG = launchagent.machine_dir() / "price-refresh-daily.log"
+LOG = launchagent.machine_dir() / records.PRICE_JOB_LOG
 
 
 def log(verdict):
-    LOG.parent.mkdir(parents=True, exist_ok=True)
-    with open(LOG, "a") as f:
-        f.write("%s %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"), verdict))
+    records.append(LOG, "%s %s" % (time.strftime("%Y-%m-%dT%H:%M:%S"), verdict))
     print(verdict)
 
 

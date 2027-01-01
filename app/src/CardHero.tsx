@@ -33,8 +33,8 @@
  *
  * `CardDetailsSection` IS MOVED WHOLE — `BoxBrowse.tsx`'s own `<details className="bn-panel
  * browse-details">` block, unchanged, now owning its own open/closed state instead of reading
- * it off `BoxBrowse.tsx`'s local `detailsOpen` — the same default (open unless `phone`) and
- * the same manual-wins-until-toggled behaviour, just kept inside the component that draws it.
+ * it off `BoxBrowse.tsx`'s local `detailsOpen`. The fold starts shut, since it repeats the head
+ * and holds a run id, and a toggle stands until the screen goes.
  */
 
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
@@ -349,13 +349,38 @@ export function factGroupsOf(
 /* -------------------------------------------------------------------------- the hero head */
 
 /** A side figure with a text box that opens on hover and on keyboard focus (Escape closes it). The box is
- *  `visibility`-toggled in CSS, so it holds its room and moves nothing (D313). */
+ *  `visibility`-toggled in CSS, so it holds its room and moves nothing (D313). It hangs under its own figure, inside
+ *  the card panel. */
 function FigureChip({ tip, children }: { readonly tip: string; readonly children: ReactNode }) {
   const id = useId()
+  const box = useRef<HTMLSpanElement>(null)
+  /* Measured as the box opens: the line of figures wraps, so only the drawn figure says where the box fits. */
+  const place = (chip: HTMLElement) => {
+    const panel = chip.closest<HTMLElement>('.browse-card')
+    const line = chip.offsetParent
+    if (panel === null || line === null || box.current === null) return
+    const start = panel.getBoundingClientRect().left + panel.clientLeft
+    const end = start + panel.clientWidth
+    const at = chip.getBoundingClientRect()
+    const wide = box.current.getBoundingClientRect().width
+    /* Starting on the figure, else centered on it, else ending on it. */
+    const fits = [at.left, at.left + (at.width - wide) / 2, at.right - wide].find((left) => left >= start && left + wide <= end)
+    const left = fits ?? Math.max(start, Math.min(at.left, end - wide))
+    const from = line.getBoundingClientRect()
+    chip.style.setProperty('--tip-left', `${left - from.left}px`)
+    chip.style.setProperty('--tip-top', `${at.bottom - from.top}px`)
+  }
   return (
-    <span className="browse-hero-chip" tabIndex={0} aria-describedby={id} onKeyDown={(e) => e.key === 'Escape' && e.currentTarget.blur()}>
+    <span
+      className="browse-hero-chip"
+      tabIndex={0}
+      aria-describedby={id}
+      onMouseEnter={(e) => place(e.currentTarget)}
+      onFocus={(e) => place(e.currentTarget)}
+      onKeyDown={(e) => e.key === 'Escape' && e.currentTarget.blur()}
+    >
       {children}
-      <span id={id} role="tooltip" className="browse-hero-chip-tip">
+      <span ref={box} id={id} role="tooltip" className="browse-hero-chip-tip">
         {tip}
       </span>
     </span>
@@ -379,7 +404,7 @@ export type HeroFigures = {
    *  already reads "On Hand", so the "Captured" chip, which counts sold copies too, is not drawn.
    *  Omitted, `group.copies` holds every copy and the chip reads "Captured" (Inventory). */
   readonly onHandOnly?: boolean
-  /** Re-sort button beside Actions. `say` is null while the order is current, which draws nothing.
+  /** Re-sort button under On Hand. `say` is null while the order is current, which draws nothing.
    *  Omitted on `#/orders`. */
   readonly rerank?: { readonly say: string | null; readonly onRerank: () => void }
 }
@@ -478,13 +503,30 @@ function HeroLead({ figures, market, marketUnread }: { readonly figures: HeroFig
       : 'bn-dot bn-dot-live bn-dot-still'
   const ago = relativeDateShort(listedAt)
   const over = cap === null ? 0 : live - cap
+  const metered = listing && cap !== null && cap > 0
   return (
-    <div className="browse-hero-lead">
-      <div className="browse-hero-fig">
+    <div className="browse-hero-lead" data-metered={metered ? '' : undefined}>
+      <div className="browse-hero-fig browse-hero-fig-onhand">
         <span className="browse-hero-fig-label">
           <span className="bn-label">On Hand</span>
         </span>
         <span className="browse-hero-fig-value">{group.on_hand}</span>
+        {/* RE-SORT stands under On Hand, out of the flow: it takes no width from the card's name, and its arrival
+            moves nothing (D313). It says its word, since a bare ring reads as a reload. Shown only while the order
+            is stale; the staleness sentence is its tooltip and accessible name. */}
+        {figures.rerank?.say == null ? null : (
+          <Button
+            variant="ghost"
+            size="sm"
+            icon="refresh"
+            className="browse-hero-rerank"
+            title={figures.rerank.say}
+            aria-label={`${figures.rerank.say}. Re-Sort`}
+            onClick={figures.rerank.onRerank}
+          >
+            Re-Sort
+          </Button>
+        )}
       </div>
       {listing ? (
         <div
@@ -504,7 +546,7 @@ function HeroLead({ figures, market, marketUnread }: { readonly figures: HeroFig
             <span className="browse-hero-age">{read ? ago : 'not read'}</span>
           </span>
           <span className="browse-hero-fig-value">{read ? live : '—'}</span>
-          {cap === null || cap <= 0 ? null : (
+          {!metered ? null : (
             <Meter
               cells={cap}
               filled={live}
@@ -618,7 +660,10 @@ export function CardHeroHead({
   marketUnread = null,
   standDown,
   finish,
+  wraps = false,
 }: {
+  /** The pane lets the meta line take a second line (`#/inventory`'s). `#/orders` keeps its two fixed lines. */
+  readonly wraps?: boolean
   /** The SKU's finish, where the card's own route sends none (`finishWords`). */
   readonly finish?: string | null
   /** What a Bring Back press learned (`useStandDown`). It takes the "Closed on Review" pill down before the next read. */
@@ -644,6 +689,13 @@ export function CardHeroHead({
 }) {
   const name = nameOf(card)
   const number = numberCell(card)
+  /* Whether the card had already left when this pane first drew it. A sale under the person's press is not that. */
+  const place = `${card.box}/${card.index}`
+  const [arrived, setArrived] = useState({ place, gone: card.state !== IDENTIFIED })
+  if (arrived.place !== place) setArrived({ place, gone: card.state !== IDENTIFIED })
+  /* In a pane that wraps, the line wraps in place of cutting its set and game where nothing lands on it later (D313):
+     beside the printings chip, and on a card that had left when the pane drew it. A moved card says so from its first paint. */
+  const whole = wraps && (preChips != null || arrived.gone || card.state === 'moved')
   /* The catalog's set first: a correction moves it and never the set hint typed at the shutter. */
   const heroParts = [number === 'none' ? null : number, card.set_name || card.set_hint, game].filter(
     (part): part is string => typeof part === 'string' && part !== '',
@@ -653,22 +705,12 @@ export function CardHeroHead({
       <div className="browse-hero-text">
         <div className="browse-hero-titlerow">
           <h2 className={name === null ? 'browse-hero-name is-unnamed' : 'browse-hero-name'}>{name ?? 'Not Identified Yet'}</h2>
-          {/* THE RE-SORT BUTTON sits beside Actions, the same IconButton at the same size, so the row's
-              height is the same with it or without it (D313). Shown only while the order is stale;
-              the staleness sentence is its tooltip and accessible name. */}
-          {/* ITS ROOM IS KEPT WHILE IT IS ABSENT (D313): the button mounts after a sale, and on a wide
-              face the name wrapped to a second line to make room, growing the hero. */}
-          {figures?.rerank?.say == null ? (
-            <span className="browse-hero-rerank-room" aria-hidden="true" style={{ inlineSize: 28, flex: 'none' }} />
-          ) : (
-            <IconButton icon="refresh" className="browse-hero-rerank" label={`${figures.rerank.say}. Re-rank`} onClick={figures.rerank.onRerank} />
-          )}
           {actions}
         </div>
         {/* THE META LINE: number, set, game, then rarity and finish as outline pills on the SAME
             line. No row holds rarity alone. The seam between the three facts is CSS (D218). */}
-        <p className={card.state === 'moved' ? 'browse-hero-sub is-moved' : 'browse-hero-sub'}>
-          <span className="browse-hero-parts" title={heroParts.join(', ')}>
+        <p className={whole ? 'browse-hero-sub is-whole' : 'browse-hero-sub'}>
+          <span className={whole ? 'browse-hero-parts bn-dotline' : 'browse-hero-parts'} title={heroParts.join(', ')}>
             {heroParts.map((part, i) => (
                 <span key={`${part}-${i}`} className={i === 0 && number !== 'none' ? 'browse-hero-number' : undefined}>
                   {part}
@@ -772,14 +814,16 @@ export type CardPaneProps = {
   readonly standDown?: StandDown
   /** The band's price read is asked again, for a caller that draws the same run's price read beside the pane. */
   readonly onMarketRetry?: () => void
-  /** A count the caller raises when it reads its own things again (Reread, a write). A failed price read is asked
+  /** A count the caller raises when it reads its own things again (Reload Card, a write). A failed price read is asked
    *  again with them. */
   readonly rereads?: number
   /** The `#/orders` walk's own: the SKU's finish, off the walk plan's take. */
   readonly finish?: string | null
+  /** Inventory's panes: the head's meta line may wrap (`CardHeroHead`). */
+  readonly wraps?: boolean
 }
 
-export function CardPane({ row, boxRows = [], game, dimmed = false, preChips, postChips, queued, actions, figures, figuresPending, figuresEmpty, figuresNote, photo, detail, standDown, onMarketRetry, rereads, finish }: CardPaneProps) {
+export function CardPane({ row, boxRows = [], game, dimmed = false, preChips, postChips, queued, actions, figures, figuresPending, figuresEmpty, figuresNote, photo, detail, standDown, onMarketRetry, rereads, finish, wraps }: CardPaneProps) {
   /* A PANE THAT DRAWS NO BAND FIGURES READS NO PRICE: its caller passes neither `figures` nor `figuresPending`
      (the deleted boxes). Inventory passes `figures` from the first paint, null until its search lands, so the
      read starts with the card. */
@@ -810,7 +854,7 @@ export function CardPane({ row, boxRows = [], game, dimmed = false, preChips, po
       data-dimmed={dimmed ? 'true' : undefined}
       inert={dimmed}
     >
-      <CardHeroHead card={row.card} game={game} preChips={preChips} postChips={postChips} actions={actions} figures={figures} figuresPending={figuresPending} figuresEmpty={figuresEmpty} figuresNote={figuresNote} market={market} marketUnread={marketUnread} standDown={standDown} finish={finish} />
+      <CardHeroHead card={row.card} game={game} preChips={preChips} postChips={postChips} actions={actions} figures={figures} figuresPending={figuresPending} figuresEmpty={figuresEmpty} figuresNote={figuresNote} market={market} marketUnread={marketUnread} standDown={standDown} finish={finish} wraps={wraps} />
       {queued}
       {/* `detail` IS THE COPIES COLUMN. `#/inventory` and the `#/orders` walk both pass it (the walk
           hands in its copy rows). A caller that omits it gets the head, the band and the photograph
@@ -993,9 +1037,9 @@ function ReclaimedPhoto({ row, stockImage }: { row: Row; stockImage: string | nu
   return (
     <div className="bn-photo browse-absent">
       <Icon name="check" size={28} />
-      <p>Photograph reclaimed after the sale — deleted on purpose, record kept.</p>
+      <p>Photograph deleted after the sale — on purpose, record kept.</p>
       <span className="browse-machine bn-facts">
-        <span>reclaimed {row.card.photo_reclaimed_at}</span>
+        <span>deleted {row.card.photo_reclaimed_at}</span>
         {row.card.photo_sha256 ? (
           <>
             {' '}
@@ -1115,8 +1159,8 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
 /* ----------------------------------------------------------------------------- the details */
 
 /** `identity · claims · provenance` — `BoxBrowse.tsx`'s own disclosure, moved whole. Owns its
- *  open/closed state (default open unless `phone`, same as before) rather than reading it off
- *  the caller, so both screens get the identical control with no prop to keep in step.
+ *  open/closed state (shut at first) rather than reading it off the caller, so both screens get
+ *  the identical control with no prop to keep in step.
  *
  *  `correctable` IS THE SCREEN'S OWN WORD, on the owner's ruling (D252):
  *  "Inventory only" — the listing-correction control shows on `#/inventory` and not on
@@ -1132,7 +1176,6 @@ export function CardDetailsSection({
   card,
   market,
   listings,
-  phone,
   boxes = [],
   correctable = false,
   standDown,
@@ -1141,14 +1184,12 @@ export function CardDetailsSection({
   readonly card: InventoryCard
   readonly market: MarketRead | undefined
   readonly listings: Readonly<Record<string, Listing>>
-  readonly phone: boolean
   readonly boxes?: readonly BoxRecord[]
   readonly correctable?: boolean
 }) {
-  const [openState, setOpenState] = useState<boolean | null>(null)
-  const open = openState ?? !phone
+  const [open, setOpen] = useState(false)
   return (
-    <details className="bn-panel browse-details" open={open} onToggle={(event) => setOpenState(event.currentTarget.open)}>
+    <details className="bn-panel browse-details" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="browse-details-summary">
         <Icon name="chevronRight" size={14} className="browse-details-chev" />
         <span className="bn-section-title">Details</span>
@@ -1518,9 +1559,8 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
           ) : (
             <div
               className="bn-panel card-correction-panel"
-              // `CatalogPanel`'s own copy promises `Esc` goes back — true on `#/review`, where
-              // the container already binds it, and not true here without this. Bound on the
-              // panel rather than the document, so it never reaches past this control.
+              // `Esc` closes the search, whose field holds the keys from its first frame. Bound on
+              // the panel rather than the document, so it never reaches past this control.
               onKeyDown={(event) => {
                 if (event.key === 'Escape') setOpen(false)
               }}
@@ -1538,6 +1578,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
                   onSearch={() => search(typed)}
                   onChoose={choose}
                   overruling
+                  takesFocus
                   busy={busy}
                 />
               </div>

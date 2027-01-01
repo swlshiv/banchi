@@ -22,6 +22,15 @@ ENGINE_MATCHER = "marqo-b"
 # run record carries it and `cli/resolve.py` reads it without importing the matcher.
 UNREAD_EMPTY_SLOT = "empty_slot"
 
+# A DARK PHOTOGRAPH IS RETIRED ONLY WHEN THE FREE READER'S BEST MATCH IS ALSO WEAK. Best raw cosine of
+# the seven empties is 0.2455 to 0.2841 over the whole Riftbound pool, promos included (`_whole_pool`;
+# the one pool the signal is read over). The lowest real photograph near the dark cut (p99 127 to 141) is 0.7211, and real cards
+# dimmed to p99 60 stay at 0.6373 or more. The line leans to the real-card side of the gap: a wrong
+# retirement is found from the store record only, a stuck empty only waits in the main queue.
+# It is also the line under which a queued card with a blank read name is offered no pick, which
+# `pipeline/join.py` reads without importing the matcher.
+EMPTY_SLOT_WEAK_COSINE = 0.40
+
 MODEL_FILENAME = "marqo-b-image.onnx"
 MODEL_SHA256 = "79bc0fec967bdbb695a082344a5c2b4dc8ca47f34e72bf32c90f2e99e455a003"
 MODEL_BYTES = 371_700_983

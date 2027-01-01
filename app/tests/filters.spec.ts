@@ -469,12 +469,13 @@ test.describe('HideToggle', () => {
     }
   })
 
-  test('its name keeps the count and says no state twice; a zero count is drawn', async ({ page }) => {
+  test('its name keeps the count and says no state twice; at zero it is off, says why and draws no figure', async ({ page }) => {
     await open(page, 1440)
     const toggles = page.locator('[data-specimen="HideToggle"] .bn-hidetoggle')
     await expect(toggles.nth(0)).toHaveAccessibleName('Hide sold 3')
-    await expect(toggles.nth(1)).toHaveAccessibleName('Hide never-seen SKUs 0')
-    await expect(toggles.nth(1).locator('.bn-hidetoggle-count')).toHaveText('0')
+    await expect.soft(toggles.nth(1).locator('.bn-hidetoggle-count'), 'a lone zero is drawn').toHaveCount(0)
+    await expect.soft(toggles.nth(1), 'a press that hides nothing is offered').toBeDisabled()
+    await expect(toggles.nth(1), 'nothing says why it is off').toHaveAccessibleDescription(/\w/)
   })
 
   test('one bar height: 34px on a desk, 40px or more at 390', async ({ page }) => {

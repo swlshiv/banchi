@@ -209,13 +209,12 @@ jobs:
                 "None edited, so no browser runner started." if os.environ["PICK"] == "success"
                 else "The pick of the specs failed, so no browser case ran.")
           if specs:
-              lines.extend(["The browser runners have no DejaVu fonts, which the full run installs, so a width or stability "
+              lines.extend(["The browser runners have no DejaVu fonts, which the full run draws with, so a width or stability "
                             "case can differ from the full run.", ""])
 
           LEFT_OUT = {
               "scripts/map-check-selftest.py": "needs a claude-settings checkout",
               "scripts/githooks-selftest.sh": "needs PIL and zxing-cpp in the runner's own python3, where the shared action installs nothing",
-              "scripts/worktree-provision-selftest.sh": "was red on a Mac, cannot pass on this runner (`cp -c` is macOS only), and is in no CI target",
           }
 
           def said_of(path):

@@ -4,7 +4,7 @@
 # the project would be built on top of — `make check` green means every check ran.
 
 .DEFAULT_GOAL := help
-.PHONY: map-check map-check-selftest help status restart-now map explain harness harness-1 harness-2 harness-3 harness-part check cid-selftest pricearchive-selftest archive-review-selftest holdings-selftest rosterholdings-selftest identity-checks-selftest price-postings-selftest product-history-selftest sku-number-contradictions-selftest cid-audit ignore-check docs-audit map-fix tests-page orient serve-scope serve-scope-selftest guard-scope guard-scope-selftest tests-for tests-for-selftest audit-self-test verdict-selftest githooks-selftest merge revert-guard revert-selftest decisions-selftest debts-selftest gates-selftest port-agreement set-hint-agreement readiness-agreement mutate-anchors mutate-guards screen-freshness screen-freshness-selftest sigil-check suite-lock-selftest browser-scope-selftest browser-scope-shard-selftest js-breakpoints-selftest subagent-override-selftest janitor-agent audit-history dev server screenshot design-check design-check-quiet long-sitting lint pytypes typecheck unit venv launch-config worktree-setup worktree-create-selftest session-teardown-selftest hooks up down launch-agent demo demo-photos demo-mirror demo-mirror-agent price-refresh price-refresh-agent backup backup-agent demo-mirror-daily-selftest demo-mirror-daily-photos-selftest demo-mirror-install demo-mirror-rebuild demo-histories demo-seed demo-record demo-static demo-preview catalog-refresh catalog-index catalog-index-selftest catalog-mirror css-var-check css-var-check-selftest hand-search-selftest token-literal-check token-literal-check-selftest kit-adoption kit-adoption-selftest text-density port-slots-selftest offenders-prune offenders-prune-selftest match-selftest readiness-agreement-selftest error-words-selftest d240-tolerance-selftest demo-record-selftest demo-record-resume-selftest demo-record-walkplan-selftest pricehistory-cache-selftest pricehistory-offline-selftest repair-born-game-selftest stockimages-cache-selftest sku-name-contradictions-selftest pipeline-trends-archive-ids-selftest session-cookie-selftest
+.PHONY: map-check map-check-selftest help status restart-now map explain harness harness-1 harness-2 harness-3 harness-part check cid-selftest pricearchive-selftest archive-review-selftest holdings-selftest rosterholdings-selftest identity-checks-selftest price-postings-selftest product-history-selftest sku-number-contradictions-selftest cid-audit ignore-check docs-audit map-fix tests-page orient serve-scope serve-scope-selftest guard-scope guard-scope-selftest tests-for tests-for-selftest audit-self-test verdict-selftest githooks-selftest merge revert-guard revert-selftest decisions-selftest debts-selftest gates-selftest port-agreement set-hint-agreement readiness-agreement mutate-anchors mutate-guards screen-freshness screen-freshness-selftest sigil-check suite-lock-selftest browser-scope-selftest browser-scope-shard-selftest js-breakpoints-selftest subagent-override-selftest janitor-agent audit-history dev server screenshot shoot design-check design-check-quiet long-sitting lint pytypes typecheck unit venv launch-config worktree-setup worktree-create-selftest session-teardown-selftest hooks up down launch-agent demo demo-photos demo-mirror demo-mirror-agent price-refresh price-refresh-agent backup backup-agent demo-mirror-daily-selftest demo-mirror-daily-photos-selftest demo-mirror-install demo-mirror-rebuild demo-histories demo-seed demo-record demo-static demo-preview catalog-refresh catalog-index catalog-index-selftest catalog-mirror css-var-check css-var-check-selftest hand-search-selftest token-literal-check token-literal-check-selftest kit-adoption kit-adoption-selftest text-density port-slots-selftest offenders-prune offenders-prune-selftest match-selftest readiness-agreement-selftest error-words-selftest d240-tolerance-selftest demo-record-selftest demo-record-resume-selftest demo-record-walkplan-selftest pricehistory-cache-selftest pricehistory-offline-selftest repair-born-game-selftest stockimages-cache-selftest sku-name-contradictions-selftest pipeline-trends-archive-ids-selftest session-cookie-selftest
 
 # Prefer the venv if it exists, so `make harness` works without anyone remembering to
 # activate anything. Falls back to system python3, which still runs T2-T5 — T1 needs the
@@ -82,9 +82,11 @@ help:
 
 # `.venv` + requirements.txt. Idempotent — safe to re-run whenever
 # requirements.txt changes (VENV_GUARD is what notices and asks for the re-run).
+# It drops `.venv/.requirements-digest`, so the next session start records it (`scripts/venv-files.py`) with no install.
 # VENV_PYTHON is the interpreter a fresh .venv is built from (3.12, owner's ruling 2026-09-28).
 VENV_PYTHON ?= python3.12
 venv: launch-config
+	@rm -f .venv/.requirements-digest
 	@$(VENV_PYTHON) -m venv .venv
 	@.venv/bin/python -m pip install --quiet --upgrade pip
 	@.venv/bin/python -m pip install --quiet -r requirements.txt
@@ -1548,6 +1550,15 @@ screenshot:
 	$(NPM_GUARD)
 	@scripts/screenshot.sh --manifest scripts/views.txt
 
+# The shared `shoot` (claude-settings) over `.claude/shoot.json`, on THIS checkout's dev port: that file names the
+# primary checkout's :5173, so a bare `shoot` in a linked checkout draws the main tree's app. Needs `make dev` running
+# here. ARGS go to shoot, such as `--out DIR`. Writes `.serve/shoot.json`, then one PNG per route, width and theme.
+shoot:
+	$(PORT_CLAIM)
+	@mkdir -p .serve
+	@python3 -c 'import json; from server import ports; c = json.load(open(".claude/shoot.json")); c["baseUrl"] = "http://localhost:%d" % ports.dev_port(); json.dump(c, open(".serve/shoot.json", "w"))'
+	@$(HOME)/.claude/bin/shoot --config .serve/shoot.json $(ARGS)
+
 # The Fulfillment constraints table in docs/DESIGN.md, run against a real browser. Step 6
 # covers one component; step 7 extends the same spec to the views it names.
 #
@@ -1899,9 +1910,14 @@ demo-static: demo-mirror-install
 # Serve the built demo exactly as a static host would, base path and all. `vite preview`
 # honours the same `base`, so a link that works here works published — which is the only
 # way to catch a base-path mistake before somebody else does.
+# The port is this checkout's own (`server/ports.py` `preview_port`): 4173 in the primary
+# checkout, 4200-4499 elsewhere. DEMO_PORT=<n> picks one by hand. A taken port fails.
 demo-preview:
 	$(NPM_GUARD)
-	@cd app && DEMO_BASE=$(DEMO_BASE) npx vite preview --outDir ../dist-demo --port 4173 --strictPort
+	$(PORT_CLAIM)
+	@port="$(DEMO_PORT)"; \
+	[ -n "$$port" ] || port=$$(python3 -c 'from server import ports; print(ports.preview_port())') || exit 1; \
+	cd app && DEMO_BASE=$(DEMO_BASE) npx vite preview --outDir ../dist-demo --port "$$port" --strictPort
 
 # `demo-freshness`, which compared app/demo/bundle.json against the wire it was recorded
 # against, and `demo-determinism`, which compared two `make demo` runs' recorded CONTENT

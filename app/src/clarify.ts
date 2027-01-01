@@ -14,12 +14,15 @@ export const FACT_FIELDS: readonly { readonly field: ClarifyFact['field']; reado
 /* A card with one of these reasons is answered on its own: its listing is in question, or two readings of it disagree. */
 const ALONE: ReadonlySet<string> = new Set(['listing_disputed', 'name_disputed', 'free_reader_disagrees', 'readers_disagree'])
 
-/** A card no fact touches. The reason does not always say that two readings disagree: a card keeps its earlier reason
- *  through a name-against-number dispute, and then its rows say which reading found each. An older entry holds two
- *  readers under `low_confidence`. `server/capture_server.py` `_readings_disagree` holds the same cards. */
+/** A card no fact touches. A card with no listing is offered guesses, and a guessed row never makes a group (D29):
+ *  `server/capture_server.py` `do_review_group_answer` refuses it. The reason does not always say that two readings
+ *  disagree: a card keeps its earlier reason through a name-against-number dispute, and then its rows say which reading
+ *  found each. An older entry holds two readers under `low_confidence`. `server/capture_server.py` `_readings_disagree`
+ *  holds the same cards. */
 function answeredAlone({ reason, confidence, read, candidates }: QueueEntryWire): boolean {
   return (
     ALONE.has(reason) ||
+    reason === 'no_catalog_row' ||
     candidates.some((row) => row.found_by !== undefined) ||
     (reason === 'low_confidence' && confidence === 'high' && Boolean(read.matcher_pick))
   )

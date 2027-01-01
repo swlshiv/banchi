@@ -201,7 +201,7 @@ export function PriceFactsBlock({ sku, onSales, onFault }: { readonly sku: strin
               <Cell label="Avg Sale 7d">{blank ? '—' : cash(f.avg_7d)}</Cell>
               <Cell label="Sale Range 30d">{blank ? '—' : span(f.low_30d, f.high_30d)}</Cell>
               <Cell label="Sale Range 7d">{blank ? '—' : span(f.low_7d, f.high_7d)}</Cell>
-              <Cell label="Best Day">{blank ? '—' : f.best_day ? `${shortDay(f.best_day[0])}, ${f.best_day[1]} sold` : '—'}</Cell>
+              <Cell label="Best Day">{blank ? '—' : f.best_day ? `${f.best_day[1]} sold ${shortDay(f.best_day[0])}` : '—'}</Cell>
               <Cell label="Market 30d">{blank ? '—' : percent(f.change_30d)}</Cell>
             </dl>
           </div>

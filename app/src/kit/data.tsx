@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 
 import { Icon, type IconName } from './Icon'
 import { cropStyle, IconButton, type Crop } from './index'
-import { STATUS_TONES, UNNAMED_BOX, listWords, type StatusKind } from './dataRules'
+import { STATUS_TONES, UNNAMED_BOX, count, listWords, type StatusKind } from './dataRules'
 import { matchQuery } from './match'
 import { hasSheet, openSheet, sheetHref } from './sheets'
 import { useOverlayLayer } from './overlay'
@@ -141,6 +141,7 @@ export function FilterCount({
   card,
   onShowAll,
   onAsk,
+  offer,
   lineRef,
   className,
 }: {
@@ -149,6 +150,14 @@ export function FilterCount({
   readonly noun?: { readonly one: string; readonly many: string }
   /** A second figure of the same list, said after the first: `1 narrowed`. */
   readonly also?: string
+  /** The press for rows the list leaves out (`Show Shipped`), or for leaving them out again. Drawn before Clear.
+   *  `held` gives the figures of the sentence said while they are left out. The line keeps that sentence's room, so
+   *  the press stands in one place with them shown or not. */
+  readonly offer?: {
+    readonly label: string
+    readonly onPress: () => void
+    readonly held?: { readonly shown: number; readonly also: string }
+  }
   /** The active filters, in words: `['Pokémon', 'Rare']`. */
   readonly filters?: readonly string[]
   readonly onClear?: () => void
@@ -169,7 +178,15 @@ export function FilterCount({
   const own = useRef<HTMLParagraphElement | null>(null)
   const line = lineRef ?? own
   const figure = narrowed ? `${countText(shown)} of ${countText(total)} ${word}` : `${countText(shown)} ${word}`
-  const by = `${also === undefined ? '' : `, ${also}`}${filters.length > 0 ? `, filtered by ${listWords(filters)}` : ''}`
+  const filtered = filters.length > 0 ? `, filtered by ${listWords(filters)}` : ''
+  const by = `${also === undefined ? '' : `, ${also}`}${filtered}`
+  const held = offer?.held
+  const sentence = (
+    <>
+      <span className="bn-filtercount-figure">{figure}</span>
+      {by === '' ? null : by}
+    </>
+  )
   return (
     <p
       ref={line}
@@ -183,10 +200,20 @@ export function FilterCount({
           never pushes what is under the line (D313). The "Which Card?" press (`data-ask`) takes a
           line of its own below it, so the sentence keeps its full width. The whole sentence stays in the DOM, so a screen
           reader hears all of it, and the title shows it on hover. */}
-      {card === undefined ? (
+      {card === undefined && held !== undefined ? (
+        /* The room is drawn from attributes, so it is no part of the line's words. */
+        <span className="bn-filtercount-text bn-filtercount-held" title={figure + by}>
+          <span>{sentence}</span>
+          <span
+            className="bn-filtercount-room"
+            aria-hidden="true"
+            data-figure={`${countText(held.shown)} of ${countText(total)} ${total === 1 ? noun.one : noun.many}`}
+            data-more={`, ${held.also}${filtered}`}
+          />
+        </span>
+      ) : card === undefined ? (
         <span className="bn-filtercount-text" title={figure + by}>
-          <span className="bn-filtercount-figure">{figure}</span>
-          {by === '' ? null : by}
+          {sentence}
         </span>
       ) : (
         <span className="bn-filtercount-text" title={`${card} in ${figure}${by}`}>
@@ -213,6 +240,18 @@ export function FilterCount({
           Show All
         </button>
       ) : null}
+      {offer === undefined ? null : (
+        <button
+          type="button"
+          className="bn-filtercount-clear"
+          onClick={() => {
+            line.current?.focus()
+            offer.onPress()
+          }}
+        >
+          {offer.label}
+        </button>
+      )}
       {card === undefined && narrowed && onClear !== undefined ? (
         <button
           type="button"
@@ -768,6 +807,11 @@ export type PickOption<T extends string = string> = {
   readonly text?: string
   /** How many rows this choice would show, under the other active filters. */
   readonly count?: number
+  /** What `count` counts, where the list's own name does not say: the row then reads `3 copies`. */
+  readonly noun?: { readonly one: string; readonly many: string }
+  /** What a `Select`'s closed trigger reads once this row is picked, where the row's own words would say again what
+   *  stands beside the trigger. Defaults to `label`. */
+  readonly face?: ReactNode
   /** A way out of the list rather than one of its choices (a "Show All"): drawn after a
    *  hairline, in a quieter ink. */
   readonly wayOut?: boolean
@@ -1059,7 +1103,11 @@ export function PickPanel<T extends string>({
                 <Icon name="check" size={11} strokeWidth={3} />
               </span>
               <span className="bn-pick-name">{option.label}</span>
-              {option.count === undefined ? null : <span className="bn-pick-count">{countText(option.count)}</span>}
+              {option.count === undefined ? null : (
+                <span className="bn-pick-count">
+                  {option.noun === undefined ? countText(option.count) : count(option.count, option.noun.one, option.noun.many)}
+                </span>
+              )}
             </div>
           )
         })}
@@ -1192,7 +1240,7 @@ export function Select<T extends string>({
   const pick = usePick()
   const current = options.find((option) => option.value === value)
   const selected = useMemo(() => new Set(value === null ? [] : [value]), [value])
-  const sizer = useMemo(() => [placeholder, ...options.map((option) => option.label)], [placeholder, options])
+  const sizer = useMemo(() => [placeholder, ...options.map((option) => option.face ?? option.label)], [placeholder, options])
   return (
     <>
       <PickTrigger
@@ -1200,7 +1248,7 @@ export function Select<T extends string>({
         triggerRef={pick.trigger}
         open={pick.open}
         label={label}
-        value={current === undefined ? <span className="bn-pick-placeholder">{placeholder}</span> : current.label}
+        value={current === undefined ? <span className="bn-pick-placeholder">{placeholder}</span> : (current.face ?? current.label)}
         sizer={sizer}
         icon={icon}
         active={false}

@@ -58,7 +58,6 @@
         ".browse-boxcell-bar { border-radius: 3px }"
       ],
       "ring": [
-        ".browse-list:focus-visible { outline-offset: -2px }",
         ".browse-list:focus-visible { outline: 2px solid var(--bn-accent) }",
         ".browse-row:focus-visible { outline-offset: -2px }",
         ".browse-row:focus-visible { outline: 2px solid var(--bn-accent) }"
@@ -95,17 +94,14 @@
       "lh": [
         ".bn-set-census-note .inv-readage { line-height: 1.3 }",
         ".boxops-confirm-text { line-height: 1.5 }",
-        ".boxops-editor-lead { line-height: 1.5 }",
         ".boxops-identity-name { line-height: 1.15 }",
         ".boxops-stat .bn-stat-value { line-height: 1.05 }"
       ],
       "radius": [
-        ".boxops-check { border-radius: 999px }",
         ".boxops-mark { border-radius: 2px }",
         ".boxops-span { border-radius: 3px }"
       ],
       "spacing-off-scale": [
-        ".boxops-check::after { inset: -9px -4px }",
         ".boxops-claim-words { gap: 1px }",
         ".boxops-identity-text { gap: 1px }"
       ],
@@ -115,8 +111,6 @@
       "weight": [
         ".boxops-chip { font-weight: 600 }",
         ".boxops-claim-label { font-weight: 600 }",
-        ".boxops-claim-scope { font-weight: 600 }",
-        ".boxops-editor-lead b { font-weight: 600 }",
         ".boxops-identity-name { font-weight: 800 }",
         ".boxops-identity-note { font-weight: 600 }",
         ".boxops-identity-num { font-weight: 700 }",
@@ -522,7 +516,6 @@
         ".inventory-stuck > .bn-notice { z-index: 1 }"
       ],
       "weight": [
-        ".inventory-confirm-boxname { font-weight: 600 }",
         ".inventory-copies .card-locations-owner .card-locations-claim-id.is-buyer { font-weight: 600 }",
         ".inventory-receipt-said { font-weight: 600 }",
         ".inventory-retire-label { font-weight: 700 }"
@@ -1014,8 +1007,6 @@
         ".shipping-chip { z-index: 2 }"
       ],
       "lh": [
-        ".shipping-card-foot { line-height: 1.45 }",
-        ".shipping-caveats p { line-height: 1.5 }",
         ".shipping-chip-says { line-height: 1.35 }",
         ".shipping-empty-note { line-height: 1.5 }",
         ".shipping-file-meta { line-height: 1.45 }",
@@ -1025,14 +1016,12 @@
         "@container shipping-file (max-width: 439px) .shipping-left-room { line-height: 1.45 }"
       ],
       "ring": [
-        ".shipping-chip-unjudged { outline-offset: -1.5px }",
-        ".shipping-chip-unjudged { outline: 1.5px solid var(--bn-warn) }",
+        ".shipping-chip-unjudged[data-holds] { outline-offset: -1.5px }",
+        ".shipping-chip-unjudged[data-holds] { outline: 1.5px solid var(--bn-warn) }",
         ".shipping-drop:has(> input:focus-visible) { outline-offset: 3px }",
         ".shipping-drop:has(> input:focus-visible) { outline: 2px solid var(--bn-accent) }",
         ".shipping-file-card-gone { outline-offset: -1.5px }",
         ".shipping-file-card-gone { outline: 1.5px solid var(--bn-warn) }",
-        ".shipping-guide-unjudged { outline-offset: -1.5px }",
-        ".shipping-guide-unjudged { outline: 1.5px solid var(--bn-warn) }",
         ".shipping-pick:has(> input:focus-visible) { outline-offset: 2px }",
         ".shipping-pick:has(> input:focus-visible) { outline: 2px solid var(--bn-accent) }"
       ],
@@ -1040,13 +1029,12 @@
         ".shipping-chip-count { letter-spacing: -0.02em }"
       ],
       "weight": [
-        ".shipping-caveats summary { font-weight: 600 }",
         ".shipping-chip-count { font-weight: 800 }",
         ".shipping-chip-label { font-weight: 700 }",
         ".shipping-drop-link { font-weight: 600 }",
         ".shipping-drop-title { font-weight: 700 }",
         ".shipping-figure { font-weight: 600 }",
-        ".shipping-file-meta.shipping-note-warn, .shipping-file-meta.shipping-note-danger { font-weight: 600 }",
+        ".shipping-file-meta.shipping-note-warn { font-weight: 600 }",
         ".shipping-file-name { font-weight: 600 }",
         ".shipping-file-title { font-weight: 600 }",
         ".shipping-guide-label { font-weight: 700 }",

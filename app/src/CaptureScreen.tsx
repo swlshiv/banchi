@@ -146,6 +146,9 @@ const CAMERA_GAVE_NOTHING = 'The camera gave no photo. Resume captures and captu
  *  drop it. */
 const CAMERA_GAVE_NOTHING_HELD = 'The camera gave no photo. Press Retry saving, resume captures, then capture again.'
 
+/** The stand line's sentence, and the room its shorter words stand in. */
+const SAID_CLEAR_STAND = 'Clear the stand, then press Re-baseline.'
+
 // Finish strings are rendered VERBATIM rather than as friendly labels: D3 rung 1 treats the
 // claim as trusted, and the string on screen is the string written into the sidecar and
 // quoted back by a review reason. Friendly labels would create a second vocabulary nothing
@@ -1529,8 +1532,8 @@ const UndoDrop = memo(
     return (
       <IconButton
         icon="trash"
-        label="Remove just this card"
-        name={`Remove just this card, ${positionText(target)}`}
+        label="Delete just this card"
+        name={`Delete just this card, ${positionText(target)}`}
         tone="danger"
         size="sm"
         className="capture-undo-drop"
@@ -4410,6 +4413,9 @@ export function CaptureScreen() {
   const mayPhotographRef = useRef<Dealer['mayPhotograph']>(() => true)
   /* The dispenser's `sighted`: the trigger saw what may be a card, so no card is pushed on top of it. */
   const sightedRef = useRef<Dealer['sighted']>(() => {})
+  const watchedRef = useRef<Dealer['watched']>(() => {}) // the dispenser's log of what the camera saw
+  /* A Start found the stand unlike the armed baseline: said until it reads as armed, or a landing changes it. */
+  const [standChanged, setStandChanged] = useState(false)
   /* A press that takes no photo says why, under the dispenser button. The line replaces the dealer's
    * own in a slot that already holds two lines, so nothing moves (D313). The dealer's refusal lasts a
    * few seconds; the camera's stands until the camera is ready, any other until the next photo. */
@@ -5291,7 +5297,7 @@ export function CaptureScreen() {
       const spans = boxRecords.find((record) => record.box === target.box)?.sections_detail
       const oneSection = spans !== undefined && spans.length <= 1
       try {
-        const result: RemoveResult = await removeCardInPlace(cardAim(target), { removing: true })
+        const result: RemoveResult = await removeCardInPlace(cardAim(target))
         askAheadAgain(target)
         setShots((prev) => {
           const gone = prev.find((shot) => shot.card.box === target.box && shot.card.index === target.index)
@@ -5328,10 +5334,10 @@ export function CaptureScreen() {
           done: true,
           text:
             result.shifted === 0
-              ? 'Removed. It was the last card in its box, so nothing else moved.'
+              ? 'Deleted. It was the last card in its box, so nothing else moved.'
               : oneSection
-                ? `Removed. ${count(result.shifted, 'card')} behind it moved down one place — every one of those labels just changed.`
-                : 'Removed. Any card behind it in its section moved down one place. Other sections keep their card numbers.',
+                ? `Deleted. ${count(result.shifted, 'card')} behind it moved down one place — every one of those labels just changed.`
+                : 'Deleted. Any card behind it in its section moved down one place. Other sections keep their card numbers.',
           position: positionText(target),
           code: null,
           did: 1,
@@ -5344,11 +5350,11 @@ export function CaptureScreen() {
         // refusal left open behind its own dialog would satisfy no reader at all. The
         // paragraph is the same one `undoBack`'s refusal already uses, so a blocked press
         // reads exactly the way a blocked walk does.
-        /* A REMOVE IS NOT AN UNDO, so the note counts none (`did` equals `want`) and names the act. */
+        /* A DELETE IS NOT AN UNDO, so the note counts none (`did` equals `want`) and names the act. */
         if (gotNoAnswer(err)) {
           const read = (await readStrip()) !== null
-          const press = 'If the card is still in the strip, remove it again.'
-          setUndoNote({ done: false, position: null, did: 0, want: 0, ...unanswered(err, 'removal', read, press) })
+          const press = 'If the card is still in the strip, delete it again.'
+          setUndoNote({ done: false, position: null, did: 0, want: 0, ...unanswered(err, 'delete', read, press) })
         } else {
           const refused = describe(err)
           setUndoNote({
@@ -5357,7 +5363,7 @@ export function CaptureScreen() {
             did: 0,
             want: 0,
             ...refused,
-            text: `Not removed. ${refused.text}`,
+            text: `Not deleted. ${refused.text}`,
             moveInTheWay: moveInTheWay(err),
           })
         }
@@ -5706,12 +5712,18 @@ export function CaptureScreen() {
         camera.videoRef,
         setMotionDiag,
         DEFAULT_PARAMS,
-        (t, d, dBase, luma, event, cells) => {
+        (t, d, dBase, luma, event, cells, moving) => {
           if (event !== null) setNoCardDealt(event === 'suppressed:no-card' && dealingRef.current)
+          // Both verdicts make this picture the armed stand, or find it unchanged.
+          if (event === 'suppressed:no-card' || event === 'suppressed:uniform') setStandChanged(false)
+          watchedRef.current(d, event, moving)
           traceRef.current?.record(t, d, dBase, luma, event, cells)
         },
         motionControls,
-        (landed) => sightedRef.current(landed),
+        (landed) => {
+          if (landed) setStandChanged(false)
+          sightedRef.current(landed)
+        },
       ),
     [camera.videoRef],
   )
@@ -6288,6 +6300,7 @@ export function CaptureScreen() {
   photosSavedRef.current = dealer.photosSaved
   mayPhotographRef.current = dealer.mayPhotograph
   sightedRef.current = dealer.sighted
+  watchedRef.current = dealer.watched
   // A waiting Start counts: the card it waits for was dealt, so its photo may go while an earlier one saves.
   dealingRef.current = dealer.state === 'dealing' || dealer.waiting
   /* Last in the list: a halt's own line stays the first reason. */
@@ -7908,6 +7921,33 @@ export function CaptureScreen() {
               </div>
             ) : null}
 
+            {/* Asked, never enforced: after a stop in mid-stack the dealt cards lie there too. The words claim no
+                card: where one lay at arm time, the stand that differs is the empty one. The press waits for the
+                run to end: while pushes go on, a dealt card on the stand would become the empty picture. The
+                waiting words stand in the sentence's room, so the line never grows over the camera view. */}
+            {!emptyStand && !haltShown && missedNow === 0 && triggerMode !== 'manual' && standChanged ? (
+              <div className="capture-stage-warn" role="alert">
+                <Icon name="alert" size={16} />
+                <p className="capture-refused">
+                  <span className="bn-room" data-room={SAID_CLEAR_STAND}>
+                    <span>
+                      {dealer.state === 'dealing' || dealer.waiting
+                        ? 'Check the stand. Stop the dispenser first.'
+                        : SAID_CLEAR_STAND}
+                    </span>
+                  </span>
+                </p>
+                <Button
+                  size="sm"
+                  icon="refresh"
+                  disabled={dealer.state === 'dealing' || dealer.waiting}
+                  onClick={() => motionControls.current?.rebaseline()}
+                >
+                  Re-baseline
+                </Button>
+              </div>
+            ) : null}
+
             {/* A STALL IS A CARD THAT WENT PAST THE LENS WITH NO PHOTOGRAPH, AND UNTIL TODAY
                 IT WAS A NUMBER ON A READOUT BEHIND A DISCLOSURE. `stall` sat between `empty`
                 and `escape` in the HUD row — inside a collapsed `<details>` — while the
@@ -8579,13 +8619,12 @@ export function CaptureScreen() {
                 (dealerIdle && dealerReason !== null) ||
                 dealer.state === 'connecting'
               }
-              onClick={() =>
-                void (dealer.state === 'dealing' || dealer.waiting
-                  ? dealer.stop()
-                  : dealerIdle
-                    ? dealer.start()
-                    : dealer.connect())
-              }
+              onClick={() => {
+                if (dealer.state === 'dealing' || dealer.waiting) return void dealer.stop()
+                if (!dealerIdle) return void dealer.connect()
+                setStandChanged(motionControls.current?.standTaken() === true)
+                void dealer.start()
+              }}
             >
               {dealer.state === 'dealing'
                 ? 'Stop dispenser'
@@ -8945,21 +8984,21 @@ export function CaptureScreen() {
         {removeConfirm === null ? null : (
           <Overlay
             kind="dialog"
-            label="Remove just this card"
+            label="Delete just this card"
             onClose={() => (removeBusy ? undefined : setRemoveConfirm(null))}
           >
             <div className="inv-dialog-head">
               <span className="bn-eyebrow">{positionText(removeConfirm)}</span>
-              <h2 className="inv-dialog-title">Remove just this card?</h2>
+              <h2 className="inv-dialog-title">Delete just this card?</h2>
             </div>
             <div className="inv-dialog-body">
               {/* UN-3 (Q2, "keep the confirm here only"): the words are the reason the
-                  confirm is kept at all — the removal below is permanent, and it deletes
+                  confirm is kept at all — the delete below is permanent, and it deletes
                   the photograph along with the record. */}
               <p>
                 This permanently deletes the record and its photograph, and{' '}
                 <strong>every card behind it in its section moves down one place</strong>. Other
-                sections keep their card numbers, and the sitting still holds everything after it.
+                sections keep their card numbers.
               </p>
               <p className="bn-muted">
                 Refused if a later card of this box was sold, retired or moved.
@@ -8975,7 +9014,7 @@ export function CaptureScreen() {
                 busy={removeBusy}
                 onClick={() => void doRemoveOne(removeConfirm)}
               >
-                Remove this card
+                Delete this card
               </Button>
             </div>
           </Overlay>

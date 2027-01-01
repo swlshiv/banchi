@@ -6,7 +6,7 @@ import { expectRetrySavingFirst, raiseRefusal, sealEveryTest, unloadPrevented } 
 import type { Page, Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { setViewport } from './phoneSwitch'
-import { linesSaying } from './canvasCamera'
+import { installCanvasCamera, linesSaying } from './canvasCamera'
 
 /* THE UNDO STACK ON THE CAPTURE SCREEN — the owner's ask of 2026-08-29: "a list of 10 rather
  * than the one I can see right now", with `U` still undoing the most recent.
@@ -158,25 +158,7 @@ async function open(
      `navigator.mediaDevices` at call time, so replacing the two methods is enough — and the
      stream is a real MediaStream, so the <video> gets metadata and `ready` flips exactly as
      it does with a Cam Link. */
-  await page.addInitScript(() => {
-    const canvas = document.createElement('canvas')
-    canvas.width = 640
-    canvas.height = 360
-    const context = canvas.getContext('2d')
-    if (context !== null) {
-      context.fillStyle = 'rgb(180,180,180)'
-      context.fillRect(0, 0, 640, 360)
-    }
-    const stream = canvas.captureStream(30)
-    const media = navigator.mediaDevices as unknown as {
-      enumerateDevices: () => Promise<unknown[]>
-      getUserMedia: () => Promise<MediaStream>
-    }
-    media.enumerateDevices = async () => [
-      { deviceId: 'canvas', kind: 'videoinput', label: 'Canvas Cam Link', groupId: 'g' },
-    ]
-    media.getUserMedia = async () => stream
-  })
+  await installCanvasCamera(page)
 
   await page.route(/\/games$/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(GAMES) }),
@@ -268,7 +250,7 @@ async function open(
         body: JSON.stringify({
           error: {
             code: 'renumber_blocked',
-            message: `Removing Box ${box}, Section 1, Card ${index} would renumber every higher card in the box, and that is blocked: Section 1, Card 6 is sold. A sold or retired card above it keeps its place on record. Undo a mistaken sale or retirement, or leave the gap.`,
+            message: `${route.request().postDataJSON()?.removing === true ? 'Removing' : 'Deleting'} Box ${box}, Section 1, Card ${index} would renumber every higher card in the box, and that is blocked: Section 1, Card 6 is sold. A sold or retired card above it keeps its place on record. Undo a mistaken sale or retirement, or leave the gap.`,
           },
         }),
       })
@@ -856,7 +838,7 @@ for (const reread of ['answers', 'fails'] as const) {
 /* A PRESS WITH NO ANSWER may have gone through: the note says it is not confirmed and what to press, and counts nothing. */
 for (const [press, route, thing, again] of [
   ['U', /\/inventory\/3\/2(\?.*)?$/, 'undo', 'press U again'],
-  ['Remove just this card', /\/inventory\/3\/2\/remove$/, 'removal', 'remove it again'],
+  ['Delete just this card', /\/inventory\/3\/2\/remove$/, 'delet', 'delete it again'],
 ] as const) {
   test(`${press} with no answer says it is not confirmed`, async ({ page }) => {
     await open(page)
@@ -866,11 +848,12 @@ for (const [press, route, thing, again] of [
     if (press === 'U') await page.keyboard.press('u')
     else {
       await drops(page).nth(0).click()
-      await page.getByRole('button', { name: 'Remove this card' }).click()
+      await confirmDelete(page)
     }
     const note = page.locator('.capture-undo-note')
-    await expect(note).toContainText(`did not confirm the ${thing}`)
-    await expect(note).toContainText(again)
+    await expect(note).toContainText(new RegExp(`did not confirm the ${thing}`, 'i'))
+    await expect(note).toContainText(new RegExp(again, 'i'))
+    await expect(note, 'the permanent act has a second name').not.toContainText(/remov/i)
     await expect(note).not.toContainText('Undid')
   })
 }
@@ -881,7 +864,7 @@ const FULL = {
   json: { error: { code: 'disk_full', message: "The Mac's disk is full. Free some space, then check what was saved and try again." } },
 }
 
-for (const press of ['U', 'Remove just this card', 'a divider undo', 'Undo Move'] as const) {
+for (const press of ['U', 'Delete just this card', 'a divider undo', 'Undo Move'] as const) {
   test(`${press} on a full disk names the disk`, async ({ page }) => {
     const moved = press === 'Undo Move'
     await open(page, moved ? { nextIndex: { '3': 2 }, head: { box: 3, index: 1, cid: 'read-cid-1' } } : {})
@@ -909,7 +892,7 @@ for (const press of ['U', 'Remove just this card', 'a divider undo', 'Undo Move'
       } else {
         await page.route(/\/inventory\/3\/2\/remove$/, (asked) => asked.fulfill(FULL))
         await drops(page).nth(0).click()
-        await page.getByRole('button', { name: 'Remove this card' }).click()
+        await confirmDelete(page)
       }
     }
     const note = page.locator('.capture-undo-note')
@@ -974,7 +957,7 @@ test('a blocked removal over a move offers Undo Move, which sends that move’s 
   await page.route(/\/capture\/sitting$/, (route) => route.fulfill({ json: { open: true, gap_minutes: 30, cards: [] } }))
 
   await drops(page).nth(1).click()
-  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await confirmDelete(page)
 
   const undoMove = page.getByRole('button', { name: 'Undo Move' })
   await expect(undoMove, 'the refusal offers the press it names').toBeVisible()
@@ -1013,7 +996,7 @@ for (const answer of ['a refused remove', 'a damaged store after U', 'a remove t
     expect(strip!.y + strip!.height, 'scope: the end of the strip, where the note stands, is below the fold').toBeGreaterThan(1000)
     if (answer !== 'a damaged store after U') {
       await drops(page).nth(answer === 'a refused remove' ? 0 : 2).click()
-      await page.getByRole('button', { name: 'Remove this card' }).click()
+      await confirmDelete(page)
     } else {
       const error = { code: 'store_damaged', message: "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup." }
       await page.route(/\/inventory\/3\/12(\?.*)?$/, (route) =>
@@ -1724,6 +1707,14 @@ async function place(page: Page, selector: string): Promise<{ top: number; heigh
 
 /** The corner control on each row — section 6, `removeCardInPlace`, beside `undoBack` and
  *  never instead of it. */
+/** The question the delete window asks of one card. */
+const DELETE_QUESTION = /^Delete .*card\?/
+
+/** Presses the delete window’s own Delete. */
+async function confirmDelete(page: Page): Promise<void> {
+  await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
+}
+
 function drops(page: Page) {
   return page.locator('.capture-undo-drop')
 }
@@ -1749,6 +1740,13 @@ test('the one confirm this screen keeps says plainly that the removal is permane
   await shoot(page, 3)
 
   await drops(page).nth(1).click()
+  const confirm = page.getByRole('dialog')
+  await expect.soft(confirm, 'the permanent act has a second name').not.toContainText(/remove/i)
+  await expect.soft(confirm, 'the window speaks of the sitting').not.toContainText(/sitting/i)
+  await expect.soft(confirm.getByRole('heading', { name: DELETE_QUESTION }), 'the window’s question').toBeVisible()
+  await expect.soft(confirm.getByRole('button', { name: /^Delete/ }), 'the press does not say Delete').toBeVisible()
+  const under = await confirm.locator('.inv-dialog-head').evaluate((el) => el.getBoundingClientRect().bottom - el.querySelector('.inv-dialog-title')!.getBoundingClientRect().bottom)
+  expect.soft(under, 'pixels between the title and the line under it').toBeGreaterThanOrEqual(6)
   const body = page.locator('.inv-dialog-body')
   await expect(body).toContainText('permanently deletes')
   await expect(body).toContainText('photograph')
@@ -1765,8 +1763,8 @@ test('removing a middle row deletes that card alone, and the later ones survive 
   await expect(rows(page).nth(2)).toHaveAttribute('aria-label', /Card 3$/)
   await drops(page).nth(2).click()
 
-  await expect(page.getByRole('heading', { name: 'Remove just this card?' })).toBeVisible()
-  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await expect(page.getByRole('heading', { name: DELETE_QUESTION })).toBeVisible()
+  await confirmDelete(page)
 
   await expect(rows(page)).toHaveCount(4)
   expect(wire.removes).toEqual(['/inventory/3/3/remove'])
@@ -1918,7 +1916,7 @@ async function shootTwoSections(page: Page): Promise<void> {
 /** Presses the trash on row `at` and confirms it. */
 async function removeRow(page: Page, at: number): Promise<void> {
   await drops(page).nth(at).click()
-  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await confirmDelete(page)
 }
 
 /** Each row, newest first, names this section and card, under the figure that goes with it. */
@@ -1944,8 +1942,10 @@ test('removing a card in one section keeps the numbers of a later section, on th
   // Four cards slid down an index and one number changed, so the note claims no box-wide count.
   // Each text is read once, after it is drawn, so every wrong sentence is reported without a wait apiece.
   const note = page.locator('.capture-undo .capture-quiet').last()
-  await expect(note).toContainText('Removed.')
+  await expect(note).toContainText(/moved down/)
   const said = await note.innerText()
+  expect.soft(said, 'the note does not say Deleted').toContain('Deleted.')
+  expect.soft(said, 'the permanent act has a second name').not.toMatch(/removed\./i)
   expect.soft(said, 'the note does not limit the move to the section').toContain('in its section moved down one place')
   expect.soft(said, 'the note is silent on other sections').toContain('Other sections keep their card numbers')
   expect.soft(said, 'the note says four labels changed').not.toContain('4 cards')
@@ -1958,7 +1958,7 @@ test('removing a card in one section keeps the numbers of a later section, on th
   expect.soft(asked, 'the confirm does not limit the move to the section').toContain('in its section moves down one place')
   expect.soft(asked, 'the confirm is silent on other sections').toContain('Other sections keep their card numbers')
   expect.soft(asked, 'the confirm does not say the refusal covers the box').toContain('a later card of this box')
-  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await confirmDelete(page)
   await expect.poll(() => wire.removes).toEqual(['/inventory/3/2/remove', '/inventory/3/3/remove'])
 })
 
@@ -2036,7 +2036,7 @@ async function expectNoOtherPlace(page: Page, at: number, section: number, card:
 async function confirmWords(page: Page, at: number): Promise<string> {
   await drops(page).nth(at).click()
   const confirm = page.getByRole('dialog')
-  await expect(confirm).toContainText('Remove just this card?')
+  await expect(confirm.getByRole('heading', { name: DELETE_QUESTION })).toBeVisible()
   const said = await confirm.innerText()
   await page.keyboard.press('Escape')
   await expect(confirm).toHaveCount(0)
@@ -2131,7 +2131,7 @@ test('after S in the middle with a failed read, a remove keeps the new card\'s n
   const confirm = page.getByRole('dialog')
   await expect(confirm).toContainText('Card 2')
   const asked = await confirm.innerText()
-  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await confirmDelete(page)
   await expect.poll(() => wire.removes).toEqual(['/inventory/3/5/remove'])
 
   // The new card keeps its number: it is not in the removed card's section.
@@ -2168,7 +2168,7 @@ test('removing the newest row costs nothing else — no shift, and the note says
   await shoot(page, 2)
 
   await drops(page).nth(0).click()
-  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await confirmDelete(page)
 
   await expect(rows(page)).toHaveCount(1)
   expect(wire.removes).toEqual(['/inventory/3/2/remove'])
@@ -2185,8 +2185,8 @@ test('a blocked removal reaches the operator as a sentence naming what blocked i
 
   await drops(page).nth(2).click()
   const asked = page.waitForRequest(/\/inventory\/3\/3\/remove$/)
-  await page.getByRole('button', { name: 'Remove this card' }).click()
-  expect((await asked).postDataJSON(), 'the server is told that this screen calls the act removing').toMatchObject({ removing: true })
+  await confirmDelete(page)
+  await asked
 
   // NOTHING LEFT THE LIST. The refusal changed nothing, which is the whole point of a route
   // that checks before it writes a single file.
@@ -2194,14 +2194,15 @@ test('a blocked removal reaches the operator as a sentence naming what blocked i
   expect(wire.removes).toEqual(['/inventory/3/3/remove'])
 
   // THE DIALOG CLOSED, so the sentence is not trapped behind its own overlay.
-  await expect(page.getByRole('heading', { name: 'Remove just this card?' })).toBeHidden()
+  await expect(page.getByRole('heading', { name: DELETE_QUESTION })).toBeHidden()
 
   // AND THE SENTENCE NAMES WHAT BLOCKED IT — the server's own words, which is what "reaches
   // the operator" means on this screen (`describe()`, matched by every other refusal here).
   const refusal = page.locator('.capture-undo .capture-refused')
   await expect(refusal).toContainText('Card 6 is sold')
   // It was a removal, so the note says so and counts no undo, and it names that one act one way.
-  await expect(refusal, 'one act is called removing and then deleting').toContainText(/Not removed\.\s*Removing/)
+  await expect(refusal, 'the note does not say that nothing was deleted').toContainText(/delet/i)
+  await expect(refusal, 'the permanent act has a second name').not.toContainText(/remov/i)
   await expect(page.locator('.capture-undo')).not.toContainText('Undid')
   await expect(page.locator('.capture-halt-code')).toHaveCount(0)
 
@@ -2588,12 +2589,12 @@ test('the per-row remove control clears the 40px thumb floor on a phone (D117)',
    removed card, no new section, while the person is answering a question about something else. */
 const CAPTURE_DIALOGS = [
   {
-    name: 'Remove',
+    name: 'Delete',
     open: async (page: Page) => {
       await drops(page).nth(1).click()
-      await expect(page.getByRole('heading', { name: 'Remove just this card?' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: DELETE_QUESTION })).toBeVisible()
     },
-    heading: 'Remove just this card?',
+    heading: DELETE_QUESTION,
   },
   {
     name: 'Clear',
@@ -2686,7 +2687,7 @@ test('Space on the Remove dialog’s Cancel presses Cancel, and leaves motion al
   await page.keyboard.press(' ')
   await afterPaint(page)
   await expect(trigger, 'Space switched the trigger behind the dialog').toHaveAttribute('data-trigger', 'manual:c')
-  await expect(page.getByRole('heading', { name: 'Remove just this card?' }), 'Space did not press Cancel').toBeHidden()
+  await expect(page.getByRole('heading', { name: DELETE_QUESTION }), 'Space did not press Cancel').toBeHidden()
 
   /* Control: with no dialog, Space is still the motion key. */
   await page.locator('h1').first().click()
@@ -2912,7 +2913,7 @@ test('a tile woken while a removal is out has its remove button disabled', async
   })
   await drops(page).first().click()
   const sent = page.waitForRequest((r) => /\/remove$/.test(r.url()))
-  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await confirmDelete(page)
   await sent
   await expect(rows(page).first()).toBeDisabled()
   // The oldest tile is far from the view: it has no remove button yet.

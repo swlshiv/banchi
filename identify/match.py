@@ -62,7 +62,7 @@ from pipeline import net
 from store import clock as store_clock
 from store import files as store_files
 from identify import sweep
-from identify.matchconst import MODEL_BYTES, MODEL_FILENAME, MODEL_SHA256, SERVED_GAMES, UNREAD_EMPTY_SLOT  # noqa: F401
+from identify.matchconst import EMPTY_SLOT_WEAK_COSINE, MODEL_BYTES, MODEL_FILENAME, MODEL_SHA256, SERVED_GAMES, UNREAD_EMPTY_SLOT  # noqa: F401
 from store.cache import ENGINE_MATCHER as ENGINE
 
 # ------------------------------------------------------------------------ the rules
@@ -90,12 +90,6 @@ TOP_N = 3
 # exposure is assumed. A rig session shot far darker than the others would send its real cards to the
 # main queue as "empty", never to a wrong listing; widen with a second feature if one is ever measured.
 EMPTY_SLOT_P99 = 100
-# A DARK PHOTOGRAPH IS RETIRED ONLY WHEN THE FREE READER'S BEST MATCH IS ALSO WEAK. Best raw cosine of
-# the seven empties is 0.2455 to 0.2841 over the whole Riftbound pool, promos included (`_whole_pool`;
-# the one pool the signal is read over). The lowest real photograph near the dark cut (p99 127 to 141) is 0.7211, and real cards
-# dimmed to p99 60 stay at 0.6373 or more. The line leans to the real-card side of the gap: a wrong
-# retirement is found from the store record only, a stuck empty only waits in the main queue.
-EMPTY_SLOT_WEAK_COSINE = 0.40
 
 
 # The reasons a card is left unread. Each is a stable code the run record and the screen read.
