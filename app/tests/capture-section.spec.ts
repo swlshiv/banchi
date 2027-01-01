@@ -6476,7 +6476,6 @@ for (const size of RAIL_SIZES) {
     await pickRaresThenExpire(page)
     await page.keyboard.press('c')
     await expect(halted(page), 'scope: the stop is up').toBeVisible()
-    await halted(page).locator('summary').click()
     await settleMotion(page)
     await page.evaluate(() => window.scrollTo(0, 0))
     await afterPaint(page)
