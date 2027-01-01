@@ -168,10 +168,10 @@
 /* THE CARD PICTURE, 3 by 4, wider on a touch screen. One variable feeds the caption, the row and the photo
    button, so the columns can never disagree with the control. */
 .pricing-caption,
-.pricing-row { --pricing-thumb-w: 54px; --pricing-price-w: 112px; --pricing-to-w: calc(14px + var(--bn-2)); }
+.pricing-row { --pricing-thumb-w: 50px; --pricing-price-w: 112px; --pricing-to-w: calc(14px + var(--bn-2)); }
 @media (hover: none) and (pointer: coarse) {
   .pricing-caption,
-  .pricing-row { --pricing-thumb-w: 60px; }
+  .pricing-row { --pricing-thumb-w: 56px; }
 }
 .pricing-caption,
 .pricing-row {
