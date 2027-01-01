@@ -425,6 +425,8 @@ async function open(
     ticks?: (body: Record<string, unknown>) => TickAnswer | Promise<TickAnswer>
     /** The digest of the kept ticks the worklist answers (`ticks_revision`), asked at each read. Absent: the key is left off. */
     ticksRevision?: () => string
+    /** Every SKU whose kept tick is an untick (`unticked`), asked at each read. Absent: the key is left off. */
+    unticked?: (wire: Wire[]) => string[]
     /** `GET /pipeline/runs` answers a 503 while this says true. */
     runsDown?: () => boolean
     /** `GET /pricing` answers the save's own revision, `rev-2`, once a `PUT /pricing` is in the wire, as the server does.
@@ -923,6 +925,7 @@ async function open(
         ...(options.unreachable === undefined ? {} : { unreachable: typeof options.unreachable === 'function' ? options.unreachable() : options.unreachable }),
         ...(options.live === undefined ? {} : { live: typeof options.live === 'function' ? options.live(wire) : options.live }),
         ...(options.ticksRevision === undefined ? {} : { ticks_revision: options.ticksRevision() }),
+        ...(options.unticked === undefined ? {} : { unticked: options.unticked(wire) }),
       }),
     })
   })
@@ -13523,16 +13526,19 @@ for (const [when, one] of [
 
 /** The held Smite as the server answers it after the presses made here: the typed price it saved and the tick it kept.
  *  `asking` is TCGplayer's price. */
+/** The `ticked` key a live row serves for the presses in the wire: none where no tick is kept. */
+function tickServed(wire: Wire[], id: string): { ticked?: boolean } {
+  const on = ticksPosts(wire).reduce<boolean | undefined>((held, post) => {
+    const body = post.body as { ticks?: Record<string, { on: boolean }>; drop?: string[] }
+    if (body.drop?.includes(id)) return undefined
+    return body.ticks?.[id]?.on ?? held
+  }, undefined)
+  return on === undefined ? {} : { ticked: on }
+}
 function typedSmite(seen: () => Wire[], asking: () => string = () => '3.40'): Parameters<typeof open>[1] {
-  const tickKept = () =>
-    ticksPosts(seen()).reduce((on, post) => {
-      const body = post.body as { ticks?: Record<string, { on: boolean }>; drop?: string[] }
-      if (body.drop?.includes('9000004')) return false
-      return body.ticks?.['9000004']?.on ?? on
-    }, false)
   return {
     skus: () => [sku(), atCap('9000004', 'Smite', asking())],
-    live: () => [{ ...listing('9000004', 'Smite', 'needs_you', asking(), '12.41'), ...(tickKept() ? { ticked: true } : {}) }],
+    live: () => [{ ...listing('9000004', 'Smite', 'needs_you', asking(), '12.41'), ...tickServed(seen(), '9000004') }],
     decisions: () => {
       const saved = sentAnswers(seen())
       return Object.keys(saved).length === 0 ? null : { rule: 'match', basis: 'market', sub_threshold: null, overrides: saved }
@@ -13549,7 +13555,9 @@ async function typeSmite(page: Page, wire: Wire[]): Promise<void> {
 /** Ticks or unticks the Smite's box, and waits until the server holds that press. */
 async function pressSmiteBox(page: Page, wire: Wire[], on: boolean): Promise<void> {
   const before = ticksPosts(wire).length
-  await smiteBox(page).setChecked(on)
+  /* A CLICK, NOT `setChecked`: an untick over a ticked suggestion gives the typed price back, and the box stays ticked. */
+  await expect(smiteBox(page), 'precondition: the press changes the box').toBeChecked({ checked: !on })
+  await smiteBox(page).click()
   await expect.poll(() => ticksPosts(wire).length, 'the server is given the press on the box').toBeGreaterThan(before)
   await expect.poll(() => unloadPrevented(page), 'the press on the box is answered').toBe(false)
 }
@@ -13728,8 +13736,8 @@ for (const [how, tickedOnServer] of [
   })
 }
 
-/* A PRICE TYPED ON THIS VISIT GOES WHATEVER ITS BOX SAYS, so no sentence may say an untick keeps the live price. */
-test('one list: a price typed over a saved price equal to the live one goes with its box unticked, and no sentence says otherwise', async ({ page }) => {
+/* AN UNTICKED BOX SENDS NOTHING OF ITS ROW, a price typed on this visit too. */
+test('one list: a price typed over a saved price equal to the live one does not go once its box is unticked', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
   const wire = await open(page, savedSmite('3.40'))
   await expect(smiteBox(page), 'precondition: the suggestion starts ticked').toBeChecked()
@@ -13738,11 +13746,8 @@ test('one list: a price typed over a saved price equal to the live one goes with
   await expect.poll(() => sentAnswers(wire)['9000004'], 'the typed price is saved').toBe('9.00')
   await smiteBox(page).uncheck()
   await expect(smiteField(page), 'the typed price stands').toHaveValue('9.00')
-  await expect(listGroup(page, 'Suggested Changes').getByText('Ticked rows and prices typed on this visit go. New copies go, ticked or not.'), 'the group says a typed price goes').toBeVisible()
-  await expect(page.getByText(/keep its live price/i), 'nothing says an untick keeps the live price').toHaveCount(0)
-  await expect(rowNamed(page, 'Smite').getByText('Not sent. Retype it.', { exact: true }), 'and the row does not say the price stays').toHaveCount(0)
   await pressSend(page, wire)
-  expect(smiteSent(wire), 'the typed price goes').toEqual([{ sku: '9000004', price: '9.00', was: '3.40' }])
+  expect(smiteSent(wire), 'no price goes for the unticked row').toEqual([])
 })
 
 test('one list: a price typed over an unticked box posts no tick change', async ({ page }) => {
@@ -13758,12 +13763,67 @@ test('one list: a price typed over an unticked box posts no tick change', async 
   await smiteBox(page).uncheck()
   await smiteBox(page).check()
   await expect(smiteField(page), 'the tick puts the suggestion in the field').toHaveValue('12.41')
-  await smiteBox(page).uncheck()
+  await smiteBox(page).click()
   await expect(smiteField(page), 'an untick shows the typed price again').toHaveValue('9.00')
+  await expect(smiteBox(page), 'the typed price reads ticked again').toBeChecked()
+  await smiteBox(page).uncheck()
   await smiteBox(page).check()
   await pressSend(page, wire)
   expect(smiteSent(wire), 'the send carries the figure the field shows').toEqual([{ sku: '9000004', price: '12.41', was: '3.40', source: 'suggested', ticked: true }])
 })
+
+/* THE UNTICK OUTLIVES A RELOAD, over a listed card's typed price. */
+test('one list: a listed row with a typed price, unticked and reloaded, sends no price for it', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  let wire: Wire[] = []
+  wire = await open(page, {
+    skus: [sku(), atCap('9000004', 'Smite')],
+    live: () => [{ ...listing('9000004', 'Smite', 'suggested', '3.40', '12.41'), ...tickServed(wire, '9000004') }],
+    unticked: (seen) => (tickServed(seen, '9000004').ticked === false ? ['9000004'] : []),
+    decisions: () => {
+      const saved = sentAnswers(wire)
+      return Object.keys(saved).length === 0 ? null : { rule: 'match', basis: 'market', sub_threshold: null, overrides: saved }
+    },
+  })
+  await typeSmite(page, wire)
+  await pressSmiteBox(page, wire, false)
+  await leaveAndReturn(page, 'a reload', undefined, 'Smite')
+  await expect(smiteBox(page), 'the box is still unticked').not.toBeChecked()
+  await pressSend(page, wire)
+  expect(smiteSent(wire), 'no price goes for the unticked row').toEqual([])
+})
+
+/* NOTHING OF AN UNTICKED ROW GOES: no typed price, no new copy, no price for its live copies. */
+for (const when of ['before a reload', 'after a reload'] as const) {
+  test(`one list: a live card with new copies, typed and unticked, sends nothing of it ${when}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    let wire: Wire[] = []
+    wire = await open(page, {
+      skus: [sku(), sku({ sku: '9000006', name: 'Ahri', group: 'needs_you', ...liveAt('3.40', 2) })],
+      live: () => [{ ...listing('9000006', 'Ahri', 'needs_you', '3.40', '12.41'), ...tickServed(wire, '9000006') }],
+      unticked: (seen) => (tickServed(seen, '9000006').ticked === false ? ['9000006'] : []),
+      decisions: () => {
+        const saved = sentAnswers(wire)
+        return Object.keys(saved).length === 0 ? null : { rule: 'match', basis: 'market', sub_threshold: null, overrides: saved }
+      },
+    })
+    await ahriField(page).fill('9.00')
+    await ahriField(page).press('Tab')
+    await expect.poll(() => sentAnswers(wire)['9000006'], 'the typed price is saved').toBe('9.00')
+    await expect.poll(() => unloadPrevented(page), 'the save of the typed price is answered').toBe(false)
+    await expect(ahriBox(page), 'precondition: the typed price ticks the box').toBeChecked()
+    await ahriBox(page).click()
+    await expect.poll(() => tickServed(wire, '9000006').ticked, 'the server keeps the untick').toBe(false)
+    await expect.poll(() => unloadPrevented(page), 'the press on the box is answered').toBe(false)
+    if (when === 'after a reload') await leaveAndReturn(page, 'a reload', undefined, 'Ahri')
+    await expect(ahriBox(page), 'the box is unticked').not.toBeChecked()
+    await pressSend(page, wire)
+    expect(sentPrices(wire).filter((one) => one.sku === '9000006'), 'no price goes').toEqual([])
+    const body = sentBody(wire) as { moves?: { sku: string }[]; quantities?: Record<string, number> }
+    expect((body.moves ?? []).filter((one) => one.sku === '9000006'), 'no live copy moves').toEqual([])
+    expect(body.quantities?.['9000006'], 'no new copy goes').toBe(0)
+  })
+}
 
 /* THE SAME CARD ON A LATER VISIT: the server keeps both the typed price and the tick, and the tick's figure is shown. */
 test('one list: a saved price under a kept tick opens on the suggestion and sends it', async ({ page }) => {
