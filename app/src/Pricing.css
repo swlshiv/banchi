@@ -208,6 +208,11 @@
 .pricing-list[data-range='some'][data-now='some'] .pricing-row {
   grid-template-columns: var(--pricing-send,) var(--pricing-thumb-w) [item] minmax(0, 1fr) [item-end] 72px 72px 116px 128px [reason-end] 60px [now] auto [now-end] var(--pricing-price-w) 84px 80px;
 }
+/* The Now track takes its room from the gaps, so the item column keeps its width beside the picture. A phone keeps its own gap. */
+@container bn-page (min-width: 560px) {
+  .pricing-list[data-now='some'] .pricing-caption,
+  .pricing-list[data-now='some'] .pricing-row { column-gap: var(--bn-1-5); }
+}
 .pricing-list[data-range='some'][data-copies='none'] .pricing-caption,
 .pricing-list[data-range='some'][data-copies='none'] .pricing-row {
   grid-template-columns: var(--pricing-send,) [item] minmax(0, 1fr) 72px 72px 116px 128px var(--pricing-price-w) 80px;
