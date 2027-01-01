@@ -1955,16 +1955,6 @@ export function Pricing() {
       })
       return live.some((one, at) => one !== held.live?.[at]) ? { ...held, live } : held
     })
-    /* The kept unticks follow the same answer: a new copy with no live listing has no row in `live`. */
-    setWork((held) => {
-      if (held === null) return held
-      const off = new Set(held.unticked)
-      for (const [sku, now] of Object.entries(ticked)) {
-        if (now === false) off.add(sku)
-        else off.delete(sku)
-      }
-      return { ...held, unticked: [...off] }
-    })
   }, [])
 
   /* "Refresh now" brings the rows, the saved strips and the price moves current; when a run ends all are read again.
@@ -2072,6 +2062,10 @@ export function Pricing() {
     tickQueue.current = turn.catch(() => {})
     void turn.then(layTicks).catch(failed).finally(() => setTicksPending((n) => n - 1))
   }, [layTicks])
+  /** A press on a suggestion, or a drop, replaces the kept untick of a typed price. */
+  const forgetOff = useCallback((sku: string) => {
+    setWork((held) => (held?.unticked?.includes(sku) ? { ...held, unticked: held.unticked.filter((one) => one !== sku) } : held))
+  }, [])
   const pressTick = useCallback(
     (sku: string, on: boolean) => {
       const one = listed.get(sku) ?? liveBySku.get(sku)
@@ -2080,6 +2074,7 @@ export function Pricing() {
       if (price === null || price === undefined || group === undefined || group === 'at_rule') return
       const asking = moneyField(one?.asking)
       setListedTicks((held) => ({ ...held, [sku]: { on, price, asking, group, load: loadKey } }))
+      forgetOff(sku)
       if (on) tickTyped(sku)
       setListedDropped((held) => {
         if (!held.has(sku)) return held
@@ -2110,7 +2105,7 @@ export function Pricing() {
         toast({ ...refusalToast(err, `Tick not kept for ${one?.name || sku}`) })
       })
     },
-    [listed, liveBySku, loadKey, writeTicks],
+    [listed, liveBySku, loadKey, writeTicks, forgetOff],
   )
   const doc = useMemo(() => corpusAsDoc(book, run), [book, run])
 
@@ -2784,8 +2779,12 @@ export function Pricing() {
   const sendOn = useMemo(() => oneList || rows.some(canTick), [oneList, rows, canTick])
   /* THE SEND AND NOW COLUMNS TAKE THE RANGE COLUMN'S ROOM: with either, the item column would shrink to a few letters and its facts line run over three. */
   const rangeOn = listWidth >= RANGE_ROOM_PX && !sendOn
-  /** The cards whose box he unticked, as the server keeps them, so an untick outlives the screen and a new read. */
-  const unticked = useMemo(() => new Set(work?.unticked), [work])
+  /** The cards whose typed price he unticked, as the server keeps them, so the untick outlives the screen and a new
+   *  read. An untick of a suggestion alone is not one: its new copies still go. */
+  const unticked = useMemo(() => {
+    const suggestions = new Set(work?.unticked_suggestions)
+    return new Set(work?.unticked?.filter((sku) => !suggestions.has(sku)))
+  }, [work])
   /** Keeps or forgets the untick of a new copy with a price on it. */
   const pressOff = useCallback(
     (row: PricingSku, on: boolean) => {
@@ -2800,11 +2799,11 @@ export function Pricing() {
         const off = new Set(held.unticked)
         if (on) off.delete(row.sku)
         else off.add(row.sku)
-        return { ...held, unticked: [...off] }
+        return { ...held, unticked: [...off], unticked_suggestions: held.unticked_suggestions?.filter((sku) => sku !== row.sku) }
       })
       const group = liveBySku.get(row.sku)?.group
       writeTicks(
-        on || price === null ? {} : { [row.sku]: { price, on, group: group === 'suggested' ? group : 'needs_you' } },
+        on || price === null ? {} : { [row.sku]: { price, on, group: group === 'suggested' ? group : 'needs_you', typed: true } },
         on ? [row.sku] : [],
         (err) => {
           if (describeFailure(err).code === 'demo_read_only') return
@@ -3749,6 +3748,7 @@ export function Pricing() {
       return next
     })
     setListedDropped((held) => new Set(held).add(sku.sku))
+    forgetOff(sku.sku)
     /* A tick the server still holds would come back on this row, so a failure is said, like a press that failed. */
     writeTicks({}, [sku.sku], (err) => {
       const trouble = describeFailure(err)
@@ -3765,7 +3765,7 @@ export function Pricing() {
       }
       toast({ ...refusalToast(err, `Tick not cleared for ${sku.name}`) })
     })
-  }, [writeTicks])
+  }, [writeTicks, forgetOff])
 
   /* A PRICE TYPED WHILE NO BATCH HELD ITS CARD IS SAVED ONCE ONE DOES (D273), because the send refuses a price for such
      a card that the store was not given (`not_saved`). A price or a hold that another writer saved since wins, and the

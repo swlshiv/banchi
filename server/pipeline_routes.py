@@ -5227,6 +5227,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             "live": live,
             "ticks_revision": ticks_revision,
             "unticked": _unticked(),
+            "unticked_suggestions": _unticked(typed=False),
         }
 
     names = _box_names()
@@ -5839,6 +5840,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         "ticks_revision": ticks_revision,
         # His kept unticks, which a new copy with no live listing has no row in `live` to carry.
         "unticked": _unticked(),
+        "unticked_suggestions": _unticked(typed=False),
         # `remembered_sub_threshold` IS GONE, HERE AND FROM THE PER-RUN ROUTE (D86, amended
         # 2026-09-02). It walked up to five sibling run directories for the newest answer to a
         # question each run had to be asked separately, and offered it as a LABEL because D9
@@ -8934,9 +8936,11 @@ def tick_was_dropped(sku: str) -> bool:
     return (str(corpus.ticks_path()), sku) in _DROPPED_TICKS
 
 
-def _unticked() -> List[str]:
-    """Every SKU whose kept tick is an untick."""
-    return sorted(sku for sku, tick in corpus.read_ticks().items() if not tick["on"])
+def _unticked(typed: Optional[bool] = None) -> List[str]:
+    """Every SKU whose kept tick is an untick. `typed=False`: only those that took off no typed price."""
+    return sorted(
+        sku for sku, tick in corpus.read_ticks().items() if not tick["on"] and (typed is None or bool(tick.get("typed")) is typed)
+    )
 
 
 def do_pricing_ticks(payload: dict) -> dict:
@@ -8995,6 +8999,8 @@ def do_pricing_ticks(payload: dict) -> dict:
                 "for on, and the group the row sat in when it was pressed.",
             )
         keep[str(sku)] = {"price": tcgcsv.format_price(price), "on": row["on"], "group": row["group"]}
+        if row.get("typed") is True:
+            keep[str(sku)]["typed"] = True
         if asking is not None:
             keep[str(sku)]["asking"] = tcgcsv.format_price(asking)
     if not all(isinstance(sku, str) and sku.isdigit() for sku in drop):

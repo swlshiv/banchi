@@ -2910,6 +2910,8 @@ export type PricingWorklist = {
   ticks_revision?: string
   /** Every SKU whose kept tick is an untick, a new copy with no live listing too. Optional for a recorded demo bundle. */
   unticked?: string[]
+  /** Those of `unticked` that took off a suggestion and no typed price. */
+  unticked_suggestions?: string[]
   /** Set when the price settings cannot be read and no run is on disk: `live` is then empty
    *  rather than drawn from default settings. */
   error?: 'corpus_unreadable'
@@ -2960,7 +2962,7 @@ export type LiveListing = {
 
 /** What `POST /pricing/ticks` keeps, per SKU: the suggested and asking prices the press was made against, the press,
  *  and the group the row sat in when it was pressed (a tick holds only while the row is still in that group). */
-export type KeptTick = { price: string; on: boolean; group: Exclude<LiveGroup, 'at_rule'>; asking?: string }
+export type KeptTick = { price: string; on: boolean; group: Exclude<LiveGroup, 'at_rule'>; asking?: string; typed?: boolean }
 
 /** WHICH DRAWER THIS RUN'S CARDS TURNED OUT TO BE IN — derived from the cards, never from the
  *  path, and `null` on the run where they are in more than one.

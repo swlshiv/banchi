@@ -646,7 +646,8 @@ def read_ticks() -> Dict[str, dict]:
 def _tick(row: dict) -> dict:
     """The fields of one kept tick."""
     asking = {"asking": row["asking"]} if isinstance(row.get("asking"), str) else {}
-    return {"price": row["price"], "on": row["on"], "group": row["group"], **asking}
+    typed = {"typed": True} if row.get("typed") is True else {}
+    return {"price": row["price"], "on": row["on"], "group": row["group"], **asking, **typed}
 
 
 def change_ticks(keep: Dict[str, dict], drop: Iterable[str] = ()) -> None:
