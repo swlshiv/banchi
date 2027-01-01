@@ -18,6 +18,11 @@
 
 .send-why { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
 
+/* This send's cap and its choice, one row that wraps. */
+.send-cap { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2) var(--bn-4); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+.send-cap-field { display: flex; align-items: center; gap: var(--bn-2); }
+.send-cap .send-cap-input { width: 5.5em; text-align: center; }
+
 /* A join can print many lines: each keeps its own, and a long answer scrolls inside its panel. */
 .send-said-lines { max-height: min(40vh, 360px); overflow-y: auto; overscroll-behavior: contain; }
 

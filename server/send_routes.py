@@ -1829,6 +1829,7 @@ def _do_send(payload: dict) -> dict:
         )
     pipeline_routes.refuse_oversize_runs(wanted)
     download = bool(payload.get("download"))
+    pipeline_routes._cap_flag(payload)  # THIS SEND'S CAP (D7), refused before anything is read
     press_id = payload.get("press_id")
     # ONLY AN ID'S SHAPE IS STORED: it is written into the receipt and sent to every screen.
     press_id = press_id if isinstance(press_id, str) and 0 < len(press_id) <= 64 else None
@@ -2652,6 +2653,7 @@ def _write_and_send(
     if download and payload.get("split_threshold"):
         argv.append("--split-threshold")
     argv += pipeline_routes._quantity_flags(payload)
+    argv += pipeline_routes._cap_flag(payload)
     # FROM HERE A DOWNLOAD'S FILE MAY STAND, until the store says no copy was counted.
     _ASKED.written = download
     code, console = pipeline_routes._run_sync(argv, pipeline_routes.STEP_TIMEOUT_S)

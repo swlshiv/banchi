@@ -3278,6 +3278,8 @@ export async function sendCopies(
     download?: boolean
     splitThreshold?: boolean
     quantities?: Record<string, number>
+    /** At most this many of each card live (D7). Absent is no cap. */
+    cap?: number
     /** The price changes the button named. Only these may ride the send (round 6). */
     prices?: readonly PriceChange[]
     /** The live copies the button said listing rows move (round 7). */
@@ -3298,6 +3300,7 @@ export async function sendCopies(
       ...(options.download ? { download: true } : { confirm: true }),
       ...(options.download && options.splitThreshold ? { split_threshold: true } : {}),
       ...quantitiesClaim(options.quantities),
+      ...(options.cap === undefined ? {} : { cap: options.cap }),
       ...(options.prices !== undefined && options.prices.length > 0 ? { prices: options.prices } : {}),
       ...(options.moves !== undefined && options.moves.length > 0
         ? { moves: options.moves.map((move) => ({ sku: move.sku, price: move.price, copies: move.copies, was: move.was })) }

@@ -163,6 +163,40 @@ export function UnreadSlot({ children, className = 'send-unread' }: { readonly c
   )
 }
 
+/** THIS SEND'S CAP (D7). Empty is no cap. */
+export function SendCap({
+  cap = '',
+  onCap,
+  disabled = false,
+}: {
+  readonly cap?: string
+  readonly onCap?: (next: string) => void
+  readonly disabled?: boolean
+}) {
+  return (
+    <div className="send-cap">
+      <label className="send-cap-field">
+        At most
+        <input
+          name="bn-input"
+          className="bn-input send-cap-input"
+          type="text"
+          inputMode="numeric"
+          aria-label="At most this many of each card live"
+          placeholder="no cap"
+          value={cap}
+          disabled={disabled}
+          onChange={(event) => {
+            const text = event.currentTarget.value
+            if (/^([1-9]\d{0,2})?$/.test(text)) onCap?.(text)
+          }}
+        />
+        of each card live
+      </label>
+    </div>
+  )
+}
+
 /** THE SHARED CELL OF THE PRESS'S TWO RESTING LABELS, so a take-off that becomes owed or is sent
  *  moves no door beside the press (D313). The longest take-off words are held out of sight. */
 export function RestingLabel({ takeOff = 0 }: { readonly takeOff?: number }) {
@@ -2715,9 +2749,11 @@ export function SendCard({
     setSeenRead(read)
     if (failure !== null && ANSWERED_BY_A_READ.has(failure.code)) setFailure(null)
   }
+  const [capText, setCapText] = useState('')
   const { copies, prices: priceChanges, moves: liveMoves } = carries
   /* The copies held cards still have for sale, which this press takes off. */
   const heldCopies = copiesTaken(carries.takes)
+  const cap = capText === '' ? undefined : Number(capText)
   /* A RECORD THAT CANNOT BE READ REFUSES EVERY SEND, FILE AND RESEND (`server/send_routes.py` `_refuse_unreadable_claim`). */
   const unreadable = (live.status?.unreadable ?? []).length > 0
   /* A missing TCGplayer sign-in stops a send, a Refresh or a take-off, and one press answers it (`SignIn.tsx`).
@@ -2793,6 +2829,8 @@ export function SendCard({
         return
       }
       setConfirmed({ was: {}, moves: {} })
+      /* THE CAP WAS THIS SEND'S ALONE (D7). */
+      setCapText('')
       /* A LISTING WHOSE PRICE MOVED AT TCGPLAYER KEPT ITS NEW COPIES BACK TOO, and only the receipt names it. */
       const leftOut = [
         ...(answer.left_out ?? []).map((row) => row.sku),
@@ -2915,9 +2953,9 @@ export function SendCard({
         /* THE OWED TAKE-OFFS AND THE PRICES ARE READ AGAIN WHATEVER THE SEND CAME TO (`afterWrite`, D73): a send the server failed may still have gone. */
         sending = { ...sending, prices, moves }
         const answer = await afterWrite(() =>
-          !download && runs.length === 0 && moves.length === 0 && prices.length > 0 && prices.every((one) => one.source === 'suggested')
+          !download && cap === undefined && runs.length === 0 && moves.length === 0 && prices.length > 0 && prices.every((one) => one.source === 'suggested')
             ? sendSuggestions(prices, revision(), id)
-            : sendCopies(runs, { download, splitThreshold: download && split, quantities: asked.sent, prices, moves, revision: revision(), pressId: id }),
+            : sendCopies(runs, { download, splitThreshold: download && split, quantities: asked.sent, cap, prices, moves, revision: revision(), pressId: id }),
           sendKind,
         )
         went(sending, answer)
@@ -2933,7 +2971,7 @@ export function SendCard({
         void refreshLive()
       }
     })()
-  }, [phase, settled, pricesRead, saveFailed, saveUnconfirmed, intent, only, runs, split, quantities, priceChanges, carried, liveMoves, confirmed, revision, went, copies, heldCopies, setPressOut, onNoFile])
+  }, [phase, settled, pricesRead, saveFailed, saveUnconfirmed, intent, only, runs, split, quantities, priceChanges, carried, liveMoves, confirmed, revision, went, copies, heldCopies, setPressOut, onNoFile, cap])
 
   const press = (next: 'send' | 'download', rows: readonly PriceChange[] | null = null) => {
     setOnly(rows)
@@ -3367,6 +3405,8 @@ export function SendCard({
           )}
         </UnreadSlot>
       </div>
+
+      <SendCap cap={capText} onCap={setCapText} disabled={busy} />
 
       {/* FIRST OF THE CARD'S NOTICES, so a receipt or a refusal that comes and goes draws under it and the line never moves. */}
       <OwedTakeOffsLine
