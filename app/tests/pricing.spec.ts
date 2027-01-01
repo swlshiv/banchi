@@ -12566,7 +12566,7 @@ const ahriMove = (page: Page) => page.getByRole('button', { name: /Live Cop/ })
 async function readsTyped(page: Page, typed: string, when: string): Promise<void> {
   await expect(ahriField(page), `${when}: the field holds the typed price`).toHaveValue(typed)
   await expect(rowNamed(page, 'Ahri').getByText('You', { exact: true }), `${when}: the price reads as the owner's`).toBeVisible()
-  await expect(ahriBox(page), `${when}: no Send box`).toHaveCount(0)
+  await expect(ahriBox(page), `${when}: a price typed by hand keeps its box ticked`).toBeChecked()
   /* A typed price equal to the live one moves no live copy. */
   if (typed === '3.40') await expect(ahriMove(page), `${when}: the press names no move`).toHaveCount(0)
   else await expect(ahriMove(page), `${when}: the press names the move`).toContainText(`2 Live Copies Move to $${typed}`)
@@ -13562,6 +13562,8 @@ for (const how of ['a move to another screen', 'a reload'] as const) {
     wire = await open(page, typedSmite(() => wire))
     const back = () => leaveAndReturn(page, how, undefined, 'Smite')
     await typeSmite(page, wire)
+    await expect(smiteBox(page), 'precondition: the typed price ticks the box').toBeChecked()
+    await pressSmiteBox(page, wire, false)
     await pressSmiteBox(page, wire, true)
     await expect(smiteField(page), 'precondition: the tick puts the suggestion in the field').toHaveValue('12.41')
     await back()
@@ -13570,6 +13572,8 @@ for (const how of ['a move to another screen', 'a reload'] as const) {
     await pressSmiteBox(page, wire, false)
     await back()
     await expect(smiteField(page), `an untick lost the typed price over ${how}`).toHaveValue('9.00')
+    await expect(smiteBox(page), 'the typed price reads ticked again').toBeChecked()
+    await pressSmiteBox(page, wire, false)
     await pressSmiteBox(page, wire, true)
     await back()
     await expect(smiteBox(page), 'precondition: the box is ticked').toBeChecked()
@@ -13704,7 +13708,7 @@ test('one list: releasing a held card with copies to add and a kept tick says th
   expect(sentPrices(wire).filter((one) => one.sku === '9000006'), 'the send does what the toast said').toMatchObject([{ price: '12.41', was: '3.40', source: 'suggested', ticked: true }])
 })
 
-/* A PRICE TYPED OVER A TICKED BOX FORGETS THE TICK: a kept tick would draw the suggestion over that price on the next visit. */
+/* A PRICE TYPED OVER A TICKED BOX KEEPS THE ROW TICKED AND FORGETS THE SUGGESTION'S TICK: a kept tick would draw the suggestion over that price on the next visit. */
 for (const [how, tickedOnServer] of [
   ['the server kept', true],
   ['pressed this visit', false],
@@ -13717,8 +13721,10 @@ for (const [how, tickedOnServer] of [
     await smiteField(page).fill('9.00')
     await smiteField(page).press('Tab')
     await expect.poll(() => ticksPosts(wire).map((r) => r.body), 'the server is told to forget the tick').toContainEqual({ ticks: {}, drop: ['9000004'] })
-    await expect(smiteBox(page), 'the box is unticked').not.toBeChecked()
+    await expect(smiteBox(page), 'the box stays ticked').toBeChecked()
     await expect(smiteField(page), 'the typed price stands').toHaveValue('9.00')
+    await pressSend(page, wire)
+    expect(smiteSent(wire), 'the typed price goes, not the suggestion').toEqual([{ sku: '9000004', price: '9.00', was: '3.40' }])
   })
 }
 
@@ -13747,7 +13753,9 @@ test('one list: a price typed over an unticked box posts no tick change', async 
   await smiteField(page).press('Tab')
   await expect.poll(() => sentAnswers(wire)['9000004'], 'the typed price is saved').toBe('9.00')
   expect(ticksPosts(wire), 'no tick is posted').toEqual([])
+  await expect(smiteBox(page), 'the typed price ticks the box').toBeChecked()
   /* A TICK PRESSED OVER THE TYPED PRICE TAKES THE SUGGESTION: the field shows it before it can be sent. */
+  await smiteBox(page).uncheck()
   await smiteBox(page).check()
   await expect(smiteField(page), 'the tick puts the suggestion in the field').toHaveValue('12.41')
   await smiteBox(page).uncheck()
@@ -14103,6 +14111,16 @@ test('one list: a new copy with no group on the wire files under Needs You and d
   await expect(needs.getByRole('checkbox', { name: 'Send the new price for Plain', exact: true })).not.toBeChecked()
   await expect(sendFigures(page), 'the one change on a live listing is no copy, and Plain waits').not.toContainText(ANY_COPY_READY)
   await expect(sendFigures(page)).toContainText('1 price change ready to send.')
+  /* A PRICE TYPED BY HAND TICKS THE ROW, also with no listing, and an untick keeps the copies out of the send. */
+  const box = needs.getByRole('checkbox', { name: 'Send the new price for Plain', exact: true })
+  const typed = needs.getByRole('textbox', { name: 'Price for Plain', exact: true })
+  await typed.fill('5.00')
+  await typed.press('Tab')
+  await expect(box, 'the typed price keeps the box, ticked').toBeChecked()
+  await expect(sendFigures(page), 'control: its copies now go').toContainText(ANY_COPY_READY)
+  await box.uncheck()
+  await expect(box).not.toBeChecked()
+  await expect(sendFigures(page), 'unticked, its copies wait').not.toContainText(ANY_COPY_READY)
   await oneListSend(page).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   expect(sentBody(wire).quantities?.['plain'] ?? 0,'none of its copies ride the press').toBe(0)
