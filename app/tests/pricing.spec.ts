@@ -410,6 +410,8 @@ async function open(
     owedDown?: (wire: Wire[]) => boolean
     /** The held cards no send can take off, on the same read (`held_unfiled`). Default: none. */
     heldUnfiled?: HeldRow[]
+    /** The SKUs with a take-off still waiting, on the same read (`outstanding`). Default: none. */
+    outstanding?: string[]
     /** The owed list the read answers once a take-off is in the wire, so a case can drop the entry a press took. Default: `takeOffsOwed`. */
     takeOffsOwedAfterPress?: OwedRow[]
     /** The owed list a read answers after the press's own re-read, such as a Refresh's. Default: `takeOffsOwedAfterPress`. */
@@ -518,7 +520,7 @@ async function open(
       return
     }
     const held = typeof options.heldTakeOffs === 'function' ? options.heldTakeOffs(wire) : (options.heldTakeOffs ?? [])
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ owed, held_take_offs: held, held_unfiled: options.heldUnfiled ?? [] }) })
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ owed, held_take_offs: held, held_unfiled: options.heldUnfiled ?? [], outstanding: options.outstanding ?? [] }) })
     if (pressed) options.onOwedAfterPress?.()
   })
   /* HOLD AND UNHOLD (D273, R-S4): the copies the owner took down by hand. Each POST is recorded; a failure option answers it with a refusal or a 5xx. */
@@ -4940,12 +4942,14 @@ test('TCGplayer took fewer rows than were sent, and the card never says more wen
 })
 
 test('a send that took held cards off TCGplayer says how many copies came off, and says nothing when none', async ({ page }) => {
-  for (const [taken, sentence] of [
-    [3, '3 copies came off TCGplayer.'],
-    [1, '1 copy came off TCGplayer.'],
-    [0, null],
+  for (const [taken, sentence, down, stays] of [
+    [3, '3 copies came off TCGplayer.', 0, 'The cards stay in their box, held.'],
+    [1, '1 copy came off TCGplayer.', 0, 'The card stays in its box, held.'],
+    [0, null, 0, null],
+    [3, '3 copies came off TCGplayer.', 3, 'The other copies stay listed.'],
+    [4, '4 copies came off TCGplayer.', 1, 'The cards stay in their box, held.'],
   ] as const) {
-    const sent = sendSummary({ taken_off: taken })
+    const sent = sendSummary({ taken_off: taken, taken_down: down })
     await open(page, {
       send: () => ({ status: 200, body: { send: sent, console: '' } }),
       sends: (seen) => (sendPosts(seen).length > 0 ? { ...SENDS_NONE, sends: [sent] } : SENDS_NONE),
@@ -4954,6 +4958,7 @@ test('a send that took held cards off TCGplayer says how many copies came off, a
     await expect(page.locator('.send-card')).toContainText('TCGplayer')
     if (sentence) await expect(page.locator('.send-card')).toContainText(sentence)
     else await expect(page.locator('.send-card')).not.toContainText('came off')
+    if (stays) await expect(page.locator('.send-took-off'), `${down} of ${taken} taken down`).toContainText(stays)
   }
 })
 
@@ -5197,6 +5202,20 @@ const doubted: [string, Record<string, unknown>, string, string][] = [
     'next send',
   ],
 ]
+test('a take-down that lapsed is not worded as held, and goes again only on the choice', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-24T14:00:00Z'))
+  const sent = sendSummary({ copies: 0, prices: 1, rows: 2, taken_off: 2, taken_down: 2, state: 'checked', take_lapsed: true, checked_at: '2026-09-24T13:00:00+00:00', check: { export: 'live.csv', found: 0, expected: 0, missing: [] } })
+  await open(page, {
+    send: () => ({ status: 200, body: { send: sent, console: '' } }),
+    sends: (seen) => (sendPosts(seen).length > 0 ? { ...SENDS_NONE, sends: [sent] } : SENDS_NONE),
+  })
+  await sendPress(page).click()
+  const card = page.locator('.send-card')
+  await expect(card).toContainText('Not every copy came off TCGplayer.')
+  await expect(card).toContainText('Copies still above your number stay listed until you choose to take them down again.')
+  await expect(card, 'nothing was held').not.toContainText(/held/i)
+})
+
 for (const [when, over, title, goes] of doubted) {
   test(`a price change and a take-off ${when} says which send the held copies go with`, async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-09-24T14:00:00Z'))
@@ -5222,6 +5241,70 @@ test('copies in an older file are titled with its day, and point at nothing belo
   const title = page.locator('.send-failure .bn-notice-title')
   await expect(title).toContainText(/Copies on this list are in the file written at .+(days ago|Sep)/)
   await expect(title).not.toContainText(/below/i)
+})
+
+/* THIS SEND'S CAP (D7), AND THE CHOICE TO TAKE LISTED COPIES DOWN TO IT (D100). */
+const capField = (page: Page) => page.getByRole('textbox', { name: 'At most this many of each card live' })
+const takeDownBox = (page: Page, cap: number) => page.getByRole('checkbox', { name: `Also take listed copies down to ${cap}` })
+const listedAt = (id: string, name: string, copies: number): LiveStub => ({ ...listing(id, name, 'at_rule', '3.40', '3.40'), copies })
+
+test('the cap is empty and the take-down is unticked at first, and only the ticked choice sends take_down and counts what comes off', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const wire = await open(page, {
+    skus: [atCap('9000006', 'Ahri'), atCap('9000007', 'Jinx')],
+    live: [listedAt('9000006', 'Ahri', 3), listedAt('9000007', 'Jinx', 2), listedAt('9000008', 'Lux', 1)],
+  })
+  await expect(capField(page), 'no cap at first').toHaveValue('')
+  await expect(takeDownBox(page, 1), 'no choice with no cap').toHaveCount(0)
+  await capField(page).fill('0')
+  await expect(capField(page), 'a cap of 0 is not taken').toHaveValue('')
+  await capField(page).fill('1')
+  const line = page.locator('.send-cap .send-why')
+  await expect(takeDownBox(page, 1), 'the choice starts unticked').not.toBeChecked()
+  await expect(line).toHaveText('3 copies of 2 cards would come off TCGplayer.')
+  await expect(page.locator('.send-press'), 'unticked, nothing comes off').not.toContainText('Off', { useInnerText: true })
+  await expect(page.locator('.send-press')).toBeDisabled()
+  await takeDownBox(page, 1).check()
+  await expect(line).toHaveText('3 copies of 2 cards come off TCGplayer.')
+  await expect(page.locator('.send-press')).toContainText('Take 3 Copies Off', { useInnerText: true })
+  await page.locator('.send-press').click()
+  await expect.poll(() => sendPosts(wire).length, 'the press reached the server').toBe(1)
+  expect(sendPosts(wire)[0]?.body).toMatchObject({ cap: 1, take_down: true })
+  await expect(capField(page), 'the cap was that send’s alone').toHaveValue('')
+})
+
+test('a cap with the take-down unticked goes with the send and takes nothing down', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const wire = await open(page, { live: [listedAt('9000006', 'Ahri', 3)] })
+  await capField(page).fill('2')
+  await sendPress(page).click()
+  await expect.poll(() => sendPosts(wire).length, 'the press reached the server').toBe(1)
+  expect(sendPosts(wire)[0]?.body).toMatchObject({ cap: 2 })
+  expect(sendPosts(wire)[0]?.body).not.toHaveProperty('take_down')
+})
+
+test('a held card, a take-off that waits and a card with none above the cap are counted apart', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, {
+    live: [listedAt('9000006', 'Ahri', 3), listedAt('9000007', 'Jinx', 4), listedAt('9000008', 'Lux', 5), listedAt('9000009', 'Vi', 2)],
+    heldTakeOffs: [{ sku: '9000007', name: 'Jinx', copies: 4 }],
+    outstanding: ['9000008'],
+  })
+  await capField(page).fill('2')
+  await expect(page.locator('.send-cap .send-why')).toHaveText('1 copy of 1 card would come off TCGplayer. 1 held card above 2 comes off whole. 1 card with more than 2 listed waits for a later send.')
+  await capField(page).fill('9')
+  await expect(page.locator('.send-cap .send-why')).toHaveText('No card has more than 9 listed.')
+})
+
+test('the press counts its copies with no cap, and drops the number while a cap is typed', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page)
+  await expect(pressNaming(page, { copies: 3 }), 'control: the press counts the copies').toBeVisible()
+  await capField(page).fill('1')
+  await expect(page.locator('.send-press')).toContainText(/^Send Copies/)
+  await expect(page.locator('.send-press')).not.toContainText(/\d/)
+  await capField(page).fill('')
+  await expect(pressNaming(page, { copies: 3 }), 'the number is back').toBeVisible()
 })
 
 /* THE TILE SAYS WHAT THE PRESS TAKES OFF. One held copy is "it" while the press runs. */
@@ -10132,6 +10215,24 @@ test('at 390 the count and the bought part of a row share no pixel with the Mark
     expect(await printedOverMarket(row), `${name}: these facts print over the Market price`).toEqual([])
   }
 })
+
+/* EVERY CARD WITH A LIVE LISTING SHOWS "Now $x" where the field differs, also a card with new copies to add. */
+for (const [when, price, shows] of [
+  ['differs from', '12.41', 1],
+  ['is', '3.40', 0],
+] as const) {
+  test(`a card with new and listed copies ${shows ? 'shows' : 'draws no'} Now $x where its price ${when} TCGplayer’s`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    await open(page, {
+      skus: [sku({ sku: '9000006', name: 'Ahri', ...liveAt('3.40', 2) })],
+      live: [listing('9000006', 'Ahri', 'at_rule', '3.40', '3.40')],
+      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000006': price } },
+    })
+    const row = rowNamed(page, 'Ahri')
+    await expect(row.getByRole('textbox', { name: 'Price for Ahri' }), 'precondition: the price is drawn').toHaveValue(price)
+    await expect(row.getByText('Now $3.40', { exact: true })).toHaveCount(shows)
+  })
+}
 
 /* "Now $x" AND "N bought" TAKE THEIR OWN ROOM. With a live listing the list draws what TCGplayer holds now before the
  * price, and the bought part must not stand in that cell. With none the list has its Range 7d column and no Now text,
