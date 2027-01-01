@@ -13843,7 +13843,7 @@ test('one list: with no live listing the three groups still draw, an empty one w
   const heads = page.getByRole('heading', { name: /^(Needs You|Suggested Changes|Going at the Rule)\b/ })
   await expect(heads).toHaveCount(3)
   await expect(heads.nth(0)).toHaveText(/^Needs You\s*0\s*Nothing here goes until you tick it or type a price\.$/)
-  await expect(heads.nth(1)).toHaveText(/^Suggested Changes\s*0\s*Ticked rows and prices typed on this visit go\. New copies go, ticked or not\.$/)
+  await expect(heads.nth(1)).toHaveText(/^Suggested Changes\s*0\s*Ticked rows and prices typed on this visit go\. New copies go too, unless you untick a price you typed\.$/)
   await expect(heads.nth(2)).toHaveText(/^Going at the Rule\s*1\s*New copies go at your rule, the floor or a price you chose\.$/)
   /* "Needs You" is the one list's own first heading (Chicago Title Case), so only the tabbed screen's "Ready" can say the tabs are back; `heads` above is exactly three, so a second "Needs You" would fail there. */
   await expect(page.getByRole('heading', { name: /^Ready\b/ }), 'the tabbed screen heading is gone').toHaveCount(0)

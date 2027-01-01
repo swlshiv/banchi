@@ -3708,7 +3708,7 @@ export function Pricing() {
       ? [{ head: titleCase('Kept off', true), lede: 'No send lists these. Release one to put it back.', rows: kept }]
       : [
           { head: titleCase('Needs you', true), lede: needsYouLede(needs, listed, answerFor, sentAtLoad), rows: needs },
-          { head: titleCase('Suggested changes', true), lede: 'Ticked rows and prices typed on this visit go. New copies go, ticked or not.', rows: suggested },
+          { head: titleCase('Suggested changes', true), lede: 'Ticked rows and prices typed on this visit go. New copies go too, unless you untick a price you typed.', rows: suggested },
           { head: titleCase('Going at the rule', true), lede: 'New copies go at your rule, the floor or a price you chose.', rows: ready },
         ]
     /* THE SERVER'S SENTENCE, VERBATIM (D59): the client never composes a reason. */
