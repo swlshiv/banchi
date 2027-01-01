@@ -616,6 +616,14 @@ def ticks_path() -> Path:
     return files.prices_path().with_name(TICKS_FILENAME)
 
 
+def ticks_revision() -> str:
+    """The digest of the kept ticks. No file is no ticks, which has a digest too: `""` reads as "no digest" to a
+    caller that tests it, so a write by another writer would not be seen from empty."""
+    import hashlib
+
+    return revision(ticks_path()) or hashlib.sha256(b"").hexdigest()[:16]
+
+
 def read_ticks() -> Dict[str, dict]:
     """Every kept tick, SKU -> `{"price", "on", "group"}`, and `asking` where one was kept. A file that will not
     parse is no ticks: a tick lost is a tick pressed again, and nothing in `prices.json` is at risk. A tick with no

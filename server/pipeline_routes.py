@@ -5208,7 +5208,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         # A CORPUS THAT CANNOT BE READ IS SAID, NEVER REPLACED BY THE DEFAULT POLICY: the owner's
         # settings decide which listing is a suggestion, so defaults would draw a guess.
         # THE TICKS' DIGEST IS TAKEN BEFORE THEY ARE READ, so a write between the two reads is one the screen reads again.
-        ticks_revision = corpus.revision(corpus.ticks_path())
+        ticks_revision = corpus.ticks_revision()
         try:
             live, unreadable = worklist.with_ticks(_live_wire(None, corpus.Corpus.read(), images), corpus.read_ticks()), {}
         except (decisions.MalformedDecisions, ValueError):
@@ -5792,7 +5792,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         row["live_now"] = _live_now(live_name, live_now, str(row.get("sku")))
 
     # EVERY LIVE LISTING, with its asking price, last sale and suggestion (`_live_wire`).
-    ticks_revision = corpus.revision(corpus.ticks_path())
+    ticks_revision = corpus.ticks_revision()
     live = worklist.with_ticks(_live_wire(snapshot, book, images), corpus.read_ticks())
     if ledger is not None:
         _owe_ruleless(roster, read_by_run, ledger, merged, book, {one["sku"] for one in live if one["ticked"] is True})
@@ -8992,9 +8992,9 @@ def do_pricing_ticks(payload: dict) -> dict:
         raise PipelineRefusal(HTTPStatus.BAD_REQUEST, "ticks_invalid", "The drop list holds TCGplayer ids.")
     with files.exclusive(files.inventory_dir()):
         held = corpus.read_ticks()
-        before = corpus.revision(corpus.ticks_path())
+        before = corpus.ticks_revision()
         corpus.change_ticks(keep, drop)
-        revision = corpus.revision(corpus.ticks_path())
+        revision = corpus.ticks_revision()
         ticks_file = str(corpus.ticks_path())
         _DROPPED_TICKS.update((ticks_file, sku) for sku in drop if sku in held)
         _DROPPED_TICKS.difference_update((ticks_file, sku) for sku in keep)
