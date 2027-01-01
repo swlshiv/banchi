@@ -2039,6 +2039,8 @@ export function Pricing() {
   /** How many tick writes are still on their way to the server. The send waits for them to land: the
    *  server exempts a past-limit suggestion only on a tick it kept (`settled` on the send card). */
   const [ticksPending, setTicksPending] = useState(0)
+  /** New copies with a typed price whose box he unticked: their copies stay out of this send. */
+  const [offTyped, setOffTyped] = useState<ReadonlySet<string>>(() => new Set())
   /* ONE TICK WRITE AT A TIME, IN THE ORDER PRESSED, keep or drop: one that overtook another would be undone by it. */
   const tickQueue = useRef<Promise<unknown>>(Promise.resolve())
   const writeTicks = useCallback((keep: Readonly<Record<string, KeptTick>>, drop: readonly string[], failed: (err: unknown) => void) => {
@@ -2319,6 +2321,7 @@ export function Pricing() {
        (`noteSent`): a download and a send without it keep it. */
     setTypedOverSaved(new Set())
     setTicks({})
+    setOffTyped(new Set())
     setListedTicks({})
     reloadLatest.current()
   }, [spendAsked, forgetTyped])
@@ -2769,9 +2772,27 @@ export function Pricing() {
   const sendOn = useMemo(() => oneList || rows.some(canTick), [oneList, rows, canTick])
   /* THE SEND AND NOW COLUMNS TAKE THE RANGE COLUMN'S ROOM: with either, the item column would shrink to a few letters and its facts line run over three. */
   const rangeOn = listWidth >= RANGE_ROOM_PX && !sendOn
+  /* A NEW COPY'S BOX STAYS ONCE HE TYPES ITS PRICE, ticked: the price goes. Only a row that had a box keeps one. */
+  const typedBox = useCallback(
+    (row: PricingSku) =>
+      !listed.has(row.sku) && typedHere.has(row.sku) && typeof answerFor(row) === 'string' && (canTick(row) || offerRows.has(row.sku))
+        ? {
+            on: !offTyped.has(row.sku),
+            onChange: (on: boolean) =>
+              setOffTyped((held) => {
+                const next = new Set(held)
+                if (on) next.delete(row.sku)
+                else next.add(row.sku)
+                return next
+              }),
+          }
+        : null,
+    [listed, typedHere, answerFor, canTick, offerRows, offTyped],
+  )
   const waitsForTick = useCallback(
-    (row: PricingSku): boolean => tickableFresh(row) && !(offerOf(row) === null ? freshTick(row).on : tickedOf(row.sku)),
-    [tickableFresh, offerOf, freshTick, tickedOf],
+    (row: PricingSku): boolean =>
+      typedBox(row)?.on === false || (tickableFresh(row) && !(offerOf(row) === null ? freshTick(row).on : tickedOf(row.sku))),
+    [typedBox, tickableFresh, offerOf, freshTick, tickedOf],
   )
   /** `standing.ts:rowShare` for this screen's row: a kept suggestion gives a row the rule cannot price its figure. */
   const shareOf = useCallback((row: PricingSku, standing: unknown) => rowShare(row, standing, offerPrice(row) !== null), [offerPrice])
@@ -3773,6 +3794,8 @@ export function Pricing() {
           })
         }
       } else if (text !== '' || book?.skus?.[sku.sku] !== undefined) {
+        /* A HAND EDIT TICKS THE ROW AGAIN. */
+        setOffTyped((held) => (held.has(sku.sku) ? new Set([...held].filter((one) => one !== sku.sku)) : held))
         write(sku.sku, sku.bucket, text === '' ? undefined : text)
       }
       /* AN ERASED BOX IS AN ANSWER: the typed price goes, and the box shows what goes in its place. */
@@ -5880,7 +5903,7 @@ export function Pricing() {
                                   Worth <Money value={Number(valueLine)} /> or more. Check the price before it goes.
                                 </>
                               ) : null,
-                            tick: tickableFresh(sku) ? freshTick(sku) : null,
+                            tick: typedBox(sku) ?? (tickableFresh(sku) ? freshTick(sku) : null),
                           }
                     }
                     listed={(() => {
@@ -5915,7 +5938,9 @@ export function Pricing() {
                         tick:
                           offerOf(sku) !== null
                             ? { on: tickedOf(sku.sku), onChange: (on: boolean) => pressTick(sku.sku, on) }
-                            : tickableFresh(sku)
+                            : typedBox(sku) !== null
+                              ? typedBox(sku)
+                              : tickableFresh(sku)
                               ? freshTick(sku)
                               : null,
                       }
