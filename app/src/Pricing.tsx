@@ -2761,7 +2761,7 @@ export function Pricing() {
   const oneList = listed.size > 0 || offeredAtLoad.size > 0 || offeredWhenBare.size > 0
   /** THE TRACK BEFORE THE PRICE, decided by the load: what TCGplayer holds now stands in it, and on
    *  a narrower page so do the copies orders have bought (`BoughtPart`). */
-  const nowTrack = oneList || (source.copies && source.rows.some((row) => (row.bought ?? 0) > 0 || boughtAtLoad?.has(row.sku)))
+  const nowTrack = oneList || (source.copies && source.rows.some((row) => (row.bought ?? 0) > 0 || boughtAtLoad?.has(row.sku) || (!readView && liveBySku.has(row.sku))))
   /** THE SEND COLUMN is drawn where any row can carry a tick: a live listing's suggestion, or a new copy that can wait for one. */
   const sendOn = useMemo(() => oneList || rows.some(canTick), [oneList, rows, canTick])
   /* THE SEND AND NOW COLUMNS TAKE THE RANGE COLUMN'S ROOM: with either, the item column would shrink to a few letters and its facts line run over three. */
@@ -5851,10 +5851,11 @@ export function Pricing() {
                     boughtAtLoad={boughtAtLoad?.get(sku.sku)}
                     unpriced={!readView && behindLine(sku) === null && sku.bucket === 'listable' && owesPrice(sku) ? lacks(sku) : null}
                     was={!nowTrack ? undefined : (() => {
-                      const one = own ?? offer
+                      /* EVERY CARD WITH A LIVE LISTING, whether or not this row prices from it. */
+                      const one = own ?? (readView ? undefined : liveBySku.get(sku.sku))
                       if (one === undefined) return null
                       const value = shownOn(sku)
-                      const shown = typeof value === 'string' && value.trim() !== '' ? (moneyField(value) ?? value.trim()) : moneyField(own === undefined ? suggestionFor(sku) : one.price)
+                      const shown = typeof value === 'string' && value.trim() !== '' ? (moneyField(value) ?? value.trim()) : moneyField(own === undefined ? (offered ?? suggestionFor(sku)) : one.price)
                       return shown !== null && centsOf(shown) !== centsOf(one.asking) ? moneyField(one.asking) : null
                     })()}
                     fresh={
