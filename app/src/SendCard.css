@@ -18,10 +18,13 @@
 
 .send-why { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
 
-/* This send's cap and its choice, one row that wraps. */
+/* This send's cap and its choice, beside the presses. Its words are short, so the field adds no line until a
+   number is typed: the bar has no room for one (`.send-unread`, below). */
 .send-cap { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2) var(--bn-4); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
 .send-cap-field { display: flex; align-items: center; gap: var(--bn-2); }
 .send-cap .send-cap-input { width: 5.5em; text-align: center; }
+/* WHERE THE FIELD WRAPS UNDER THE PRESSES it shares the status row, which takes the rest of that line. */
+.send-cap ~ .send-unread.send-unread { flex: 1 1 calc(100% - 13rem); }
 
 /* A join can print many lines: each keeps its own, and a long answer scrolls inside its panel. */
 .send-said-lines { max-height: min(40vh, 360px); overflow-y: auto; overscroll-behavior: contain; }

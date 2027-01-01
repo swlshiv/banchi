@@ -198,7 +198,7 @@ export function SendCap({
             if (/^([1-9]\d{0,2})?$/.test(text)) onCap?.(text)
           }}
         />
-        of each card live
+        of each
       </label>
       {cap === '' || over === undefined ? null : (
         <>
@@ -3423,6 +3423,7 @@ export function SendCard({
         <Button variant="quiet" icon="refresh" className="send-door" busy={live.checking} disabled={live.checking} onClick={checkNow}>
           Refresh
         </Button>
+        <SendCap cap={capText} onCap={setCapText} takeDown={takeDown} onTakeDown={setTakeDown} over={over} disabled={busy} />
         {/* SEND'S OWN REASON FOLLOWS EVERY PRESS OF THE ROW, so its arrival on a later read moves none of them (D313). */}
         {incomplete ? (
           <span id={whyId} className="send-why">
@@ -3453,8 +3454,6 @@ export function SendCard({
           )}
         </UnreadSlot>
       </div>
-
-      <SendCap cap={capText} onCap={setCapText} takeDown={takeDown} onTakeDown={setTakeDown} over={over} disabled={busy} />
 
       {/* FIRST OF THE CARD'S NOTICES, so a receipt or a refusal that comes and goes draws under it and the line never moves. */}
       <OwedTakeOffsLine
