@@ -23,6 +23,8 @@ export type TypedPrice = {
   readonly agreed?: string
   /** A tick was pressed over this price, so the suggestion goes in its place for as long as that tick stands. */
   readonly ticked?: boolean
+  /** He typed it in the price box, so its Send box reads ticked. A price a release put back is not. */
+  readonly hand?: boolean
   /** Typed while no loaded batch held the card, so the store was not given it yet. `over` is the price the store held
    *  then. */
   readonly owed?: { readonly over: string | null }
@@ -122,8 +124,8 @@ export function useTypedPrices(): TypedPrices {
   return useSyncExternalStore(subscribe, typedNow, typedNow)
 }
 
-export function typePrice(sku: string, price: string, was: string | null, loose: boolean, over: string | null = null): void {
-  putPrices({ ...held.typed, [sku]: { price, was, loose, at: Date.now(), ...(loose ? { owed: { over } } : {}) } })
+export function typePrice(sku: string, price: string, was: string | null, loose: boolean, over: string | null = null, hand = false): void {
+  putPrices({ ...held.typed, [sku]: { price, was, loose, at: Date.now(), ...(loose ? { owed: { over } } : {}), ...(hand ? { hand } : {}) } })
 }
 
 /** The store holds this typed price now. */

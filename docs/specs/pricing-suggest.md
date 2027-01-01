@@ -112,8 +112,8 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   says "Not sent. Retype it." under it and sends nothing for it: the suggestion starts unticked unless a tick is kept, and its figure is on the reason line. A sent suggestion drawn that way never says so and asks for no typing: it says "Down from" or "Above the live price" against TCGplayer's price, and nothing where the two agree. A price that a send or mark-down took says
   "Sent" there instead (`sent_price`, off the press's receipt), also after a reload and on another device, until TCGplayer
   is read after its publish wait and still does not show that price (`sent_read`). So
-  a price typed over a ticked box forgets the tick, and a tick over a typed price puts the suggestion in the field
-  instead of it. A release puts back the price a hold replaced for the next send, and forgets the tick. A restore of
+  a price typed over a ticked box forgets the kept tick, and a tick over a typed price puts the suggestion in the field
+  instead of it. The box itself reads ticked after a hand edit, because the typed price goes. A release puts back the price a hold replaced for the next send, and forgets the tick. A restore of
   cleared prices draws each as saved, or as typed where it was typed this visit. On a later visit, a saved price that
   is TCGplayer's or the suggestion's changes nothing. So D168 (typed prices clear by press) is untouched: a tick is no answer, the mass-clear does not reach it, and it
   lapses by price drift and never by a clock. A new copy of a listed card that shows the suggestion takes

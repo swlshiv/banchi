@@ -3761,10 +3761,17 @@ export function Pricing() {
         /* AFTER THE WRITE, whose Undo keeps what was typed before. */
         const stored = book?.skus?.[sku.sku]?.value
         if (text === '') dropTyped([sku.sku])
-        else typePrice(sku.sku, text, moneyField(listed.get(sku.sku)?.asking), !backed.has(sku.sku), typeof stored === 'string' ? stored : null)
+        else typePrice(sku.sku, text, moneyField(listed.get(sku.sku)?.asking), !backed.has(sku.sku), typeof stored === 'string' ? stored : null, true)
         /* CLEARING THE PRICE TYPED OVER A SUGGESTION TAKES THE KEPT TICK WITH IT. So does a price typed on a card a run
            holds, over a ticked box: the saved price would else be hidden under the suggestion on the next visit. */
         if (text === '' ? had : backed.has(sku.sku) && ticked) dropTick(sku)
+        /* A HAND EDIT TICKS THE ROW AGAIN: an untick pressed before the price was typed does not hold it. */
+        if (text !== '') {
+          setListedTicks((held) => {
+            const { [sku.sku]: _was, ...rest } = held
+            return rest
+          })
+        }
       } else if (text !== '' || book?.skus?.[sku.sku] !== undefined) {
         write(sku.sku, sku.bucket, text === '' ? undefined : text)
       }
@@ -5886,7 +5893,14 @@ export function Pricing() {
                           priceGoes: ticking && tickedOf(sku.sku),
                           tone: own.group === 'needs_you' ? ('warn' as const) : ('quiet' as const),
                           suggested: own.source === 'Suggested',
-                          tick: ticking ? { on: tickedOf(sku.sku), onChange: (on: boolean) => pressTick(sku.sku, on) } : null,
+                          /* A TYPED PRICE GOES, SO ITS BOX READS TICKED until he unticks it. `tickedOf` alone says whether
+                             the suggestion goes in its place. */
+                          tick: ticking
+                            ? {
+                                on: tickedOf(sku.sku) || (typedMarks[sku.sku]?.hand === true && listedTyped[sku.sku] !== undefined && listedTicks[sku.sku]?.on !== false),
+                                onChange: (on: boolean) => pressTick(sku.sku, on),
+                              }
+                            : null,
                         }
                       }
                       if (offer === undefined) return undefined
