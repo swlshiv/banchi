@@ -5226,6 +5226,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             "unreachable": {"captured": 0, "in_review": 0, "unjoined": [], "reallocated": []},
             "live": live,
             "ticks_revision": ticks_revision,
+            "unticked": _unticked(),
         }
 
     names = _box_names()
@@ -5836,6 +5837,8 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         "live": live,
         # The digest of the kept ticks `live` carries, which a tick press names as `seen` (`do_pricing_ticks`).
         "ticks_revision": ticks_revision,
+        # His kept unticks, which a new copy with no live listing has no row in `live` to carry.
+        "unticked": _unticked(),
         # `remembered_sub_threshold` IS GONE, HERE AND FROM THE PER-RUN ROUTE (D86, amended
         # 2026-09-02). It walked up to five sibling run directories for the newest answer to a
         # question each run had to be asked separately, and offered it as a LABEL because D9
@@ -8929,6 +8932,11 @@ _DROPPED_TICKS: Set[Tuple[str, str]] = set()
 def tick_was_dropped(sku: str) -> bool:
     """Whether a press on a screen dropped this SKU's kept tick since the server started, and none was kept since."""
     return (str(corpus.ticks_path()), sku) in _DROPPED_TICKS
+
+
+def _unticked() -> List[str]:
+    """Every SKU whose kept tick is an untick."""
+    return sorted(sku for sku, tick in corpus.read_ticks().items() if not tick["on"])
 
 
 def do_pricing_ticks(payload: dict) -> dict:
