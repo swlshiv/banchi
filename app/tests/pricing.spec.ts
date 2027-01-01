@@ -427,6 +427,8 @@ async function open(
     ticksRevision?: () => string
     /** Every SKU whose kept tick is an untick (`unticked`), asked at each read. Absent: the key is left off. */
     unticked?: (wire: Wire[]) => string[]
+    /** Those of `unticked` that took off no typed price (`unticked_suggestions`). Absent: the key is left off. */
+    untickedSuggestions?: (wire: Wire[]) => string[]
     /** `GET /pipeline/runs` answers a 503 while this says true. */
     runsDown?: () => boolean
     /** `GET /pricing` answers the save's own revision, `rev-2`, once a `PUT /pricing` is in the wire, as the server does.
@@ -926,6 +928,7 @@ async function open(
         ...(options.live === undefined ? {} : { live: typeof options.live === 'function' ? options.live(wire) : options.live }),
         ...(options.ticksRevision === undefined ? {} : { ticks_revision: options.ticksRevision() }),
         ...(options.unticked === undefined ? {} : { unticked: options.unticked(wire) }),
+        ...(options.untickedSuggestions === undefined ? {} : { unticked_suggestions: options.untickedSuggestions(wire) }),
       }),
     })
   })
@@ -13802,10 +13805,10 @@ for (const when of ['before a reload', 'after a reload'] as const) {
       skus: [sku(), sku({ sku: '9000006', name: 'Ahri', group: 'needs_you', ...liveAt('3.40', 2) })],
       live: () => [{ ...listing('9000006', 'Ahri', 'needs_you', '3.40', '12.41'), ...tickServed(wire, '9000006') }],
       unticked: (seen) => (tickServed(seen, '9000006').ticked === false ? ['9000006'] : []),
-      decisions: () => {
-        const saved = sentAnswers(wire)
-        return Object.keys(saved).length === 0 ? null : { rule: 'match', basis: 'market', sub_threshold: null, overrides: saved }
-      },
+      /* A typed price was unticked, so the card is no unticked suggestion. */
+      untickedSuggestions: () => [],
+      /* A price saved on an earlier visit, under the one typed now. */
+      decisions: () => ({ rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000006': '8.00', ...sentAnswers(wire) } }),
     })
     await ahriField(page).fill('9.00')
     await ahriField(page).press('Tab')
@@ -13824,6 +13827,36 @@ for (const when of ['before a reload', 'after a reload'] as const) {
     expect(body.quantities?.['9000006'], 'no new copy goes').toBe(0)
   })
 }
+
+/* AN UNTICKED SUGGESTION IS NOT AN UNTICKED ROW: its new copies still go. */
+test('one list: an unticked suggestion over a saved price still sends the new copies after a reload, and one click ticks it', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  let wire: Wire[] = []
+  const off = () => (tickServed(wire, '9000006').ticked === false ? ['9000006'] : [])
+  wire = await open(page, {
+    skus: [sku(), sku({ sku: '9000006', name: 'Ahri', group: 'needs_you', ...liveAt('3.40', 2) })],
+    /* The server kept a tick before this visit. */
+    live: () => [{ ...listing('9000006', 'Ahri', 'needs_you', '3.40', '12.41'), ticked: true, ...tickServed(wire, '9000006') }],
+    unticked: off,
+    untickedSuggestions: off,
+    decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000006': '3.40' } },
+  })
+  await expect(ahriBox(page), 'precondition: the suggestion is ticked').toBeChecked()
+  await ahriBox(page).click()
+  await expect.poll(off, 'the server keeps the untick').toEqual(['9000006'])
+  await expect.poll(() => unloadPrevented(page), 'the press on the box is answered').toBe(false)
+  await leaveAndReturn(page, 'a reload', undefined, 'Ahri')
+  await expect(ahriBox(page), 'the box is still unticked').not.toBeChecked()
+  await ahriBox(page).click()
+  await expect(ahriBox(page), 'one click ticks it again').toBeChecked()
+  await expect(ahriField(page), 'with the suggestion').toHaveValue('12.41')
+  await ahriBox(page).click()
+  await expect(ahriBox(page), 'precondition: unticked for the send').not.toBeChecked()
+  await expect.poll(() => unloadPrevented(page), 'the presses are answered').toBe(false)
+  await pressSend(page, wire)
+  expect(sentPrices(wire).filter((one) => one.sku === '9000006'), 'no suggestion goes').toEqual([])
+  expect(sentBody(wire).quantities?.['9000006'], 'the new copies are not held out').toBeUndefined()
+})
 
 /* THE SAME CARD ON A LATER VISIT: the server keeps both the typed price and the tick, and the tick's figure is shown. */
 test('one list: a saved price under a kept tick opens on the suggestion and sends it', async ({ page }) => {
