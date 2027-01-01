@@ -5406,9 +5406,9 @@ export function Pricing() {
               <Button variant="quiet" icon="refresh" className="send-door" disabled>
                 Refresh
               </Button>
+              <SendCap disabled />
               <UnreadSlot />
             </div>
-            <SendCap disabled />
             <PricesList pending prices={[]} moves={[]} cards={cards} />
           </div>
         ) : (
