@@ -1,0 +1,818 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Play: Riftbound analysis</title>
+<!-- The mockup builds on the product's own design files, and nothing else. -->
+<link rel="stylesheet" href="../../../app/src/fonts.css" />
+<link rel="stylesheet" href="../../../app/src/tokens.css" />
+<link rel="stylesheet" href="../../../app/src/base.css" />
+<link rel="stylesheet" href="../../../app/src/kit.css" />
+<script>
+  /* Hash keys, joined by &. Each is matched against a fixed literal; no hash text reaches the page.
+       t=light | t=dark                         theme (default: prefers-color-scheme)
+       f=1440 | f=820                           one frame at that width (default: the window's width)
+       s=first | s=selected | s=handoff | s=empty | s=failed | s=late | s=loading
+       hide=plot,changes,detail,tail,bars       options the owner culled
+       notes=off                                hides the dashed Today and New tags */
+  const PARTS = location.hash.slice(1).split('&')
+  const has = (literal) => PARTS.indexOf(literal) !== -1
+  const dark = has('t=dark') ? true : has('t=light') ? false : matchMedia('(prefers-color-scheme: dark)').matches
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
+</script>
+<style>
+  /* Mockup-local rules. Every colour is a --bn-* token. */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bn-bg); color: var(--bn-ink); font-family: var(--bn-font-ui);
+         font-size: var(--bn-fs-base); line-height: 1.5; }
+  button { font: inherit; color: inherit; }
+  .frame { container: frame / inline-size; background: var(--bn-bg); min-height: 100vh; }
+  .frame[data-w='1440'] { width: 1440px; }
+  .frame[data-w='820'] { width: 820px; }
+
+  /* ---------- mockup-only layer ---------- */
+  .ribbon { position: sticky; top: 0; z-index: 8; height: 40px; display: flex; align-items: center; gap: var(--bn-3);
+            padding: 0 var(--bn-6); background: linear-gradient(var(--bn-warn-tint), var(--bn-warn-tint)), var(--bn-bg);
+            font-size: var(--bn-fs-sm); font-weight: 600; box-shadow: 0 1px 0 var(--bn-line); white-space: nowrap; overflow: hidden; }
+  .ribbon .bn-pill { flex: none; }
+  .cull { display: flex; flex-direction: column; gap: var(--bn-2); padding: var(--bn-3) var(--bn-6);
+          border-bottom: 1px dashed var(--bn-line-strong); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .cull-kind { color: var(--bn-ink-2); }
+  .cull-kind b { color: var(--bn-ink); }
+  .cull-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); }
+  .cull-row button { --btn-h: 40px; }
+  .cull-row button[data-hide][aria-pressed='true'] { text-decoration: line-through; color: var(--bn-ink-3); }
+  .cull-row button[data-state][aria-pressed='true'] { background: var(--bn-accent-tint); color: var(--bn-accent); }
+  .mark { position: relative; }
+  .tag { position: absolute; z-index: 3; top: -9px; right: var(--bn-3); padding: 0 var(--bn-1-5);
+         font-family: var(--bn-font-mono); font-size: var(--bn-fs-2xs); line-height: 16px; color: var(--bn-accent);
+         background: var(--bn-bg); border: 1px dashed var(--bn-accent); border-radius: var(--bn-r-xs);
+         white-space: nowrap; pointer-events: none; }
+  .tag.new { color: var(--bn-warn); border-color: var(--bn-warn); }
+  body.nonotes .tag { display: none; }
+
+  /* ---------- the shell: sidebar at 1024 and up, rail below ---------- */
+  .app { display: flex; align-items: stretch; }
+  .side { position: sticky; top: 40px; height: calc(100vh - 40px); align-self: flex-start; flex: none; width: 236px;
+          background: var(--bn-surface); border-right: 1px solid var(--bn-line); padding: var(--bn-4) var(--bn-3);
+          display: flex; flex-direction: column; gap: var(--bn-1); }
+  .brand { font-family: var(--bn-font-display); font-weight: 800; font-size: var(--bn-fs-lg); padding: 0 var(--bn-2) var(--bn-3); }
+  .nav-group { font-size: var(--bn-fs-xs); font-weight: 600; color: var(--bn-ink-3); padding: var(--bn-3) var(--bn-2) var(--bn-1); }
+  .nav { height: 40px; display: flex; align-items: center; gap: var(--bn-3); padding: 0 var(--bn-2); border-radius: var(--bn-r);
+         color: var(--bn-ink-2); font-weight: 500; text-decoration: none; }
+  .nav svg { width: 20px; height: 20px; flex: none; }
+  .nav[aria-current='page'] { background: var(--bn-accent-tint); color: var(--bn-accent); font-weight: 600; }
+  .nav.mark .tag { top: 2px; right: var(--bn-1); }
+  .main { flex: 1; min-width: 0; container: main / inline-size; }
+  @container frame (max-width: 1023px) {
+    .side { width: 64px; align-items: center; }
+    .brand { padding: 0 0 var(--bn-3); }
+    .nav { width: 40px; justify-content: center; padding: 0; }
+    .nav span, .nav-group { display: none; }
+    .nav.mark .tag { display: none; }
+  }
+
+  /* ---------- the page ---------- */
+  .pg { padding: var(--bn-6) var(--bn-6) var(--bn-10); display: flex; flex-direction: column; gap: var(--bn-4); }
+  .pg-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--bn-4); }
+  .pg-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-h1); font-weight: 800;
+              letter-spacing: var(--bn-tracking-tight); line-height: var(--bn-lh-tight); }
+  .pg-lede { color: var(--bn-ink-3); font-size: var(--bn-fs-md); margin-top: var(--bn-1); max-width: 72ch; }
+  .asof { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); text-align: right; }
+  .num { font-variant-numeric: tabular-nums; }
+  .money { font-family: var(--bn-font-mono); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  /* ---------- the tray: the selection, always in view, under the ribbon ---------- */
+  .tray { position: sticky; top: 48px; z-index: 6; display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
+          align-items: center; gap: var(--bn-4); padding: var(--bn-3) var(--bn-4); border-radius: var(--bn-r-xl);
+          background: var(--bn-surface); box-shadow: var(--bn-shadow-2); }
+  .tray[data-on='true'] { box-shadow: var(--bn-shadow-2), inset 0 0 0 2px var(--bn-accent); }
+  .tray-terms { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); min-width: 0; }
+  .tray-head { font-family: var(--bn-font-display); font-weight: 800; font-size: var(--bn-fs-lg); margin-right: var(--bn-1); }
+  .tray-empty { color: var(--bn-ink-3); font-size: var(--bn-fs-sm); }
+  .term { display: inline-flex; align-items: center; gap: var(--bn-1-5); height: 32px; padding: 0 var(--bn-1) 0 var(--bn-2);
+          border-radius: var(--bn-r-full); background: var(--bn-accent-tint); color: var(--bn-ink); font-size: var(--bn-fs-sm); font-weight: 600; }
+  .term .x { width: 28px; height: 28px; border: 0; border-radius: var(--bn-r-full); background: transparent; cursor: pointer;
+             display: inline-flex; align-items: center; justify-content: center; color: var(--bn-ink-3); }
+  .term .x:hover { background: var(--bn-accent-tint-2); color: var(--bn-ink); }
+  .term .x svg { width: 14px; height: 14px; }
+  .tray-sum { display: flex; gap: var(--bn-4); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); white-space: nowrap; }
+  .tray-sum b { display: block; color: var(--bn-ink); font-size: var(--bn-fs-lg); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .tray-act { display: flex; align-items: center; gap: var(--bn-2); }
+  .tray-act .go { --btn-h: 44px; }
+  .tray-note { grid-column: 1 / -1; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+
+  /* ---------- the workbench ---------- */
+  .bench { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--bn-4); align-items: start; }
+  .bench-col { display: flex; flex-direction: column; gap: var(--bn-4); min-width: 0; }
+  .bench > .wide { grid-column: 1 / -1; }
+  .panel { background: var(--bn-surface); border-radius: var(--bn-r-xl); box-shadow: var(--bn-shadow-1);
+           padding: var(--bn-4) var(--bn-5); display: flex; flex-direction: column; gap: var(--bn-3); min-width: 0; }
+  .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--bn-3); flex-wrap: wrap; }
+  .panel-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-h3); font-weight: 800; }
+  .panel-note { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .cap { font-size: var(--bn-fs-xs); font-weight: 600; color: var(--bn-ink-3); letter-spacing: var(--bn-tracking-caps); text-transform: uppercase; }
+  [data-opt][hidden], [hidden] { display: none !important; }
+
+  /* glyphs: shape carries the group; only outclassed and banned take the warning tone */
+  .gl { width: 16px; height: 16px; flex: none; display: inline-block; vertical-align: -3px; }
+  .t-staple, .t-meta { color: var(--bn-ink-2); }
+  .t-out, .t-banned { color: var(--bn-warn); }
+  .t-unknown, .t-old, .t-none { color: var(--bn-ink-3); }
+  .dir { width: 12px; height: 12px; color: var(--bn-ink-2); vertical-align: -1px; }
+
+  /* Stock by Play: the key, the split and a selector in one */
+  .srows { display: flex; flex-direction: column; }
+  .scols { display: grid; grid-template-columns: 20px minmax(0, 1fr) 48px 56px 84px 20px; column-gap: var(--bn-3); align-items: center; }
+  .scols.cap { padding: 0 var(--bn-2) var(--bn-1); border-bottom: 1px solid var(--bn-line); }
+  .scols.cap > :nth-child(n+3) { text-align: right; }
+  .srow { width: 100%; min-height: 44px; padding: var(--bn-1-5) var(--bn-2); border: 0; background: transparent; text-align: left; cursor: pointer;
+          border-bottom: 1px solid var(--bn-line); grid-template-rows: auto auto; row-gap: var(--bn-1); }
+  .srow:hover { background: var(--bn-hover); }
+  .srow[aria-pressed='true'] { background: var(--bn-accent-tint); }
+  .srow .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .srow .n { text-align: right; font-variant-numeric: tabular-nums; color: var(--bn-ink-2); }
+  .srow .money { text-align: right; }
+  .srow .ck { color: var(--bn-accent); width: 16px; height: 16px; visibility: hidden; }
+  .srow[aria-pressed='true'] .ck { visibility: visible; }
+  .sbar { grid-column: 2 / 6; height: 6px; border-radius: var(--bn-r-full); background: var(--bn-surface-2); overflow: hidden; }
+  .sbar i { display: block; height: 100%; border-radius: var(--bn-r-full); background: var(--bn-ink-4); }
+  .sbar.t-out i, .sbar.t-banned i { background: var(--bn-warn); }
+  .sbar.t-thin i { background: repeating-linear-gradient(135deg, var(--bn-ink-4) 0 2px, transparent 2px 5px); box-shadow: inset 0 0 0 1px var(--bn-ink-4); }
+  .sdiv { padding: var(--bn-3) var(--bn-2) var(--bn-1); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .stotal { padding: var(--bn-2); font-weight: 700; }
+  .stotal .n, .stotal .money { color: var(--bn-ink); }
+
+  /* Since Last Week */
+  .ctiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: var(--bn-2); }
+  .crow { width: 100%; min-height: 64px; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto 16px; column-gap: var(--bn-2); row-gap: var(--bn-0-5);
+          align-items: center; padding: var(--bn-2) var(--bn-3); border: 0; border-radius: var(--bn-r-lg); background: transparent;
+          box-shadow: inset 0 0 0 1px var(--bn-line); text-align: left; cursor: pointer; }
+  .crow .who { grid-column: 2 / -1; }
+  .crow .n { font-size: var(--bn-fs-lg); }
+  .crow:hover { background: var(--bn-hover); }
+  .crow[aria-pressed='true'] { background: var(--bn-accent-tint); }
+  .crow .lb { font-weight: 600; }
+  .crow .who { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .crow .n { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .crow .ck { color: var(--bn-accent); width: 16px; height: 16px; visibility: hidden; }
+  .crow[aria-pressed='true'] .ck { visibility: visible; }
+  .crow svg.ic { width: 16px; height: 16px; color: var(--bn-ink-2); }
+
+  /* Price Against Play */
+  .plot { width: 100%; height: auto; display: block; touch-action: none; user-select: none; }
+  .plot .ax { stroke: var(--bn-line-strong); }
+  .plot .grid { stroke: var(--bn-line); }
+  .plot text { font-family: var(--bn-font-ui); font-size: 11px; fill: var(--bn-ink-3); }
+  .plot .lane { fill: var(--bn-surface-2); }
+  .plot .tail { stroke: var(--bn-ink-4); stroke-width: 1.5; }
+  .plot .mk { cursor: pointer; }
+  .plot.dim .mk:not(.on) { opacity: 0.28; }
+  .plot .ring { fill: none; stroke: var(--bn-accent); stroke-width: 2; }
+  .plot .focus { fill: none; stroke: var(--bn-ink); stroke-width: 1.5; stroke-dasharray: 3 2; }
+  .plot .lbl { fill: var(--bn-ink); font-weight: 600; font-size: 12px; }
+  .plot .box { fill: var(--bn-accent-tint); stroke: var(--bn-accent); stroke-dasharray: 4 3; }
+  .plot-foot { display: flex; flex-wrap: wrap; gap: var(--bn-1) var(--bn-4); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+
+  /* Cards: the list, and the detail pane beside it */
+  .listwrap { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--bn-5); align-items: start; }
+  .listwrap.nodetail { grid-template-columns: minmax(0, 1fr); }
+  .lcols { display: grid; grid-template-columns: 36px 20px minmax(0, 1fr) 56px 68px 92px 64px 112px 48px; column-gap: var(--bn-2); align-items: center; }
+  .lcols.cap { padding-bottom: var(--bn-1-5); border-bottom: 1px solid var(--bn-line); }
+  .lcols.cap > :nth-child(n+4) { text-align: right; }
+  .lrow { min-height: 44px; border-bottom: 1px solid var(--bn-line); }
+  .lrow:hover { background: var(--bn-hover); }
+  .lrow.on { background: var(--bn-accent-tint); }
+  .lrow.focused { box-shadow: inset 3px 0 0 var(--bn-ink); }
+  .lrow .tick { width: 36px; height: 40px; display: flex; align-items: center; justify-content: center; }
+  .lrow .nm { min-width: 0; display: flex; flex-direction: column; border: 0; background: transparent; text-align: left; cursor: pointer; padding: var(--bn-1) 0; }
+  .lrow .nm b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lrow .nm small { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lrow .nm:hover b { text-decoration: underline; }
+  .lrow .r { text-align: right; font-variant-numeric: tabular-nums; color: var(--bn-ink-2); }
+  .lrow .money { text-align: right; }
+  .lrow .dash, .dash { color: var(--bn-ink-3); }
+  .share { display: flex; flex-direction: column; gap: 3px; align-items: flex-end; }
+  .share span { display: flex; align-items: center; gap: var(--bn-1-5); font-size: var(--bn-fs-xs); color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
+  .share i { display: block; height: 5px; border-radius: var(--bn-r-full); background: var(--bn-ink-4); }
+  .share span:first-child i { background: var(--bn-ink-2); }
+  .lsearch { display: flex; gap: var(--bn-2); align-items: center; }
+  .lsearch .bn-input { height: 40px; width: 240px; }
+
+  .d-inline { display: none !important; }
+  .detail { display: flex; flex-direction: column; gap: var(--bn-3); padding-left: var(--bn-5); border-left: 1px solid var(--bn-line); min-width: 0; }
+  .d-top { display: flex; align-items: center; gap: var(--bn-2); font-size: var(--bn-fs-sm); font-weight: 600; color: var(--bn-ink-2); }
+  .d-name { font-family: var(--bn-font-display); font-size: var(--bn-fs-xl); font-weight: 800; line-height: 1.25; }
+  .d-meta { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .d-say { font-size: var(--bn-fs-base); color: var(--bn-ink); }
+  .d-say a { color: var(--bn-accent); }
+  .d-moves { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+  .d-kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--bn-1-5) var(--bn-4); font-size: var(--bn-fs-sm); }
+  .d-kv dt { color: var(--bn-ink-3); }
+  .d-kv dd { color: var(--bn-ink); font-variant-numeric: tabular-nums; }
+  .d-warn { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); padding: var(--bn-2) var(--bn-3); border: 1px dashed var(--bn-line-strong); border-radius: var(--bn-r); }
+  .d-act { display: flex; flex-wrap: wrap; gap: var(--bn-2); }
+  .d-act .bn-btn { --btn-h: 40px; }
+
+  .fence { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+
+  /* empty and failed */
+  .empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--bn-3); padding: var(--bn-8) var(--bn-6);
+           background: var(--bn-surface); border-radius: var(--bn-r-xl); box-shadow: var(--bn-shadow-1); }
+  .empty p { font-size: var(--bn-fs-md); }
+  .fail { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--bn-2) var(--bn-4); align-items: center;
+          padding: var(--bn-3) var(--bn-4); border-radius: var(--bn-r-xl); background: var(--bn-warn-tint); }
+  .fail b { font-weight: 700; }
+  .fail details { grid-column: 1 / -1; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+  .fail summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+  .nothing { padding: var(--bn-6) var(--bn-2); color: var(--bn-ink-3); font-size: var(--bn-fs-sm); border: 1px dashed var(--bn-line-strong); border-radius: var(--bn-r-lg); }
+
+  /* ---------- the hand-off: Pricing, opened on the selection ---------- */
+  .band { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--bn-2) var(--bn-4); align-items: center;
+          padding: var(--bn-3) var(--bn-4); border-radius: var(--bn-r-xl); background: var(--bn-accent-tint); box-shadow: inset 0 0 0 1px var(--bn-accent); }
+  .band-say { display: flex; flex-direction: column; gap: var(--bn-1); }
+  .band-say b { font-weight: 700; }
+  .band-say span { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+  .band-act { display: flex; gap: var(--bn-2); }
+  .band-act .bn-btn { --btn-h: 40px; }
+  .sendbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--bn-4); padding: var(--bn-3) var(--bn-5);
+             border-radius: var(--bn-r-xl); background: var(--bn-surface); box-shadow: var(--bn-shadow-2); }
+  .sendbar p { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+  .sendbar p b { color: var(--bn-ink); font-size: var(--bn-fs-lg); font-family: var(--bn-font-display); font-weight: 800; margin-right: var(--bn-2); }
+  .filters { display: flex; align-items: center; gap: var(--bn-2); flex-wrap: wrap; }
+  .filters .bn-input { height: 40px; width: 260px; }
+  .filters .bn-btn { --btn-h: 40px; }
+  .filters .count { margin-left: auto; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .pgroup-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-h3); font-weight: 800; padding-top: var(--bn-3); }
+  .pcols { display: grid; grid-template-columns: 36px minmax(0, 1fr) 80px 116px 96px; column-gap: var(--bn-3); align-items: center; }
+  .pcols.cap { padding-bottom: var(--bn-1-5); border-bottom: 1px solid var(--bn-line); }
+  .pcols.cap > :nth-child(3), .pcols.cap > :nth-child(4) { text-align: right; }
+  .prow { padding: var(--bn-2) 0; border-bottom: 1px solid var(--bn-line); }
+  .prow .thumb { width: 32px; aspect-ratio: 5 / 7; border-radius: var(--bn-r-xs); background: var(--bn-surface-3); box-shadow: inset 0 0 0 1px var(--bn-line); }
+  .prow .it { min-width: 0; display: flex; flex-direction: column; }
+  .prow .it b { font-weight: 600; }
+  .prow .it small { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .prow .why { display: flex; align-items: center; gap: var(--bn-1-5); font-size: var(--bn-fs-sm); font-weight: 600; color: var(--bn-ink-2); padding-top: var(--bn-0-5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prow .r { text-align: right; font-variant-numeric: tabular-nums; }
+  .field { display: inline-flex; align-items: center; gap: 2px; height: 40px; width: 104px; padding: 0 var(--bn-2); margin-left: auto;
+           border-radius: var(--bn-r); background: var(--bn-surface); box-shadow: inset 0 0 0 1px var(--bn-field-edge);
+           font-family: var(--bn-font-mono); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .field span { color: var(--bn-ink-3); }
+
+  /* ---------- narrow: one column; the detail pane goes under the list ---------- */
+  @container main (max-width: 1000px) {
+    .pg { padding: var(--bn-5) var(--bn-4) var(--bn-10); }
+    .pg-head { flex-direction: column; align-items: flex-start; }
+    .asof { text-align: left; }
+    .bench { grid-template-columns: minmax(0, 1fr); }
+    .listwrap { grid-template-columns: minmax(0, 1fr); }
+    .d-side { display: none !important; }
+    .d-inline { display: flex !important; padding: var(--bn-4) var(--bn-4) var(--bn-4) var(--bn-10); border-left: 0;
+                background: var(--bn-surface-3); border-bottom: 1px solid var(--bn-line); box-shadow: inset 3px 0 0 var(--bn-ink); }
+    .d-inline .tag { display: none; }
+    .lcols { grid-template-columns: 36px 20px minmax(0, 1fr) 48px 64px 72px 104px; }
+    .lcols > .c-d7, .lcols > .c-read { display: none; }
+    .tray { grid-template-columns: minmax(0, 1fr) auto; }
+    .tray-sum { grid-column: 1 / -1; grid-row: 2; }
+    .tray-act { grid-column: 2; grid-row: 1; }
+    .band { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="g-staple" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="currentColor"/></symbol>
+    <symbol id="g-meta" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 2.5a5.5 5.5 0 0 0 0 11z" fill="currentColor"/></symbol>
+    <symbol id="g-out" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4.6 8h6.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="g-banned" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4.2 11.8L11.8 4.2" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></symbol>
+    <symbol id="g-unknown" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.4 6.6a1.7 1.7 0 1 1 2.4 1.5c-.5.3-.8.6-.8 1.2M8 10.9v.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="g-old" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.2 2"/><circle cx="8" cy="8" r="1.8" fill="currentColor"/></symbol>
+    <symbol id="g-none" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.2 2"/></symbol>
+    <symbol id="g-rise" viewBox="0 0 12 12"><path d="M6 10.5V2M2.5 5.5L6 2l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="g-fall" viewBox="0 0 12 12"><path d="M6 1.5V10M2.5 6.5L6 10l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+<div id="root"></div>
+
+<script>
+  /* ---------------- sample data: fixture.json's 21 cards, plus five of this mockup's own ----------------
+     qty, readAge (days) and last (last week's group) are samples; the fixture has none of them. */
+  const CARDS = [
+    { no: 'OGN-095', name: 'Stupefy', rarity: 'Common', g: 'staple', conf: 'high', price: 0.30, d3: 5957, d7: 344, flag: null, qty: 24 },
+    { no: 'OGN-132', name: 'First Mate', rarity: 'Common', g: 'staple', conf: 'high', price: 0.23, d3: 3786, d7: 159, flag: null, qty: 31 },
+    { no: 'OGN-043', name: 'Charm', rarity: 'Common', g: 'staple', conf: 'high', price: 0.41, d3: 6238, d7: 317, flag: null, qty: 18 },
+    { no: 'UNL-002', name: 'Inferna', rarity: 'Common', g: 'staple', conf: 'medium', price: 0.12, d3: 2272, d7: 65, flag: null, qty: 40 },
+    { no: 'UNL-206', name: 'Altar of Blood', rarity: 'Uncommon', g: 'out', beat: 'Trifarian War Camp', conf: 'medium', price: 0.06, d3: null, d7: null, flag: null, qty: 9 },
+    { no: 'VEN-011', name: 'Pendulum Blade', rarity: 'Uncommon', g: 'out', beat: 'Long Sword', conf: 'medium', price: 0.07, d3: null, d7: null, flag: null, qty: 11 },
+    { no: 'OGN-237', name: 'King’s Edict', rarity: 'Rare', g: 'out', beat: 'Hidden Blade', conf: 'medium', price: 0.16, d3: null, d7: null, flag: null, qty: 4 },
+    { no: 'OGN-154', name: 'Primal Strength', rarity: 'Rare', g: 'out', beat: 'Punch First', legend: 'Master Yi, Wuju Bladesman', conf: 'high', price: 0.29, d3: null, d7: null, flag: null, qty: 3, last: 'meta' },
+    { no: 'OGN-093', name: 'Smoke Screen', rarity: 'Common', g: 'meta', conf: 'medium', price: 0.18, d3: 2073, d7: 92, flag: null, qty: 12,
+      change: 'Wider play, across more legends, would make it a staple.' },
+    { no: 'OGN-044', name: 'Clockwork Keeper', rarity: 'Common', g: 'meta', conf: 'medium', price: 0.10, d3: 645, d7: 24, flag: null, qty: 15,
+      change: 'Wider play, across more legends, would make it a staple.' },
+    { no: 'SFD-186', name: 'Spinning Axe', rarity: 'Epic', g: 'meta', legend: 'Draven, Glorious Executioner', conf: 'medium', price: 0.89, d3: 227, d7: 7, flag: null, qty: 2,
+      change: 'Draven decks coming back, through an unban or a new card that helps them.' },
+    { no: 'OGN-292', name: 'The Dreaming Tree', rarity: 'Uncommon', g: 'banned', conf: 'high', price: 0.13, d3: null, d7: null, flag: null, qty: 6 },
+    { no: 'OGN-276', name: 'Aspirant’s Climb', rarity: 'Uncommon', g: 'banned', conf: 'high', price: 0.20, d3: null, d7: null, flag: null, qty: 7 },
+    { no: 'RAD-125', name: 'Dune Devourer', rarity: 'Uncommon', g: 'unknown', conf: 'low', price: 0.12, d3: null, d7: null, flag: null, qty: 10, last: 'none', fresh: true },
+    { no: 'RAD-097', name: 'Siren of the Shallows', rarity: 'Common', g: 'unknown', conf: 'low', price: 0.08, d3: null, d7: null, flag: null, qty: 20, last: 'none', fresh: true },
+    { no: 'OGN-078', name: 'Lee Sin, Ascetic', rarity: 'Epic', g: 'unknown', conf: 'low', price: 0.73, d3: null, d7: null, flag: null, qty: 2,
+      change: 'A Lee Sin legend deck.' },
+    { no: 'RAD-034', name: 'Hunker Down', rarity: 'Uncommon', g: 'unknown', conf: 'low', price: 0.21, d3: 405, d7: 98, flag: 'rise', qty: 8, fresh: true },
+    { no: 'UNL-074', name: 'Frigid Jewel', rarity: 'Uncommon', g: 'meta', legend: 'Diana, Scorn of the Moon', conf: 'medium', price: 0.18, d3: 288, d7: 62, flag: 'rise', qty: 9,
+      change: 'Diana winning and played more, or more legends taking it up.' },
+    { no: 'RAD-075', name: 'Skystrike Squadron', rarity: 'Common', g: 'unknown', conf: 'low', price: 0.10, d3: 251, d7: 54, flag: 'rise', qty: 17, fresh: true },
+    { no: 'VEN-100', name: 'Up from the Deep', rarity: 'Common', g: 'staple', conf: 'high', price: 0.08, d3: 1071, d7: 22, flag: 'fall', qty: 22 },
+    { no: 'VEN-044', name: 'Astral Heron', rarity: 'Epic', g: 'staple', conf: 'medium', price: 48.92, d3: 4732, d7: 94, flag: 'fall', qty: 1 },
+    /* this mockup's own: two old reads and three cards with no read */
+    { no: 'SMP-101', name: 'Gloamwood Archer', rarity: 'Rare', g: 'staple', conf: 'high', price: 1.85, d3: 2410, d7: null, flag: null, qty: 3, readAge: 34, own: true },
+    { no: 'SMP-102', name: 'Ashen Herald', rarity: 'Uncommon', g: 'meta', conf: 'medium', price: 0.34, d3: 610, d7: null, flag: null, qty: 6, readAge: 23, own: true, wentOld: true },
+    { no: 'SMP-103', name: 'Brine Lantern', rarity: 'Common', g: 'none', price: 0.09, d3: null, d7: null, flag: null, qty: 14, own: true },
+    { no: 'SMP-104', name: 'Quarry Golem', rarity: 'Uncommon', g: 'none', price: 0.15, d3: null, d7: null, flag: null, qty: 5, own: true },
+    { no: 'SMP-105', name: 'Starfall Relic', rarity: 'Epic', g: 'none', price: 3.40, d3: null, d7: null, flag: null, qty: 2, own: true },
+  ]
+  const DECKS_3M = 12000, DECKS_7D = 500, OLD_AFTER = 21
+  /* the group a card shows: an old read shows as Old read, whatever it was */
+  for (const c of CARDS) {
+    c.readAge = c.readAge ?? (c.g === 'none' ? null : 2)
+    c.was = c.g
+    c.show = c.g === 'none' ? 'none' : c.readAge > OLD_AFTER ? 'old' : c.g
+    c.held = c.qty * c.price
+    c.s3 = c.d3 === null ? null : (c.d3 / DECKS_3M) * 100
+    c.s7 = c.d7 === null ? null : (c.d7 / DECKS_7D) * 100
+    if (c.show === 'old') { c.flag = null; c.s7 = null }
+  }
+  const BY = Object.fromEntries(CARDS.map((c) => [c.no, c]))
+
+  const GROUPS = [
+    { k: 'staple', name: 'Staple', meaning: 'In many decks across many legends' },
+    { k: 'meta', name: 'Meta-dependent', meaning: 'Follows which legend wins events' },
+    { k: 'out', name: 'Outclassed', meaning: 'A named card does the same job better' },
+    { k: 'banned', name: 'Banned', meaning: 'Not legal in Standard' },
+    { k: 'unknown', name: 'Unknown', meaning: 'Too few decks to call', thin: true },
+    { k: 'old', name: 'Old read', meaning: `Read more than ${OLD_AFTER} days ago`, thin: true },
+    { k: 'none', name: 'No read', meaning: 'The weekly read has no row for it', thin: true },
+  ]
+  const GNAME = Object.fromEntries(GROUPS.map((g) => [g.k, g.name]))
+  const GLOWER = { staple: 'a staple', meta: 'meta-dependent', out: 'outclassed', banned: 'banned', unknown: 'unknown' }
+
+  const CHANGES = [
+    { k: 'rise', label: 'Rising', icon: 'rise', nos: CARDS.filter((c) => c.flag === 'rise').map((c) => c.no) },
+    { k: 'fall', label: 'Falling', icon: 'fall', nos: CARDS.filter((c) => c.flag === 'fall').map((c) => c.no) },
+    { k: 'moved', label: 'Changed Group', icon: 'swap', nos: CARDS.filter((c) => c.last && c.last !== 'none').map((c) => c.no) },
+    { k: 'fresh', label: 'First Read', icon: 'plus', nos: CARDS.filter((c) => c.last === 'none').map((c) => c.no) },
+    { k: 'aged', label: 'Went Old', icon: 'clock', nos: CARDS.filter((c) => c.wentOld).map((c) => c.no) },
+  ]
+
+  /* ---------------- words: Banchi composes every sentence from the fields ---------------- */
+  const pct = (v) => (v < 1 ? v.toFixed(1) : Math.round(v)) + '%'
+  const n0 = (v) => v.toLocaleString('en-US')
+  const money = (v) => '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const ageWords = (d) => (d === 1 ? '1 day ago' : `${d} days ago`)
+  function line(c) {
+    if (c.show === 'none') return 'No play read for this card.'
+    if (c.show === 'old') return `Read as ${GLOWER[c.was]} ${ageWords(c.readAge)}. Not read since.`
+    if (c.show === 'banned') return 'Banned in Standard.'
+    if (c.show === 'out') return `Outclassed: ${c.beat} does the same job better. Unlikely to rise unless ${c.beat} is banned or leaves Standard.`
+    if (c.show === 'unknown') return c.d7 ? `Too few decks to call: ${c.d7} decks this week.` : 'Too few decks to call.'
+    if (c.show === 'meta') return c.legend ? `Follows ${c.legend}: rises when it wins more events.` : 'Follows the meta: played by a few legends, short of staple play.'
+    if (c.flag === 'fall') return `In ${pct(c.s7)} of decks this week, down from ${pct(c.s3)} over 3 months.`
+    if (c.flag === 'rise') return `In ${pct(c.s7)} of decks this week, up from ${pct(c.s3)} over 3 months.`
+    return `In ${n0(c.d3)} of about ${n0(DECKS_3M)} decks in 3 months.`
+  }
+  /* the short phrase for a pricing row's reason line, as the row layer draws it */
+  function phrase(c) {
+    if (c.show === 'out') return `${c.beat} does its job better`
+    if (c.show === 'old') return `Read ${ageWords(c.readAge)}`
+    if (c.show === 'none') return 'No play read for this card'
+    return line(c)
+  }
+  const moves = (c) => (c.rarity === 'Common' || c.rarity === 'Uncommon')
+    ? 'For a common or uncommon, play affects how fast it sells, not its price.'
+    : 'For a rare or epic, play has moved price within weeks.'
+
+  /* ---------------- icons ---------------- */
+  const PATH = {
+    home: 'M4 11l8-7 8 7v9H4z', camera: 'M4 8h4l2-3h4l2 3h4v11H4z M12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+    inbox: 'M4 13l2-8h12l2 8v6H4z M4 13h5l1 2h4l1-2h5', tag: 'M3 12V4h8l10 10-8 8z M8 8h.01',
+    cart: 'M3 4h3l2 11h11l2-8H7 M9 20h.01 M18 20h.01', truck: 'M3 6h11v10H3z M14 10h4l3 3v3h-7 M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+    dollar: 'M12 3v18 M16 7.5c0-1.9-1.8-3-4-3s-4 1.1-4 3 1.8 2.7 4 3.2 4 1.3 4 3.3-1.8 3.5-4 3.5-4-1.2-4-3',
+    box: 'M4 7h16v13H4z M4 7l2-3h12l2 3 M10 11h4', qr: 'M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h2v2h-2z M18 18h2v2h-2z',
+    layers: 'M12 3l9 5-9 5-9-5z M3 13l9 5 9-5', play: 'M4 20h16 M6 15.5l4-6 3.5 3.5L19 5 M6 15.5h.01 M10 9.5h.01 M19 5h.01',
+    x: 'M6 6l12 12 M18 6L6 18', check: 'M5 12.5l4.5 4.5L19 7', swap: 'M4 8h14l-3-3 M20 16H6l3 3', plus: 'M12 5v14 M5 12h14',
+    clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2', arrow: 'M4 12h14 M13 7l5 5-5 5', back: 'M20 12H6 M11 7l-5 5 5 5',
+    history: 'M3 3v18h18 M7 15l4-4 3 3 6-6', send: 'M4 12l16-8-6 16-2.5-6.5z', retry: 'M4 12a8 8 0 1 0 2.3-5.6 M4 4v4h4',
+  }
+  const svg = (n, s = 18, cls = '') => `<svg class="${cls}" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PATH[n]}"/></svg>`
+  const glyph = (k) => `<svg class="gl t-${k}" viewBox="0 0 16 16" role="img" aria-label="${GNAME[k]}"><title>${GNAME[k]}</title><use href="#g-${k}"/></svg>`
+  const dirMark = (c) => c.flag ? `<svg class="dir" viewBox="0 0 12 12" role="img" aria-label="${c.flag === 'rise' ? 'Rising' : 'Falling'}"><title>${c.flag === 'rise' ? 'Rising' : 'Falling'}</title><use href="#g-${c.flag}"/></svg>` : ''
+
+  /* ---------------- state, read from the hash by fixed literals only ---------------- */
+  const STATES = ['first', 'selected', 'handoff', 'empty', 'failed', 'late', 'loading']
+  let state = STATES.find((s) => has('s=' + s)) || 'first'
+  const OPTIONS = [['plot', 'Price Against Play'], ['changes', 'Since Last Week'], ['detail', 'Card Detail'], ['tail', '3-Month Tails'], ['bars', 'Dollar Bars']]
+  const hidePart = PARTS.find((p) => p.startsWith('hide=')) || 'hide='
+  const hideList = hidePart.slice(5).split(',')
+  const hidden = new Set(OPTIONS.map(([k]) => k).filter((k) => hideList.indexOf(k) !== -1))
+  const frameW = has('f=1440') ? '1440' : has('f=820') ? '820' : null
+  if (has('notes=off')) document.body.classList.add('nonotes')
+
+  /* the selection: a list of terms, each naming the cards it brought in; the selection is their union */
+  let terms = []
+  let focus = 'VEN-044'
+  let query = ''
+  function seedSelected() {
+    terms = [
+      { kind: 'group', key: 'out', nos: CARDS.filter((c) => c.show === 'out').map((c) => c.no) },
+      { kind: 'group', key: 'old', nos: CARDS.filter((c) => c.show === 'old').map((c) => c.no) },
+      { kind: 'card', key: 'SMP-105', nos: ['SMP-105'] },
+    ]
+    focus = 'OGN-237'
+  }
+  if (state === 'selected' || state === 'handoff') seedSelected()
+  const failed = state === 'failed' || state === 'late'
+  if (failed) { for (const c of CARDS) { c.show = 'none'; c.flag = null; c.d3 = c.d7 = c.s3 = c.s7 = null } ; focus = 'VEN-044' }
+
+  const picked = () => { const s = new Set(); for (const t of terms) for (const n of t.nos) s.add(n); return s }
+  const termFor = (kind, key) => terms.find((t) => t.kind === kind && t.key === key)
+  function toggleTerm(kind, key, nos) {
+    const t = termFor(kind, key)
+    terms = t ? terms.filter((x) => x !== t) : [...terms, { kind, key, nos: [...nos] }]
+  }
+  function toggleCard(no) {
+    if (picked().has(no)) {
+      for (const t of terms) t.nos = t.nos.filter((n) => n !== no)
+      terms = terms.filter((t) => t.nos.length > 0)
+    } else terms = [...terms, { kind: 'card', key: no, nos: [no] }]
+  }
+
+  function writeHash() {
+    const out = []
+    if (has('t=dark')) out.push('t=dark'); else if (has('t=light')) out.push('t=light')
+    if (frameW) out.push('f=' + frameW)
+    if (state !== 'first') out.push('s=' + state)
+    const h = OPTIONS.map(([k]) => k).filter((k) => hidden.has(k))
+    if (h.length) out.push('hide=' + h.join(','))
+    if (has('notes=off')) out.push('notes=off')
+    history.replaceState(null, '', '#' + out.join('&'))
+  }
+
+  /* ---------------- the shell ---------------- */
+  const NAV = [
+    [null, [['home', 'Home']]],
+    ['Workflow', [['camera', 'Capture'], ['inbox', 'Review'], ['tag', 'Pricing']]],
+    ['Sell', [['cart', 'Orders'], ['truck', 'Shipping'], ['dollar', 'Sales']]],
+    ['Library', [['box', 'Inventory'], ['qr', 'Codes'], ['layers', 'Slabs'], ['play', 'Play']]],
+  ]
+  function side(current) {
+    return `<span class="brand">Banchi</span>` + NAV.map(([group, items]) =>
+      (group ? `<span class="nav-group">${group}</span>` : '') + items.map(([i, label]) =>
+        `<a class="nav${label === 'Play' ? ' mark' : ''}" ${label === 'Play' ? 'id="nav-play"' : ''} href="#" ${label === current ? 'aria-current="page"' : ''} title="${label}">${svg(i, 20)}<span>${label}</span>${label === 'Play' ? '<i class="tag new">New: route</i>' : ''}</a>`).join('')).join('')
+  }
+
+  /* ---------------- panels ---------------- */
+  function trayHtml() {
+    const sel = picked()
+    const cards = CARDS.filter((c) => sel.has(c.no))
+    const copies = cards.reduce((s, c) => s + c.qty, 0)
+    const held = cards.reduce((s, c) => s + c.held, 0)
+    const chip = (t) => {
+      let body
+      if (t.kind === 'group') body = `${glyph(t.key)}${GNAME[t.key]}, ${t.nos.length}`
+      else if (t.kind === 'change') body = `${CHANGES.find((c) => c.k === t.key).label}, ${t.nos.length}`
+      else if (t.kind === 'area') body = `Plot area, ${t.nos.length}`
+      else body = `${glyph(BY[t.key].show)}${BY[t.key].name}`
+      const i = terms.indexOf(t)
+      return `<span class="term">${body}<button class="x" type="button" data-drop="${i}" aria-label="Take this out of the selection" title="Take out">${svg('x', 14)}</button></span>`
+    }
+    const on = sel.size > 0
+    return `<section class="tray mark" id="tray" data-on="${on}" aria-label="Selection">
+      <i class="tag new">New: the selection tray</i>
+      <div class="tray-terms"><span class="tray-head">Selection</span>${on ? terms.map(chip).join('') : '<span class="tray-empty">Nothing selected. Press a group, a change, an area of the plot or a row.</span>'}</div>
+      <div class="tray-sum" ${on ? "" : "hidden"}><span><b>${sel.size}</b>cards</span><span><b>${copies}</b>copies</span><span><b class="money">${money(held)}</b>at market</span></div>
+      <div class="tray-act">
+        <button class="bn-btn" type="button" data-clear ${on ? '' : 'disabled title="Nothing to clear"'}>Clear</button>
+        <button class="bn-btn bn-btn-primary go" type="button" data-handoff ${on ? '' : 'disabled title="Select cards first"'}>${svg('arrow', 18)}${on ? `Open ${sel.size} ${sel.size === 1 ? 'Card' : 'Cards'} in Pricing` : 'Open in Pricing'}</button>
+      </div>
+      <p class="tray-note">Pricing opens showing only these cards. Nothing here changes a price.</p>
+    </section>`
+  }
+
+  function stockHtml() {
+    const total = CARDS.reduce((s, c) => s + c.held, 0)
+    const maxHeld = Math.max(...GROUPS.map((g) => CARDS.filter((c) => c.show === g.k).reduce((s, c) => s + c.held, 0)))
+    const rowOf = (g) => {
+      const cs = CARDS.filter((c) => c.show === g.k)
+      if (cs.length === 0) return ''
+      const held = cs.reduce((s, c) => s + c.held, 0)
+      const on = !!termFor('group', g.k)
+      const bar = Math.max(2, (held / maxHeld) * 100)
+      const tone = g.thin ? 't-thin' : `t-${g.k}`
+      return `<button class="scols srow" type="button" data-group="${g.k}" aria-pressed="${on}" title="${g.meaning}">
+        ${glyph(g.k)}<span class="nm">${g.name}</span><span class="n">${cs.length}</span><span class="n">${cs.reduce((s, c) => s + c.qty, 0)}</span>
+        <span class="money">${money(held)}</span>${svg('check', 16, 'ck')}
+        <span class="sbar ${tone}" data-opt="bars"><i style="width:${bar.toFixed(1)}%"></i></span></button>`
+    }
+    const read = GROUPS.filter((g) => !g.thin).map(rowOf).join('')
+    const thin = GROUPS.filter((g) => g.thin).map(rowOf).join('')
+    const thinHeld = CARDS.filter((c) => GROUPS.find((g) => g.k === c.show).thin).reduce((s, c) => s + c.held, 0)
+    return `<section class="panel mark" id="panel-stock" aria-label="Stock by Play">
+      <i class="tag new">New: Stock by Play</i>
+      <div class="panel-head"><h2 class="panel-title">Stock by Play</h2><span class="panel-note">Press a group to select its cards.</span></div>
+      <div class="srows">
+        <div class="scols cap" role="presentation"><span></span><span>Group</span><span>Cards</span><span>Copies</span><span>At Market</span><span></span></div>
+        ${read}
+        ${thin ? `<p class="sdiv">Thin, old or missing reads: ${money(thinHeld)} of your ${money(total)} has no current call.</p>${thin}` : ''}
+        <div class="scols stotal"><span></span><span>All cards</span><span class="n">${CARDS.length}</span><span class="n">${CARDS.reduce((s, c) => s + c.qty, 0)}</span><span class="money">${money(total)}</span><span></span></div>
+      </div>
+    </section>`
+  }
+
+  function changesHtml() {
+    if (failed) return `<section class="panel wide" id="panel-changes" data-opt="changes" aria-label="Since Last Week"><div class="panel-head"><h2 class="panel-title">Since Last Week</h2></div><p class="nothing">No changes to show without a current play read.</p></section>`
+    const row = (ch) => {
+      const on = !!termFor('change', ch.k)
+      const icon = ch.icon === 'rise' || ch.icon === 'fall'
+        ? `<svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><use href="#g-${ch.icon}"/></svg>` : svg(ch.icon, 16, 'ic')
+      return `<button class="crow" type="button" data-change="${ch.k}" aria-pressed="${on}">${icon}<span class="lb">${ch.label}</span>
+        <span class="n">${ch.nos.length}</span>${svg('check', 16, 'ck')}<span class="who" title="${ch.nos.map((n) => BY[n].name).join(', ')}">${ch.nos.map((n) => BY[n].name).join(', ') || 'None'}</span></button>`
+    }
+    return `<section class="panel wide mark" id="panel-changes" data-opt="changes" aria-label="Since Last Week">
+      <i class="tag new">New: Since Last Week</i>
+      <div class="panel-head"><h2 class="panel-title">Since Last Week</h2><span class="panel-note">Against the read 7 days ago. Press one to select its cards.</span></div>
+      <div class="ctiles">${CHANGES.map(row).join('')}</div>
+    </section>`
+  }
+
+  /* Price Against Play: across, share of decks this week (square-root scale); up, market price (log scale).
+     Cards with no deck count sit in lanes on the left, by price only, never on the play scale. */
+  const PX = { x0: 218, x1: 664, top: 16, bot: 356, lane0: 48, laneW: 30 }
+  const LANES = ['out', 'banned', 'unknown', 'old', 'none']
+  const yOf = (p) => PX.bot - ((Math.log10(p) + 1.301) / 3.079) * (PX.bot - PX.top)
+  const xOf = (s) => PX.x0 + (Math.sqrt(s) / Math.sqrt(75)) * (PX.x1 - PX.x0)
+  function placed() {
+    const laneSeen = {}
+    return CARDS.map((c) => {
+      if (c.s7 !== null && c.show !== 'old' && c.show !== 'none') return { c, x: xOf(c.s7), y: yOf(c.price), x3: c.s3 === null ? null : xOf(c.s3) }
+      const lane = LANES.indexOf(c.show)
+      const k = c.show; laneSeen[k] = (laneSeen[k] || 0) + 1
+      const jit = [0, -9, 9, -4.5, 4.5][(laneSeen[k] - 1) % 5]
+      return { c, x: PX.lane0 + lane * PX.laneW + PX.laneW / 2 + jit, y: yOf(c.price), x3: null, lane: true }
+    })
+  }
+  function plotHtml() {
+    if (failed) return `<section class="panel" id="panel-plot" data-opt="plot" aria-label="Price Against Play"><div class="panel-head"><h2 class="panel-title">Price Against Play</h2></div><p class="nothing">Nothing to plot without a current play read. Prices are still in the list below.</p></section>`
+    const sel = picked()
+    const yt = [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 25, 50]
+    const xt = [0, 1, 5, 10, 25, 50, 75]
+    let g = ''
+    for (const t of yt) g += `<line class="grid" x1="${PX.lane0}" x2="${PX.x1}" y1="${yOf(t)}" y2="${yOf(t)}"/><text x="${PX.lane0 - 6}" y="${yOf(t) + 4}" text-anchor="end">$${t < 1 ? t.toFixed(2) : t}</text>`
+    for (const t of xt) g += `<line class="grid" x1="${xOf(t)}" x2="${xOf(t)}" y1="${PX.top}" y2="${PX.bot}"/><text x="${xOf(t)}" y="${PX.bot + 16}" text-anchor="middle">${t}%</text>`
+    LANES.forEach((k, i) => {
+      const x = PX.lane0 + i * PX.laneW
+      g += `<rect class="lane" x="${x + 2}" y="${PX.top}" width="${PX.laneW - 4}" height="${PX.bot - PX.top}" rx="4"/>`
+      g += `<use href="#g-${k}" class="t-${k}" x="${x + PX.laneW / 2 - 7}" y="${PX.bot + 5}" width="14" height="14"><title>${GNAME[k]}</title></use>`
+    })
+    g += `<line class="ax" x1="${PX.x0}" x2="${PX.x0}" y1="${PX.top}" y2="${PX.bot}"/><line class="ax" x1="${PX.lane0}" x2="${PX.x1}" y1="${PX.bot}" y2="${PX.bot}"/>`
+    g += `<text x="${(PX.x0 + PX.x1) / 2}" y="${PX.bot + 36}" text-anchor="middle">Share of decks, last 7 days</text>`
+    g += `<text x="${PX.lane0 + (LANES.length * PX.laneW) / 2}" y="${PX.bot + 36}" text-anchor="middle">No deck count</text>`
+    const pts = placed()
+    let tails = '', marks = '', labels = ''
+    for (const p of pts) {
+      const on = sel.has(p.c.no)
+      if (p.x3 !== null && !hidden.has('tail')) tails += `<line class="tail" data-opt="tail" x1="${p.x3}" x2="${p.x}" y1="${p.y}" y2="${p.y}"/><line class="tail" x1="${p.x3}" x2="${p.x3}" y1="${p.y - 4}" y2="${p.y + 4}"/>`
+      marks += `<g class="mk${on ? ' on' : ''}" data-card="${p.c.no}"><title>${p.c.name}, ${money(p.c.price)}</title>
+        ${on ? `<circle class="ring" cx="${p.x}" cy="${p.y}" r="10"/>` : ''}${p.c.no === focus ? `<circle class="focus" cx="${p.x}" cy="${p.y}" r="13"/>` : ''}
+        <use href="#g-${p.c.show}" class="t-${p.c.show}" x="${p.x - 7}" y="${p.y - 7}" width="14" height="14"/></g>`
+      if (p.c.no === focus && !p.lane) labels += `<text class="lbl" x="${p.x}" y="${p.y < 60 ? p.y + 28 : p.y - 18}" text-anchor="middle">${p.c.name}</text>`
+      if (p.c.no === focus && p.lane) labels += `<text class="lbl" x="${PX.lane0 + LANES.length * PX.laneW + 8}" y="${p.y + 4}">${p.c.name}</text>`
+    }
+    return `<section class="panel mark" id="panel-plot" data-opt="plot" aria-label="Price Against Play">
+      <i class="tag new">New: Price Against Play</i>
+      <div class="panel-head"><h2 class="panel-title">Price Against Play</h2><span class="panel-note">Drag across marks to select them. Press a mark to read it.</span></div>
+      <svg class="plot${sel.size ? ' dim' : ''}" viewBox="0 0 680 400" role="img" aria-label="Each card at its market price and its share of decks this week. The Cards list below holds the same cards as text.">
+        ${g}${tails}${marks}${labels}<rect class="box" data-box x="0" y="0" width="0" height="0"/>
+      </svg>
+      <p class="plot-foot"><span>Up: market price, log scale.</span><span data-opt="tail">Tail: where it sat over 3 months.</span><span>A place on this plot is a play fact, not a price.</span></p>
+    </section>`
+  }
+
+  function shareCell(c) {
+    if (c.s7 === null && c.s3 === null) return '<span class="dash">—</span>'
+    const w = (v) => Math.max(2, Math.min(56, (Math.sqrt(v) / Math.sqrt(75)) * 56))
+    return `<span class="share" title="This week against 3 months">${c.s7 !== null ? `<span>${pct(c.s7)}<i style="width:${w(c.s7)}px"></i></span>` : '<span>— <i style="width:0"></i></span>'}${c.s3 !== null ? `<span>${pct(c.s3)}<i style="width:${w(c.s3)}px"></i></span>` : ''}</span>`
+  }
+  function listHtml() {
+    const sel = picked()
+    const rows = CARDS.filter((c) => !query || c.name.toLowerCase().includes(query)).sort((a, b) => b.held - a.held)
+    const row = (c) => `<div class="lcols lrow${sel.has(c.no) ? ' on' : ''}${c.no === focus && !hidden.has('detail') ? ' focused' : ''}">
+      <label class="tick bn-check"><input type="checkbox" data-tick="${c.no}" ${sel.has(c.no) ? 'checked' : ''} aria-label="Select ${c.name}" /></label>
+      <span>${glyph(c.show)}${dirMark(c)}</span>
+      <button class="nm" type="button" data-focus="${c.no}"><b>${c.name}</b><small>${c.no}, ${c.rarity}</small></button>
+      <span class="r">${c.qty}</span><span class="r money">${money(c.price)}</span><span class="r money">${money(c.held)}</span>
+      <span class="r c-d7">${c.d7 === null ? '<span class="dash">—</span>' : c.d7}</span>
+      <span class="r">${shareCell(c)}</span>
+      <span class="r c-read">${c.readAge === null || failed ? '<span class="dash">—</span>' : c.readAge + 'd'}</span>
+    </div>${c.no === focus && !hidden.has('detail') ? detailHtml(true) : ''}`
+    return `<div class="listcol">
+      <div class="lcols cap" role="presentation"><span></span><span></span><span>Card</span><span>Copies</span><span>Market</span><span>At Market ▾</span><span class="c-d7">Decks, Week</span><span title="Top bar: this week. Lower bar: 3 months.">Deck Share</span><span class="c-read">Read</span></div>
+      ${rows.map(row).join('')}
+    </div>`
+  }
+  /* inline: the copy drawn under the pressed row, shown only in the narrow layout */
+  function detailHtml(inline = false) {
+    const c = BY[focus]
+    const on = picked().has(c.no)
+    const kv = []
+    if (c.d3 !== null && c.show !== 'none') kv.push(['Decks, 3 months', `${n0(c.d3)} of about ${n0(DECKS_3M)}`])
+    if (c.d7 !== null && c.show !== 'none') kv.push(['Decks, 7 days', `${c.d7} of about ${DECKS_7D}`])
+    if (c.legend && c.show !== 'none') kv.push(['Legend tie', c.legend])
+    if (c.change && c.show !== 'none') kv.push(['What would change it', c.change])
+    if (c.conf && c.show !== 'none') kv.push(['Confidence', c.conf[0].toUpperCase() + c.conf.slice(1)])
+    kv.push(['Read', c.readAge === null || failed ? (failed ? 'Not loaded' : 'Never') : ageWords(c.readAge)])
+    const own = `You hold ${c.qty}, worth ${money(c.held)} at today's market.`
+    const say = c.show === 'out'
+      ? `Outclassed: <a href="#" title="Not in your stock">${c.beat}</a> does the same job better. Unlikely to rise unless ${c.beat} is banned or leaves Standard.`
+      : line(c)
+    const caveat = c.show === 'none' ? '<p class="d-warn">No read is not a sign of steady play. The weekly read has no row for this card.</p>'
+      : c.show === 'old' ? '<p class="d-warn">This read may no longer hold. Its group is shown only here, not on the plot.</p>'
+      : c.show === 'unknown' ? '<p class="d-warn">Too few decks to call is not steady play.</p>' : ''
+    return `<aside class="detail mark ${inline ? 'd-inline' : 'd-side'}" ${inline ? '' : 'id="panel-detail"'} data-opt="detail" aria-label="Card detail">
+      <i class="tag new">New: card detail</i>
+      <span class="d-top">${glyph(c.show)}${GNAME[c.show]}${c.flag ? `, ${c.flag === 'rise' ? 'rising' : 'falling'}` : ''}</span>
+      <h3 class="d-name">${c.name}</h3>
+      <p class="d-meta">${c.no}, ${c.rarity}, market ${money(c.price)}</p>
+      <p class="d-say">${say}</p>
+      ${caveat}
+      <dl class="d-kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl><p class="d-moves">${own}</p>
+      ${c.show !== 'none' ? `<p class="d-moves">${moves(c)}</p>` : ''}
+      <div class="d-act">
+        <button class="bn-btn" type="button" data-tick-btn="${c.no}">${on ? 'Take Out of Selection' : 'Add to Selection'}</button>
+        <a class="bn-btn bn-btn-ghost" href="#" title="Opens Product History">${svg('history', 16)}Price History</a>
+      </div>
+    </aside>`
+  }
+
+  function playPage() {
+    const asof = failed ? '' : '<p class="asof">Play read 2 days ago, from about 12,000 decks in 3 months and 500 this week.</p>'
+    const fail = state === 'failed'
+      ? `<div class="fail mark"><i class="tag new">New: failed load</i><p><b>Play signal not loaded.</b> The weekly read could not be opened, so every card shows No read.</p><button class="bn-btn" type="button">${svg('retry', 16)}Read Again</button>
+         <details><summary>What the server said</summary><p>Sample text: the file ended early.</p></details></div>`
+      : state === 'late'
+      ? `<div class="fail mark"><i class="tag new">New: late read</i><p><b>Play signal not loaded.</b> The newest weekly read is 12 days old, so every card shows No read until a new one lands.</p><button class="bn-btn" type="button">${svg('retry', 16)}Read Again</button></div>`
+      : ''
+    const head = `<header class="pg-head"><div><h1 class="pg-title">Play</h1>
+        <p class="pg-lede">How your Riftbound cards are played, from the weekly play read. Card play only: never a price, and not advice.</p></div>${asof}</header>`
+    if (state === 'loading') {
+      /* every panel keeps its loaded size; the shimmer marks a load in flight, not decoration */
+      const bar = (w) => `<span class="bn-skeleton" style="display:block;height:14px;width:${w}"></span>`
+      const srows = Array.from({ length: 7 }, (_, i) => `<div class="scols srow" style="cursor:default">${bar('16px')}${bar(['40%', '60%', '45%', '30%', '38%', '42%', '36%'][i])}${bar('100%')}${bar('100%')}${bar('100%')}<span></span></div>`).join('')
+      const lrows = Array.from({ length: 8 }, () => `<div class="lcols lrow">${bar('18px')}${bar('16px')}${bar('60%')}${bar('100%')}${bar('100%')}${bar('100%')}<span class="c-d7">${bar('100%')}</span>${bar('100%')}<span class="c-read">${bar('100%')}</span></div>`).join('')
+      return `${head.replace('<p class="asof">', '<p class="asof" hidden>')}
+        <section class="tray mark" id="tray" data-on="false" aria-label="Selection"><i class="tag new">New: loading</i>
+          <div class="tray-terms"><span class="tray-head">Selection</span><span class="tray-empty">Reading the weekly play read. Nothing selected yet.</span></div>
+          <div class="tray-act"><button class="bn-btn bn-btn-primary go" type="button" disabled title="Select cards first">${svg('arrow', 18)}Open in Pricing</button></div></section>
+        <div class="bench" aria-busy="true">
+          <div class="bench-col"><section class="panel"><div class="panel-head"><h2 class="panel-title">Stock by Play</h2></div><div class="srows">${srows}</div></section></div>
+          <div class="bench-col"><section class="panel" data-opt="plot"><div class="panel-head"><h2 class="panel-title">Price Against Play</h2></div><div class="bn-skeleton" style="aspect-ratio:680/400;width:100%"></div></section></div>
+          <section class="panel wide" data-opt="changes"><div class="panel-head"><h2 class="panel-title">Since Last Week</h2></div><div class="ctiles">${Array.from({ length: 5 }, () => '<div class="bn-skeleton" style="height:64px"></div>').join('')}</div></section>
+          <section class="panel wide"><div class="panel-head"><h2 class="panel-title">Cards</h2></div><div>${lrows}</div></section>
+        </div>`
+    }
+    if (state === 'empty') return `${head}<div class="empty mark" id="panel-empty"><i class="tag new">New: empty state</i><p>You hold no Riftbound cards. Play reads the Riftbound cards in your store.</p><a class="bn-btn bn-btn-primary" href="#">${svg('box', 18)}Open Inventory</a></div>`
+    return `${head}${fail}${trayHtml()}
+      <div class="bench">
+        <div class="bench-col">${stockHtml()}</div>
+        <div class="bench-col">${plotHtml()}</div>
+        ${changesHtml()}
+        <section class="panel wide mark" id="panel-list" aria-label="Cards">
+          <i class="tag new">New: Cards list</i>
+          <div class="panel-head"><h2 class="panel-title">Cards</h2>
+            <div class="lsearch"><input class="bn-input" type="search" placeholder="Card name" aria-label="Find a card" data-q /><span class="panel-note">${CARDS.length} cards, most money first</span></div></div>
+          <div class="listwrap${hidden.has('detail') ? ' nodetail' : ''}">${listHtml()}${detailHtml()}</div>
+        </section>
+      </div>`
+  }
+
+  /* ---------------- the hand-off: Pricing, opened on the selection ---------------- */
+  const FLOOR = 49
+  const rulePrice = (m) => Math.max(FLOOR, Math.floor((Math.round(m * 100) * 95 + 50) / 100)) / 100
+  function pricingPage() {
+    const sel = picked()
+    const cards = CARDS.filter((c) => sel.has(c.no))
+    const live = new Set(['OGN-237'])
+    const prow = (c) => {
+      const isLive = live.has(c.no)
+      const price = isLive ? 0.55 : rulePrice(c.price)
+      const src = isLive ? 'Live' : price === FLOOR / 100 ? 'Floor' : 'Rule'
+      const priceWhy = isLive ? 'Live at the price it listed at. ' : ''
+      return `<div class="pcols prow"><span class="thumb" aria-hidden="true"></span>
+        <div class="it"><b>${c.name}</b><small>Near Mint, ${c.no}, ${isLive ? 'Live' : c.qty + ' new copies'}</small>
+          <span class="why">${priceWhy}${glyph(c.show)}${phrase(c)}</span></div>
+        <span class="r money">${money(c.price)}</span>
+        <label class="field"><span>$</span>${price.toFixed(2)}</label>
+        <span><span class="bn-pill bn-pill-outline">${src}</span></span></div>`
+    }
+    return `<header class="pg-head"><div><h1 class="pg-title">Pricing</h1><p class="pg-lede">One list. Every row says where its price comes from. Nothing live changes until you send.</p></div><p class="asof">Prices read this morning at 7:02.</p></header>
+      <section class="band mark" id="handoff-band" aria-label="Opened from Play">
+        <i class="tag new">New: opened from Play</i>
+        <div class="band-say"><b>Showing the ${cards.length} cards you selected on Play.</b>
+          <span>This narrows the list only. Send still sends every ready row, shown or not, as a filter does today.</span></div>
+        <div class="band-act"><button class="bn-btn" type="button" data-back>${svg('back', 16)}Back to Play</button><button class="bn-btn" type="button" data-back>Show Every Row</button></div>
+      </section>
+      <aside class="sendbar mark"><i class="tag">Today: SendCard</i><p><b>212 copies ready to send.</b>Across the whole list, not only these rows. Sample figure.</p>
+        <button class="bn-btn bn-btn-primary" type="button">${svg('send', 18)}Send 212 Copies to TCGplayer</button></aside>
+      <div class="filters mark"><i class="tag">Today: FilterBar</i><input class="bn-input" type="search" placeholder="Name, set, number or SKU" aria-label="Search this list" />
+        <button class="bn-btn" type="button">Game</button><button class="bn-btn" type="button">Set</button><span class="count">${cards.length} of 1,409 items</span></div>
+      <div class="mark"><i class="tag">Today: PricingRow; the play line is the row layer's</i>
+        <h2 class="pgroup-title">Going at the Rule</h2>
+        <div class="pcols cap" role="presentation"><span></span><span>Item</span><span>Market</span><span>Price</span><span>From</span></div>
+        ${cards.map(prow).join('')}
+      </div>`
+  }
+
+  /* ---------------- paint ---------------- */
+  function cullHtml() {
+    return `<div class="cull" data-cull>
+      <p class="cull-kind"><b>Designer kind: directed.</b> Direction: selection first. Linked panels where every panel selects; the selection sits in a tray, and one press opens it in Pricing as a filter.</p>
+      <div class="cull-row"><span>Views to judge. One press hides one.</span>${OPTIONS.map(([k, label]) =>
+        `<button class="bn-btn bn-btn-sm" type="button" data-hide="${k}" aria-pressed="${hidden.has(k)}">${label}</button>`).join('')}</div>
+      <div class="cull-row"><span>States:</span>${[['first', 'First Screen'], ['selected', 'One Selection'], ['handoff', 'Hand-off'], ['empty', 'Empty'], ['failed', 'Failed Load'], ['late', 'Late Read'], ['loading', 'Loading']].map(([k, label]) =>
+        `<button class="bn-btn bn-btn-sm" type="button" data-state="${k}" aria-pressed="${state === k}">${label}</button>`).join('')}</div>
+    </div>`
+  }
+  function paint() {
+    const root = document.getElementById('root')
+    const onPricing = state === 'handoff'
+    root.innerHTML = `<div class="frame" ${frameW ? `data-w="${frameW}"` : ''}>
+      <div class="ribbon"><span class="bn-pill bn-pill-warn">Sample</span>Every card count, copy count, price, deck count and date on this page is a sample. None is a real figure.</div>
+      ${cullHtml()}
+      <div class="app"><nav class="side" aria-label="Main">${side(onPricing ? 'Pricing' : 'Play')}</nav>
+        <div class="main"><main class="pg">${onPricing ? pricingPage() : playPage()}</main></div></div>
+    </div>`
+    for (const el of root.querySelectorAll('[data-opt]')) if (hidden.has(el.dataset.opt)) el.hidden = true
+    const q = root.querySelector('[data-q]')
+    if (q) q.value = query
+  }
+  paint()
+
+  /* ---------------- presses ---------------- */
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest('button, a, [data-card]')
+    if (!t) return
+    if (t.tagName === 'A') { e.preventDefault(); return }
+    if (t.dataset.hide) { const k = t.dataset.hide; hidden.has(k) ? hidden.delete(k) : hidden.add(k); writeHash(); return paint() }
+    if (t.dataset.state) {
+      const k = STATES.find((s) => s === t.dataset.state)
+      if (!k) return
+      if ((k === 'failed' || k === 'late') !== failed || k === 'first') { state = k; writeHash(); return location.reload() }
+      state = k; if (k === 'selected' && terms.length === 0) seedSelected(); writeHash(); return paint()
+    }
+    if (t.dataset.group) { const g = t.dataset.group; toggleTerm('group', g, CARDS.filter((c) => c.show === g).map((c) => c.no)); return paint() }
+    if (t.dataset.change) { const ch = CHANGES.find((c) => c.k === t.dataset.change); toggleTerm('change', ch.k, ch.nos); return paint() }
+    if (t.dataset.drop !== undefined) { terms.splice(Number(t.dataset.drop), 1); return paint() }
+    if (t.dataset.focus) { focus = t.dataset.focus; return paint() }
+    if (t.dataset.card) { focus = t.dataset.card; return paint() }
+    if (t.dataset.tickBtn) { toggleCard(t.dataset.tickBtn); return paint() }
+    if (t.hasAttribute('data-clear')) { terms = []; return paint() }
+    if (t.hasAttribute('data-handoff')) { state = 'handoff'; writeHash(); return paint() }
+    if (t.hasAttribute('data-back')) { state = 'selected'; writeHash(); return paint() }
+  })
+  document.addEventListener('change', (e) => { if (e.target.dataset.tick) { toggleCard(e.target.dataset.tick); paint() } })
+  document.addEventListener('input', (e) => {
+    if (!e.target.hasAttribute('data-q')) return
+    query = e.target.value.trim().toLowerCase()
+    const at = e.target.selectionStart
+    paint()
+    const q = document.querySelector('[data-q]'); q.focus(); q.setSelectionRange(at, at)
+  })
+
+  /* drag across the plot to select an area */
+  let drag = null
+  const toSvg = (svgEl, ev) => { const p = svgEl.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; return p.matrixTransform(svgEl.getScreenCTM().inverse()) }
+  document.addEventListener('pointerdown', (e) => {
+    const s = e.target.closest('svg.plot')
+    if (!s || e.target.closest('[data-card]')) return
+    const p = toSvg(s, e); drag = { s, x: p.x, y: p.y }
+  })
+  document.addEventListener('pointermove', (e) => {
+    if (!drag) return
+    const p = toSvg(drag.s, e); const b = drag.s.querySelector('[data-box]')
+    b.setAttribute('x', Math.min(p.x, drag.x)); b.setAttribute('y', Math.min(p.y, drag.y))
+    b.setAttribute('width', Math.abs(p.x - drag.x)); b.setAttribute('height', Math.abs(p.y - drag.y))
+  })
+  document.addEventListener('pointerup', (e) => {
+    if (!drag) return
+    const p = toSvg(drag.s, e)
+    const [x0, x1, y0, y1] = [Math.min(p.x, drag.x), Math.max(p.x, drag.x), Math.min(p.y, drag.y), Math.max(p.y, drag.y)]
+    drag = null
+    if (x1 - x0 < 6 || y1 - y0 < 6) return paint()
+    const nos = placed().filter((q) => q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1).map((q) => q.c.no)
+    if (nos.length) terms = [...terms, { kind: 'area', key: 'a' + terms.length, nos }]
+    paint()
+  })
+</script>
+</body>
+</html>

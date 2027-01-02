@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Play read on focus</title>
+<!-- The mockup builds on the product's own design files, and nothing else. -->
+<link rel="stylesheet" href="../../../app/src/fonts.css" />
+<link rel="stylesheet" href="../../../app/src/tokens.css" />
+<link rel="stylesheet" href="../../../app/src/base.css" />
+<link rel="stylesheet" href="../../../app/src/kit.css" />
+<script>
+  /* Hash keys, joined by &. Each is read only by comparing it with a fixed literal below.
+       t=dark | t=light            theme (default: prefers-color-scheme)
+       f=1440 | f=820              one frame, edge to edge (default: both, stacked)
+       s=focus (default)           Primal Strength's price field has focus: history card and play read above it
+       s=rest                      no field has focus: only the marks on resting rows
+       s=tab                       Tab went on to the next price field (Stupefy, a quiet staple row)
+       s=unknown | s=old | s=none  the focused read is unknown, old, or absent
+       s=open                      Alt+Enter opened the full read in Primal Strength's row
+       s=filter                    the Play filter is open and set to Outclassed
+       s=failed                    the signal file did not load
+       hide=<key>,...              options the owner culled (keys in OPTIONS)
+       notes=off                   hides the "Today:" and "New:" tags */
+  const RAW = location.hash.slice(1).split('&')
+  const has = (lit) => RAW.includes(lit)
+  const dark = has('t=dark') ? true : has('t=light') ? false : matchMedia('(prefers-color-scheme: dark)').matches
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
+</script>
+<style>
+  /* Mockup-local rules. Every colour is a --bn-* token. */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bn-bg); color: var(--bn-ink); font-family: var(--bn-font-ui);
+         font-size: var(--bn-fs-base); line-height: 1.5; padding: var(--bn-6); }
+  body.one { padding: 0; }
+  .frames { display: flex; flex-direction: column; gap: var(--bn-10); align-items: flex-start; }
+  .frame-cap { font-family: var(--bn-font-mono); font-size: var(--bn-fs-xs); color: var(--bn-ink-3); margin-bottom: var(--bn-2); }
+  .frame { flex: none; background: var(--bn-bg); position: relative; }
+  .frame[data-w='1440'] { width: 1440px; }
+  .frame[data-w='820'] { width: 820px; }
+  body.one .frame { width: 100%; }
+  body.one .frame-cap { display: none; }
+
+  /* ---------- mockup-only layer: the sample ribbon, the kind line, the cull strip, the tags ---------- */
+  .mock-ribbon { position: sticky; top: 0; z-index: 30; min-height: 40px; display: flex; align-items: center; gap: var(--bn-3);
+                 padding: 0 var(--bn-6); background: linear-gradient(var(--bn-warn-tint), var(--bn-warn-tint)), var(--bn-bg);
+                 color: var(--bn-ink); font-size: var(--bn-fs-sm); font-weight: 600; box-shadow: 0 1px 0 var(--bn-line); }
+  .mock-ribbon .bn-pill { flex: none; }
+  .mock-ribbon .grow { flex: 1; }
+  .mock-ribbon .bn-btn { --btn-h: 32px; }
+  .kind { display: flex; flex-wrap: wrap; gap: var(--bn-1) var(--bn-3); padding: var(--bn-3) var(--bn-6); font-size: var(--bn-fs-sm);
+          color: var(--bn-ink-2); border-bottom: 1px dashed var(--bn-line-strong); }
+  .kind b { color: var(--bn-ink); }
+  .cull { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); padding: var(--bn-3) var(--bn-6);
+          border-bottom: 1px dashed var(--bn-line-strong); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .cull > span { margin-right: var(--bn-2); }
+  .cull .bn-btn { --btn-h: 40px; }
+  .cull button[aria-pressed='true'] { text-decoration: line-through; color: var(--bn-ink-4); }
+  .cull a[aria-current='true'] { background: var(--bn-accent-tint); color: var(--bn-accent); box-shadow: none; }
+  .mark { position: relative; }
+  .today { position: absolute; z-index: 2; bottom: calc(100% + 2px); right: 0; padding: 0 var(--bn-1-5);
+           font-family: var(--bn-font-mono); font-size: var(--bn-fs-2xs); line-height: 16px;
+           color: var(--bn-accent); background: var(--bn-bg); border: 1px dashed var(--bn-accent); border-radius: var(--bn-r-xs);
+           white-space: nowrap; pointer-events: none; }
+  .today.new { color: var(--bn-warn); border-color: var(--bn-warn); }
+  .today.in { position: static; display: inline-block; align-self: flex-start; }
+  body.nonotes .today, body.nonotes .gone-note { display: none; }
+
+  /* ---------- the shell: sidebar at 1440, rail at 820 (as list.html) ---------- */
+  .app { display: flex; align-items: stretch; }
+  .side { position: sticky; top: 40px; height: calc(100vh - 40px); align-self: flex-start; flex: none; background: var(--bn-surface);
+          border-right: 1px solid var(--bn-line); padding: var(--bn-4) var(--bn-3); display: flex; flex-direction: column; gap: var(--bn-1); }
+  .frame[data-w='1440'] .side { width: 236px; }
+  .frame[data-w='820'] .side { width: 64px; align-items: center; }
+  .brand { font-family: var(--bn-font-display); font-weight: 800; font-size: var(--bn-fs-lg); padding: 0 var(--bn-2) var(--bn-4); }
+  .frame[data-w='820'] .brand { padding: 0 0 var(--bn-4); }
+  .nav { height: 40px; display: flex; align-items: center; gap: var(--bn-3); padding: 0 var(--bn-2); border-radius: var(--bn-r);
+         color: var(--bn-ink-2); font-weight: 500; text-decoration: none; }
+  .nav svg { width: 20px; height: 20px; flex: none; }
+  .nav[aria-current='page'] { background: var(--bn-accent-tint); color: var(--bn-accent); font-weight: 600; }
+  .frame[data-w='820'] .nav { width: 40px; justify-content: center; padding: 0; }
+  .frame[data-w='820'] .nav span { display: none; }
+  .main { flex: 1; min-width: 0; }
+
+  /* ---------- the page (as list.html) ---------- */
+  .pg { padding: var(--bn-6); display: flex; flex-direction: column; gap: var(--bn-5); }
+  .pg-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--bn-4); }
+  .pg-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-h1); font-weight: 800;
+              letter-spacing: var(--bn-tracking-tight); line-height: var(--bn-lh-tight); }
+  .pg-lede { color: var(--bn-ink-3); font-size: var(--bn-fs-md); margin-top: var(--bn-1); }
+  .asof { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); white-space: nowrap; }
+  .send { position: sticky; top: 40px; z-index: 5; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+          gap: var(--bn-4); padding: var(--bn-4) var(--bn-5); border-radius: var(--bn-r-xl); background: var(--bn-surface); box-shadow: var(--bn-shadow-2); }
+  .send-parts { display: flex; flex-wrap: wrap; gap: var(--bn-1) var(--bn-5); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+  .send-parts b { color: var(--bn-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .send-press { --btn-h: 48px; min-width: 264px; }
+  .gone-note { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); border: 1px dashed var(--bn-line-strong);
+               border-radius: var(--bn-r); padding: var(--bn-2) var(--bn-3); }
+  .gone-note b { font-family: var(--bn-font-mono); font-weight: 600; color: var(--bn-ink-2); }
+
+  /* The FilterBar, with one new facet: Play. */
+  .filters { display: flex; align-items: center; gap: var(--bn-2); flex-wrap: wrap; position: relative; }
+  .filters .bn-input { height: 40px; width: 280px; }
+  .filters .chip { --btn-h: 40px; }
+  .filters .chip[aria-pressed='true'] { background: var(--bn-accent-tint); color: var(--bn-accent); box-shadow: none; }
+  .filters .chip .sg svg { width: 14px; height: 14px; }
+  .facet-wrap { position: relative; display: inline-flex; }
+  .filters .count { margin-left: auto; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .filters .count b { color: var(--bn-ink); font-variant-numeric: tabular-nums; }
+  .filters .count .bn-money { font-size: inherit; }
+  .fmenu { position: absolute; top: calc(100% + var(--bn-2)); left: 0; z-index: 22; width: 304px; padding: var(--bn-2);
+           border-radius: var(--bn-r-lg); background: var(--bn-surface); box-shadow: var(--bn-shadow-3), inset 0 0 0 1px var(--bn-line);
+           display: flex; flex-direction: column; gap: var(--bn-0-5); }
+  .fmenu[hidden] { display: none; }
+  .fopt { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: var(--bn-2); min-height: 40px;
+          padding: 0 var(--bn-2); border-radius: var(--bn-r); font: inherit; font-size: var(--bn-fs-sm); color: var(--bn-ink);
+          background: none; border: 0; text-align: left; cursor: pointer; }
+  .fopt:hover { background: var(--bn-hover); }
+  .fopt[aria-checked='true'] { background: var(--bn-accent-tint); font-weight: 600; }
+  .fopt .n { font-variant-numeric: tabular-nums; color: var(--bn-ink-3); }
+  .fmenu-foot { padding: var(--bn-2); font-size: var(--bn-fs-xs); color: var(--bn-ink-3); border-top: 1px solid var(--bn-line); margin-top: var(--bn-1); }
+
+  /* The one list-level line: what a missing mark means, or that the signal did not load. */
+  .lgd { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-1) var(--bn-1-5); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .lgd .sg svg { width: 14px; height: 14px; }
+  .lgd kbd, .pr kbd { font-family: var(--bn-font-ui); font-size: var(--bn-fs-xs); font-weight: 600; line-height: 18px; padding: 0 var(--bn-1);
+             border-radius: var(--bn-r-xs); background: var(--bn-surface-2); box-shadow: inset 0 0 0 1px var(--bn-line-strong); color: var(--bn-ink-2); white-space: nowrap; }
+  .lgd[data-failed] { padding: var(--bn-2) var(--bn-3); border: 1px dashed var(--bn-line-strong); border-radius: var(--bn-r); color: var(--bn-ink-2); }
+  .lgd[data-failed] .bn-btn { --btn-h: 40px; margin-left: auto; }
+
+  /* ---------- the one list (as list.html) ---------- */
+  .list { display: flex; flex-direction: column; }
+  .cols { display: grid; column-gap: var(--bn-3); grid-template-columns: 40px 36px minmax(0, 1fr) 72px 92px 116px 200px 84px 40px 40px; }
+  .caption { align-items: end; padding-bottom: var(--bn-2); font-size: var(--bn-fs-xs); font-weight: 600; color: var(--bn-ink-3);
+             border-bottom: 1px solid var(--bn-line); line-height: 1.3; }
+  .caption .num { text-align: right; }
+  .group { padding-top: var(--bn-5); }
+  .group-head { display: flex; align-items: baseline; gap: var(--bn-2); padding-bottom: var(--bn-2); }
+  .group-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-h3); font-weight: 800; }
+  .group-count { font-size: var(--bn-fs-sm); font-weight: 700; color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
+  .group-lede { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); margin-left: var(--bn-2); }
+  .group[data-g='needs'] .group-title { color: var(--bn-warn); }
+  .row { grid-template-rows: auto auto auto; align-items: center; padding: var(--bn-2) 0; border-bottom: 1px solid var(--bn-line); }
+  .row:hover { background: var(--bn-hover); }
+  .row > * { grid-row: 1 / 3; }
+  .row > .item, .row > .c-market, .row > .c-low, .row > .c-trend { grid-row: 1; }
+  .row > .why { grid-row: 2; grid-column: 3 / 7; }
+  .tick { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .thumb { width: 36px; aspect-ratio: 5 / 7; border-radius: var(--bn-r-xs); background: var(--bn-surface-3); box-shadow: inset 0 0 0 1px var(--bn-line); }
+  .item { min-width: 0; display: flex; flex-direction: column; }
+  /* The name line. New: a mark may follow the name, inside the line's own 40px, so no row grows. */
+  .nl { display: flex; align-items: center; gap: var(--bn-1-5); min-width: 0; min-height: 40px; }
+  .name { min-height: 40px; display: flex; align-items: center; font-weight: 600; color: var(--bn-ink); text-decoration: none;
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .name:hover { text-decoration: underline; }
+  .meta { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .meta > span + span::before { content: ''; display: inline-block; width: 3px; height: 3px; border-radius: var(--bn-r-full);
+           background: var(--bn-ink-4); margin: 0 var(--bn-2); vertical-align: middle; }
+  .meta .numb { font-family: var(--bn-font-mono); }
+  .why { font-size: var(--bn-fs-sm); font-weight: 600; color: var(--bn-ink-2); padding-top: var(--bn-0-5); }
+  .why[data-tone='warn'] { color: var(--bn-warn); }
+  .why .bn-money { font-size: inherit; }
+  .why[data-tone='warn'] .bn-money { color: inherit; }
+  .why .ev { font-weight: 400; color: var(--bn-ink-3); margin-left: var(--bn-1); }
+  .why .ev .bn-money { color: var(--bn-ink-2); font-weight: 500; }
+  .refs-inline { display: none; }
+  .ref { text-align: right; font-size: var(--bn-fs-md); }
+  .dash { color: var(--bn-ink-4); }
+  .trend { display: flex; align-items: center; gap: var(--bn-1-5); justify-content: flex-end; font-size: var(--bn-fs-xs);
+           font-variant-numeric: tabular-nums; color: var(--bn-ink-3); }
+  .trend svg { width: 56px; height: 20px; color: var(--bn-ink-3); }
+  .price { display: flex; align-items: center; justify-content: flex-end; gap: var(--bn-2); }
+  .was { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); white-space: nowrap; }
+  .was .bn-money { color: var(--bn-ink-3); font-weight: 500; }
+  .to { width: 14px; height: 14px; color: var(--bn-ink-4); flex: none; }
+  .field { display: inline-flex; align-items: center; gap: 2px; height: 40px; width: 104px; padding: 0 var(--bn-2);
+           border-radius: var(--bn-r); background: var(--bn-surface); box-shadow: inset 0 0 0 1px var(--bn-field-edge);
+           font-family: var(--bn-font-mono); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .field > span { color: var(--bn-ink-3); }
+  .field input { all: unset; width: 100%; min-width: 0; color: var(--bn-money); }
+  .field:focus-within, .row.is-focus .field { box-shadow: inset 0 0 0 2px var(--bn-line-focus); }
+  .row[data-src='Suggested'] .field { box-shadow: inset 0 0 0 1px var(--bn-accent); background: var(--bn-accent-tint); }
+  .row[data-src='Suggested'].is-focus .field, .row[data-src='Suggested'] .field:focus-within { box-shadow: inset 0 0 0 2px var(--bn-line-focus); }
+  .src { justify-self: start; }
+  .src .bn-pill { height: var(--bn-pill-h-sm); }
+  .src[data-src='Suggested'] .bn-pill { color: var(--bn-pill-ink-accent); background: var(--bn-accent-tint); box-shadow: none; }
+  .iconb { width: 40px; height: 40px; color: var(--bn-ink-3); }
+  .iconb svg { width: 18px; height: 18px; }
+  /* The focused row: 9c's picked-row look, so the eye ties the cards above to this row. */
+  .row.is-focus { background: var(--bn-accent-tint); box-shadow: inset 3px 0 0 var(--bn-accent); }
+  .group[hidden], .row[hidden], [data-opt][hidden] { display: none; }
+
+  /* ---------- New: the mark on a resting row ----------
+     Only outclassed, banned and old reads draw one. Shape carries the group; outclassed and banned take the
+     warn tone, old stays quiet and dashed. No tab stop: a press on it focuses the row's price field. */
+  .sg { flex: none; display: inline-flex; align-items: center; gap: 1px; color: var(--bn-ink-2); }
+  .sg svg.g { width: 16px; height: 16px; }
+  .sg svg.d { width: 10px; height: 12px; }
+  .sg[data-g='outclassed'], .sg[data-g='banned'] { color: var(--bn-warn); }
+  .sg[data-old], .sg[data-g='none'], .sg[data-g='unknown'] { color: var(--bn-ink-3); }
+  .mk { position: relative; cursor: pointer; border-radius: var(--bn-r-xs); }
+  .mk::after { content: ''; position: absolute; inset: -12px -8px; }
+
+  /* ---------- New: the play read, beside the floating history card ---------- */
+  .flt { position: absolute; z-index: 20; display: flex; align-items: flex-end; gap: var(--bn-2); }
+  .flt[hidden] { display: none; }
+  .frame[data-w='1440'] .flt { right: 200px; }
+  .frame[data-w='820'] .flt { right: 0; }
+  .pr, .fl { border-radius: var(--bn-r-xl); background: var(--bn-surface); box-shadow: var(--bn-shadow-3), inset 0 0 0 1px var(--bn-line); }
+  .pr { width: 320px; padding: var(--bn-4) var(--bn-5); display: flex; flex-direction: column; gap: var(--bn-3); }
+  .frame[data-w='820'] .pr { width: 276px; padding: var(--bn-4); }
+  /* A missing, unknown or old read draws dashed and quiet, never as a clean read. */
+  .pr[data-weak] { box-shadow: var(--bn-shadow-3); outline: 1px dashed var(--bn-line-strong); outline-offset: -1px; }
+  .pr-head { display: flex; align-items: center; gap: var(--bn-2); }
+  .pr-head .sg svg.g { width: 20px; height: 20px; }
+  .pr-g { font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 800; line-height: 1.2; }
+  .pr[data-weak] .pr-g { color: var(--bn-ink-2); }
+  .pr-dir { display: inline-flex; align-items: center; gap: var(--bn-1); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); margin-left: auto; white-space: nowrap; }
+  .pr-dir svg { width: 10px; height: 12px; }
+  .pr-say { font-size: var(--bn-fs-md); line-height: var(--bn-lh-snug); color: var(--bn-ink); }
+  .pr-rar { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+  .pr-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--bn-0-5) var(--bn-3); font-size: var(--bn-fs-sm); }
+  .pr-facts dt { color: var(--bn-ink-3); }
+  .pr-facts dd { color: var(--bn-ink); font-variant-numeric: tabular-nums; }
+  .pr-keys { margin-top: auto; display: flex; flex-wrap: wrap; gap: var(--bn-1) var(--bn-3); padding-top: var(--bn-3);
+             border-top: 1px solid var(--bn-line); font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
+  .pr-keys > span { display: inline-flex; align-items: center; gap: var(--bn-1); }
+
+  /* Today's floating history card (spec 9c), drawn simplified. Unchanged by this option. */
+  .fl { width: 560px; padding: var(--bn-4) var(--bn-5) var(--bn-5); display: flex; flex-direction: column; gap: var(--bn-3); position: relative; }
+  .frame[data-w='820'] .fl { width: 384px; padding: var(--bn-4); }
+  .fl-caret { position: absolute; bottom: -6px; width: 12px; height: 12px; rotate: 45deg; background: var(--bn-surface); box-shadow: 1px 1px 0 var(--bn-line); }
+  .fl-head { display: flex; align-items: center; gap: var(--bn-3); }
+  .fl-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--bn-font-display); font-size: var(--bn-fs-h3); font-weight: 800; }
+  .fl-chart { display: block; width: 100%; height: 112px; overflow: visible; }
+  .fl-chart .gd { stroke: var(--bn-line); }
+  .fl-chart .m { fill: none; stroke: var(--bn-ink-2); stroke-width: 1.75; stroke-linejoin: round; }
+  .fl-chart .a { fill: none; stroke: var(--bn-accent); stroke-width: 1.75; stroke-dasharray: 5 3; }
+  .fl-chart text { font-size: var(--bn-fs-xs); fill: var(--bn-ink-3); font-family: var(--bn-font-ui); }
+  .fl-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--bn-2) var(--bn-4); }
+  .fl-facts dt { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
+  .fl-facts dd { font-size: var(--bn-fs-md); }
+
+  /* ---------- New: the row opened by Alt+Enter ----------
+     A subgrid of the row, so the Reprice slot lines up under the price field. */
+  .op { grid-row: 3; grid-column: 3 / -1; display: grid; grid-template-columns: subgrid; row-gap: var(--bn-3);
+        margin: var(--bn-3) 0 var(--bn-2); padding: var(--bn-4) 0; border-top: 1px solid var(--bn-line); cursor: default; }
+  .op[hidden] { display: none; }
+  .op-read { grid-column: 1 / 5; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--bn-3) var(--bn-8); align-items: start; }
+  .op-head { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--bn-2); }
+  .op-head .sg svg.g { width: 20px; height: 20px; }
+  .op-head .iconb { margin-left: auto; }
+  .op-col { display: flex; flex-direction: column; gap: var(--bn-2); min-width: 0; }
+  .op-say { font-size: var(--bn-fs-md); line-height: var(--bn-lh-relaxed); max-width: 60ch; }
+  .op-turn { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); max-width: 60ch; padding-left: var(--bn-3); box-shadow: inset 2px 0 0 var(--bn-line-strong); }
+  .op .pr-facts { grid-template-columns: auto minmax(0, 1fr); }
+  .op-slot { grid-column: 5 / 6; display: flex; flex-direction: column; align-items: flex-end; gap: var(--bn-1-5); text-align: right; }
+  .op-slot .bn-btn { --btn-h: 40px; outline: 1px dashed var(--bn-warn); outline-offset: 2px; }
+  .op-slot .bn-btn[aria-disabled='true'] { color: var(--bn-ink-3); cursor: not-allowed; }
+  .op-slot small { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); max-width: 30ch; }
+
+  /* ---------- 820: rail, refs fold under the name, the price cell keeps its column (as list.html) ---------- */
+  .frame[data-w='820'] .cols { grid-template-columns: 40px 36px minmax(0, 1fr) 176px 40px 40px; }
+  .frame[data-w='820'] .c-market, .frame[data-w='820'] .c-low, .frame[data-w='820'] .c-trend, .frame[data-w='820'] .c-src { display: none; }
+  .frame[data-w='820'] .row { grid-template-rows: auto auto auto auto; }
+  .frame[data-w='820'] .row > .price, .frame[data-w='820'] .row > .iconb { grid-row: 1; }
+  .frame[data-w='820'] .row > .why { grid-row: 3; grid-column: 3 / -1; }
+  .frame[data-w='820'] .row > .refs-inline { grid-row: 2; grid-column: 3 / -1; }
+  .frame[data-w='820'] .row > .op { grid-row: 4; }
+  .frame[data-w='820'] .op-read { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr); }
+  .frame[data-w='820'] .op-slot { grid-column: 2 / -1; }
+  .frame[data-w='820'] .row > .tick, .frame[data-w='820'] .row > .thumb { grid-row: 1 / 4; align-self: start; }
+  .frame[data-w='820'] .refs-inline { display: block; }
+  .frame[data-w='820'] .price { flex-direction: column; align-items: flex-end; gap: var(--bn-1); }
+  .frame[data-w='820'] .price .to { display: none; }
+  .frame[data-w='820'] .price-line { display: flex; align-items: center; gap: var(--bn-2); }
+  .price-line { display: contents; }
+  .src-inline { display: none; }
+  .frame[data-w='820'] .src-inline { display: inline-flex; }
+  .frame[data-w='820'] .send { padding: var(--bn-3) var(--bn-4); gap: var(--bn-3); }
+  .frame[data-w='820'] .send-press { min-width: 0; }
+  .frame[data-w='820'] .group-lede { display: block; margin: 0; width: 100%; }
+  .frame[data-w='820'] .group-head { flex-wrap: wrap; }
+  .frame[data-w='820'] .filters .bn-input { width: 100%; }
+  .frame[data-w='820'] .pg-head { flex-direction: column; align-items: flex-start; }
+</style>
+</head>
+<body>
+<template id="page">
+  <div class="mock-ribbon"><span class="bn-pill bn-pill-warn">Sample</span><span class="grow">Every card row, price, count and date on this page is a sample. No figure is real store data.</span>
+    <button class="bn-btn bn-btn-sm" type="button" data-theme-toggle>Switch theme</button></div>
+  <p class="kind"><b>Designer kind: directed.</b><span>Direction: keyboard-first. No column, and no extra line on a quiet row. The play read shows when a price field takes focus, beside the floating history card, and moves with Tab. Only outclassed, banned and old reads leave a mark on a resting row.</span></p>
+  <div class="cull" data-states></div>
+  <div class="cull" data-cull></div>
+  <div class="app">
+    <nav class="side" aria-label="Main" data-side></nav>
+    <div class="main">
+      <main class="pg">
+        <header class="pg-head">
+          <div>
+            <h1 class="pg-title">Pricing</h1>
+            <p class="pg-lede">One list. Every row says where its price comes from. Nothing live changes until you send.</p>
+          </div>
+          <p class="asof">Prices read this morning at 7:02.</p>
+        </header>
+
+        <aside class="send" aria-label="Send to TCGplayer">
+          <p class="send-parts" data-send-parts></p>
+          <button class="bn-btn bn-btn-primary bn-btn-lg send-press" type="button" data-send-press></button>
+        </aside>
+
+        <p class="gone-note">Not drawn: the four setting tiles (rule <b>Market less 5%</b>, floor <b>$0.49</b>, limit <b>25%</b>, value line <b>$25.00</b>, as in list.html). The Game chip filters the list to Riftbound. Every part of each row is today's <b>PricingRow</b>; the one change inside it is the mark after the name.</p>
+
+        <div class="filters mark">
+          <span class="today">Today: FilterBar. New: the Play facet</span>
+          <input class="bn-input" type="search" placeholder="Name, set, number or SKU" aria-label="Search this list" />
+          <button class="bn-btn chip" type="button" aria-pressed="true">Game: Riftbound</button>
+          <button class="bn-btn chip" type="button">Set</button>
+          <button class="bn-btn chip" type="button">Market price</button>
+          <span class="facet-wrap" data-opt="facet"><button class="bn-btn chip" type="button" data-facet aria-haspopup="menu" aria-expanded="false"></button>
+            <div class="fmenu" role="menu" aria-label="Show one play group" data-fmenu hidden></div></span>
+          <span class="count" data-count></span>
+        </div>
+
+        <p class="lgd mark" data-lgd></p>
+
+        <div class="list mark">
+          <span class="today">Today: PricingRow, one per row. New: the mark after the name</span>
+          <div class="cols caption" role="row">
+            <span>Send</span><span></span><span>Item</span>
+            <span class="num c-market">Market</span>
+            <span class="num c-low">Lowest, shipped</span>
+            <span class="num c-trend">Trend, 30 days</span>
+            <span class="num">Price</span>
+            <span class="c-src">From</span>
+            <span></span><span></span>
+          </div>
+          <div data-groups></div>
+          <div class="flt" data-flt hidden></div>
+        </div>
+      </main>
+    </div>
+  </div>
+</template>
+
+<div class="frames" id="frames"></div>
+
+<script>
+  /* ---- icons ---- */
+  const PATH = {
+    history: 'M3 3v18h18 M7 15l4-4 3 3 6-6', lock: 'M6 11h12v9H6z M8.5 11V7.5a3.5 3.5 0 0 1 7 0V11',
+    send: 'M4 12l16-8-6 16-2.5-6.5z', arrow: 'M4 12h14 M13 7l5 5-5 5', close: 'M6 6l12 12 M18 6L6 18',
+    home: 'M4 11l8-7 8 7v9H4z', camera: 'M4 8h4l2-3h4l2 3h4v11H4z M12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+    review: 'M5 4h14v16H5z M9 12l2 2 4-4', box: 'M4 7h16v13H4z M4 7l2-3h12l2 3 M10 11h4',
+    tag: 'M3 12V4h8l10 10-8 8z M8 8h.01', truck: 'M3 6h11v10H3z M14 10h4l3 3v3h-7 M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+    chart: 'M4 20V10 M10 20V4 M16 20v-7 M22 20H2', reprice: 'M4 12a8 8 0 0 1 14-5 M20 4v4h-4 M20 12a8 8 0 0 1-14 5 M4 20v-4h4',
+    chev: 'M6 9l6 6 6-6',
+  }
+  const svg = (n, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PATH[n]}"/></svg>`
+  const $ = (v) => `<span class="bn-money">$${v.toFixed(2)}</span>`
+  const NAV = [['home', 'Home'], ['camera', 'Capture'], ['review', 'Review'], ['box', 'Inventory'], ['tag', 'Pricing'], ['truck', 'Orders'], ['chart', 'Revenue']]
+
+  /* ---- the hash, read only through fixed literals ---- */
+  const STATES = [
+    ['focus', 'Price field focused'], ['rest', 'Resting list'], ['tab', 'After Tab'], ['unknown', 'Unknown read'],
+    ['old', 'Old read'], ['none', 'No read'], ['open', 'Row opened'], ['filter', 'Filtered to outclassed'], ['failed', 'Signal not loaded'],
+  ]
+  const S = (STATES.find(([k]) => has('s=' + k)) || STATES[0])[0]
+  const OPTIONS = [
+    ['marks', 'Marks on resting rows'], ['legend', 'Line that explains a missing mark'], ['read', 'Play read beside the history card'],
+    ['dir', 'Rising or falling arrow'], ['jump', 'Alt+Down jumps to the next mark'], ['open', 'Alt+Enter opens the full read'],
+    ['facet', 'Play facet in the FilterBar'], ['hint', 'Count and market total on the filter'], ['reprice', 'Reprice this card slot'],
+  ]
+  const hideParam = RAW.find((p) => p.startsWith('hide=')) || ''
+  const hideList = hideParam.slice(5).split(',')
+  const hidden = new Set(OPTIONS.map(([k]) => k).filter((k) => hideList.includes(k)))
+  const on = (k) => !hidden.has(k)
+  const FAILED = S === 'failed'
+
+  /* ---- the play groups. A group's word shows in the focused read and in the facet menu, never on a row ---- */
+  const GNAME = { staple: 'Staple', meta: 'Meta-dependent', outclassed: 'Outclassed', banned: 'Banned', unknown: 'Unknown', old: 'Old read', none: 'No read' }
+  const GWORD = { staple: 'a staple', meta: 'meta-dependent', outclassed: 'outclassed', banned: 'banned', unknown: 'unknown' }
+  function glyph(g, old) {
+    const ring = (dash) => `<circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5" ${dash ? 'stroke-dasharray="2.4 2"' : ''}/>`
+    const inner = {
+      staple: '<circle cx="8" cy="8" r="7" fill="currentColor"/>',
+      meta: ring() + '<path d="M8 1.75a6.25 6.25 0 0 0 0 12.5z" fill="currentColor"/>',
+      outclassed: ring() + '<path d="M4.75 8h6.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>',
+      banned: ring() + '<path d="M3.6 12.4l8.8-8.8" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>',
+      unknown: ring() + '<path d="M6.2 6.3a1.85 1.85 0 1 1 2.7 1.65c-.55.3-.9.65-.9 1.25v.35 M8 11.35v.05" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+      none: ring(true),
+    }
+    const oldInner = {
+      staple: '<circle cx="8" cy="8" r="3.25" fill="currentColor"/>',
+      meta: '<path d="M8 4.75a3.25 3.25 0 0 0 0 6.5z" fill="currentColor"/>',
+      outclassed: '<path d="M5.5 8h5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>',
+    }
+    return `<svg class="g" viewBox="0 0 16 16" aria-hidden="true">${old ? ring(true) + (oldInner[g] || '') : inner[g]}</svg>`
+  }
+  const arrowSvg = (d) => `<svg class="d" viewBox="0 0 10 12" aria-hidden="true"><path d="${d === 'rise' ? 'M5 10.5V2 M2 5l3-3 3 3' : 'M5 1.5V10 M2 7l3 3 3-3'}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  /* What a card shows as: failed load and no read are 'none'; an old read is 'old' whatever its group. */
+  const shown = (c) => (FAILED ? 'none' : c.old ? 'old' : c.g)
+  const sgSpan = (c) => `<span class="sg" data-g="${FAILED ? 'none' : c.g}" ${c.old && !FAILED ? 'data-old' : ''}>${glyph(FAILED ? 'none' : c.g, c.old && !FAILED)}</span>`
+
+  /* ---- the cards. Play fields from fixture.json (21 cards); four are this mockup's own, numbered SMP-101 to SMP-104.
+     moves comes from rarity. read: days since this card's read_at, a sample. Price fields are samples run through
+     list.html's rule. Primal Strength's market is raised from the fixture's $0.29 to $1.29 to draw a market-moved raise. ---- */
+  const D3 = 12000, D7 = 500
+  const C = [
+    /* Needs you */
+    { pg: 'needs', no: 'VEN-044', name: 'Astral Heron', rar: 'Epic', g: 'staple', dir: 'fall', conf: 'Medium', d3: 4732, d7: 94, legends: 6, read: 2,
+      kind: 'new', market: 48.92, low: 51.40, src: 'Rule', why: () => `Worth ${$(25)} or more. Check the price before it goes.`, tone: 'warn', tick: false, spark: [8, 8, 7, 7, 6, 6, 5, 5], pct: '−6.8%' },
+    { pg: 'needs', no: 'OGN-078', name: 'Lee Sin, Ascetic', rar: 'Epic', g: 'unknown', conf: 'Low', read: 2, must: 'a Lee Sin legend deck',
+      kind: 'live', now: 0.99, market: 0.73, low: 0.79, src: 'Suggested', why: () => `Unsold 16 days, and ${$(0.26)} above market. The move is past your 25% limit.`, tone: 'warn', tick: false, spark: [7, 7, 6, 6, 5, 5, 5, 4], pct: '−9.1%' },
+    /* Suggested changes */
+    { pg: 'sugg', no: 'SFD-186', name: 'Spinning Axe', rar: 'Epic', g: 'meta', conf: 'Medium', d3: 227, d7: 7, tie: 'Draven, Glorious Executioner', read: 2,
+      must: 'Draven winning again, by an unban or a new card that helps it',
+      kind: 'live', now: 0.69, market: 0.89, low: 0.95, src: 'Suggested', why: () => 'Market up 29% since listed.', ev: [7, 0.80, 0.95], tick: true, spark: [4, 4, 5, 5, 6, 6, 7, 7], pct: '+11.2%' },
+    { pg: 'sugg', no: 'OGN-237', name: 'King’s Edict', rar: 'Rare', g: 'outclassed', beat: 'Hidden Blade', beatNo: 'OGN-213', conf: 'Medium', read: 2,
+      kind: 'live', now: 0.59, market: 0.16, low: 0.45, src: 'Suggested', why: () => `Others list it from ${$(0.45)} with shipping, under your ${$(0.59)}.`, tick: true, spark: [5, 5, 5, 4, 4, 4, 4, 4], pct: '−4.0%' },
+    { pg: 'sugg', no: 'OGN-154', name: 'Primal Strength', rar: 'Rare', g: 'outclassed', beat: 'Punch First', beatNo: 'SFD-097', tie: 'Master Yi, Wuju Bladesman', conf: 'High', read: 2,
+      kind: 'live', now: 0.99, market: 1.29, low: 1.35, src: 'Suggested', why: () => 'Market up 30% since listed.', ev: [18, 1.05, 1.35], tick: true, spark: [4, 4, 4, 5, 5, 6, 7, 7], pct: '+14.6%',
+      hist: [0.97, 0.98, 0.96, 0.99, 1.01, 1.04, 1.08, 1.12, 1.17, 1.21, 1.26, 1.29] },
+    /* Going at the rule */
+    { pg: 'rule', no: 'OGN-095', name: 'Stupefy', rar: 'Common', g: 'staple', conf: 'High', d3: 5957, d7: 344, legends: 15, read: 2, kind: 'new', market: 0.30, low: 1.19, spark: [5, 5, 5, 5, 5, 5, 5, 5], pct: '0.0%' },
+    { pg: 'rule', no: 'OGN-132', name: 'First Mate', rar: 'Common', g: 'staple', conf: 'High', d3: 3786, d7: 159, legends: 10, read: 2, kind: 'new', copies: 3, market: 0.23, low: 1.09, spark: [5, 5, 5, 5, 5, 5, 5, 5], pct: '+0.4%' },
+    { pg: 'rule', no: 'OGN-043', name: 'Charm', rar: 'Common', g: 'staple', conf: 'High', d3: 6238, d7: 317, legends: 14, read: 2, kind: 'new', market: 0.41, low: 1.29, spark: [5, 5, 5, 5, 5, 5, 5, 5], pct: '+0.2%' },
+    { pg: 'rule', no: 'UNL-002', name: 'Inferna', rar: 'Common', g: 'staple', conf: 'Medium', d3: 2272, d7: 65, legends: 12, read: 2, kind: 'new', market: 0.12, low: 0.99, spark: null },
+    { pg: 'rule', no: 'VEN-100', name: 'Up from the Deep', rar: 'Common', g: 'staple', dir: 'fall', conf: 'High', d3: 1071, d7: 22, legends: 6, read: 2, kind: 'new', market: 0.08, low: 0.99, spark: null },
+    { pg: 'rule', no: 'OGN-093', name: 'Smoke Screen', rar: 'Common', g: 'meta', conf: 'Medium', d3: 2073, d7: 92, legends: 8, read: 2, must: 'wider play than 8 legends', kind: 'new', market: 0.18, low: 0.99, spark: null },
+    { pg: 'rule', no: 'OGN-044', name: 'Clockwork Keeper', rar: 'Common', g: 'meta', conf: 'Medium', d3: 645, d7: 24, legends: 8, read: 2, must: 'wider play than 8 legends', kind: 'new', market: 0.10, low: 0.99, spark: null },
+    { pg: 'rule', no: 'UNL-074', name: 'Frigid Jewel', rar: 'Uncommon', g: 'meta', dir: 'rise', conf: 'Medium', d3: 288, d7: 62, tie: 'Diana, Scorn of the Moon', read: 2,
+      must: 'Diana winning and played, or more legends taking it up', kind: 'new', market: 0.18, low: 0.99, spark: null },
+    { pg: 'rule', no: 'UNL-206', name: 'Altar of Blood', rar: 'Uncommon', g: 'outclassed', beat: 'Trifarian War Camp', beatNo: 'OGN-294', conf: 'Medium', read: 2, kind: 'new', market: 0.06, low: 0.99, spark: null },
+    { pg: 'rule', no: 'VEN-011', name: 'Pendulum Blade', rar: 'Uncommon', g: 'outclassed', beat: 'Long Sword', beatNo: 'SFD-022', conf: 'Medium', read: 2, kind: 'new', market: 0.07, low: 0.99, spark: null },
+    { pg: 'rule', no: 'OGN-292', name: 'The Dreaming Tree', rar: 'Uncommon', g: 'banned', conf: 'High', read: 2, kind: 'new', market: 0.13, low: 0.99, spark: null },
+    { pg: 'rule', no: 'OGN-276', name: 'Aspirant’s Climb', rar: 'Uncommon', g: 'banned', conf: 'High', read: 2, kind: 'live', still: true, now: 0.49, market: 0.20, low: 1.05, src: 'Live',
+      why: () => 'Live at the price it listed at. Nothing to change.', spark: [5, 5, 5, 5, 5, 5, 5, 5], pct: '0.0%' },
+    { pg: 'rule', no: 'RAD-125', name: 'Dune Devourer', rar: 'Uncommon', g: 'unknown', conf: 'Low', read: 2, kind: 'new', market: 0.12, low: 0.99, spark: null },
+    { pg: 'rule', no: 'RAD-097', name: 'Siren of the Shallows', rar: 'Common', g: 'unknown', conf: 'Low', read: 2, kind: 'new', market: 0.08, low: 0.99, spark: null },
+    { pg: 'rule', no: 'RAD-034', name: 'Hunker Down', rar: 'Uncommon', g: 'unknown', dir: 'rise', conf: 'Low', d3: 405, d7: 98, read: 2, kind: 'new', market: 0.21, low: 1.09, spark: null },
+    { pg: 'rule', no: 'RAD-075', name: 'Skystrike Squadron', rar: 'Common', g: 'unknown', dir: 'rise', conf: 'Low', d3: 251, d7: 54, read: 2, kind: 'new', market: 0.10, low: 0.99, spark: null },
+    { pg: 'rule', no: 'SMP-101', name: 'Glass Orchard', rar: 'Uncommon', g: 'staple', old: true, conf: 'High', d3: 1840, d7: null, read: 63, kind: 'new', market: 0.15, low: 0.99, spark: null },
+    { pg: 'rule', no: 'SMP-102', name: 'Rustwing Herald', rar: 'Rare', g: 'outclassed', old: true, beat: 'Ember Lance', beatNo: 'SMP-105', conf: 'Medium', read: 24, kind: 'new', market: 0.34, low: 1.15, spark: null },
+    { pg: 'rule', no: 'SMP-103', name: 'Quiet Ferryman', rar: 'Common', g: 'none', kind: 'new', market: 0.09, low: 0.99, spark: null },
+    { pg: 'rule', no: 'SMP-104', name: 'Lantern Moth', rar: 'Uncommon', g: 'none', kind: 'new', market: 0.11, low: 0.99, spark: null },
+  ]
+  const PG = [
+    ['needs', 'Needs you', 'Nothing here goes until you tick it or type a price.'],
+    ['sugg', 'Suggested changes', 'Ticked rows go with the next send. Untick one to keep its live price.'],
+    ['rule', 'Going at the rule', 'New copies go at your rule, the floor or a price you typed. Live listings here keep their price.'],
+  ]
+  const FLOOR = 49, CAP = 0.25
+  const rulePrice = (m) => Math.max(FLOOR, Math.floor((Math.round(m * 100) * 95 + 50) / 100)) / 100
+  C.forEach((c, i) => {
+    c.id = 'c' + i
+    if (c.still) { c.price = c.now; return }
+    c.price = rulePrice(c.market)
+    if (!c.src) c.src = c.price * 100 <= FLOOR ? 'Floor' : 'Rule'
+    if (c.src === 'Suggested' && c.price > c.now * (1 + CAP)) c.price = Math.floor(c.now * (1 + CAP) * 100) / 100
+    c.moves = c.rar === 'Rare' || c.rar === 'Epic' ? 'price' : 'speed'
+  })
+  const byName = (n) => C.find((c) => c.name === n)
+  /* Which row each state focuses or opens. */
+  const FOCUS = { focus: 'Primal Strength', tab: 'Stupefy', unknown: 'Hunker Down', old: 'Rustwing Herald', none: 'Quiet Ferryman', failed: 'Primal Strength' }
+  const OPEN = S === 'open' ? 'Primal Strength' : null
+  const FILTER = S === 'filter' ? 'outclassed' : null
+
+  /* ---- the words. Banchi composes every line from the fields; the file carries no sentence ---- */
+  const fmt = (n) => n.toLocaleString('en-US')
+  const pctOf = (n, of) => Math.round((n / of) * 100)
+  const weeks = (d) => Math.round(d / 7)
+  function say(c) {
+    if (FAILED) return 'The play signal did not load, so nothing here says how this card plays.'
+    if (c.old) return `Read as ${GWORD[c.g]} ${weeks(c.read)} weeks ago. Not read since, so the read may no longer hold.`
+    switch (c.g) {
+      case 'staple':
+        if (c.dir === 'rise') return `In ${pctOf(c.d7, D7)}% of decks this week, up from ${pctOf(c.d3, D3)}% over 3 months.`
+        if (c.dir === 'fall') return `In ${pctOf(c.d7, D7)}% of decks this week, down from ${pctOf(c.d3, D3)}% over 3 months.`
+        return `In ${fmt(c.d3)} of about ${fmt(D3)} decks in 3 months, across ${c.legends} legends.`
+      case 'meta':
+        return c.tie ? `Follows ${c.tie}: rises when it wins more events.` : `In ${fmt(c.d3)} decks in 3 months, across ${c.legends} legends: too few legends to call a staple.`
+      case 'outclassed': return `${c.beat} does the same job better. Unlikely to rise unless ${c.beat} is banned or leaves Standard.`
+      case 'banned': return 'Banned in Standard.'
+      case 'unknown': return c.d3 ? `Too few decks to call. ${fmt(c.d7)} decks this week, ${fmt(c.d3)} in 3 months.` : 'Too few decks to call.'
+      default: return 'No play read for this card. A missing read says nothing about how it plays.'
+    }
+  }
+  const rarLine = (c) => {
+    if (FAILED || c.old || c.g === 'none' || c.g === 'banned') return ''
+    const r = c.rar.toLowerCase(), a = /^[aeiou]/.test(r) ? 'an' : 'a'
+    return c.moves === 'price' ? `For ${a} ${r}, play has moved price within weeks.` : `For ${a} ${r}, play affects how fast it sells, not its price.`
+  }
+  const showDir = (c) => c.dir && !c.old && !FAILED && on('dir') && c.d7
+  const dirSpan = (c) => showDir(c) ? `<span class="pr-dir">${arrowSvg(c.dir)}${c.dir === 'rise' ? 'Play rising' : 'Play falling'}</span>` : ''
+  const decks = (n, of) => (n == null ? 'No count' : `${fmt(n)} (${pctOf(n, of)}%)`)
+  const readAge = (c) => (c.read == null ? 'Never' : c.read === 1 ? 'Yesterday' : `${c.read} days ago`)
+  const weak = (c) => FAILED || c.old || c.g === 'none' || c.g === 'unknown'
+
+  /* ---- the focused read: the card beside the history card ---- */
+  function readCard(c, fid) {
+    const g = shown(c)
+    const facts = FAILED || c.g === 'none' ? '' : `<dl class="pr-facts">
+        <dt>This week</dt><dd>${decks(c.old ? null : c.d7, D7)}</dd>
+        <dt>3 months</dt><dd>${decks(c.d3, D3)}</dd>
+        <dt>Confidence</dt><dd>${c.conf}</dd>
+        <dt>Read</dt><dd>${readAge(c)}</dd></dl>`
+    const keys = [
+      '<span><kbd>Tab</kbd> next price</span>',
+      on('jump') && !FAILED ? '<span><kbd>Alt</kbd><kbd>↓</kbd> next mark</span>' : '',
+      on('open') ? '<span><kbd>Alt</kbd><kbd>Enter</kbd> full read</span>' : '',
+      '<span><kbd>Esc</kbd> close</span>',
+    ].join('')
+    return `<section class="pr mark" ${fid ? 'id="play-read"' : ''} ${weak(c) ? 'data-weak' : ''} aria-label="Play read for ${c.name}">
+      <span class="today new">New: play read</span>
+      <div class="pr-head">${sgSpan(c)}<span class="pr-g">${GNAME[g]}</span>${dirSpan(c)}</div>
+      <p class="pr-say">${say(c)}</p>
+      ${rarLine(c) ? `<p class="pr-rar">${rarLine(c)}</p>` : ''}
+      ${facts}
+      <div class="pr-keys">${keys}<span>Card play only. It sets no price.</span></div>
+    </section>`
+  }
+  /* Today's history card, simplified: 90 days of market and your asking price. */
+  function historyCard(c) {
+    const pts = c.hist || Array.from({ length: 12 }, (_, i) => c.market * (1 + Math.sin(i * 1.3) * 0.04))
+    const lo = Math.min(...pts, c.now || c.price) * 0.92, hi = Math.max(...pts, c.now || c.price) * 1.06
+    const W = 520, H = 100, y = (v) => H - ((v - lo) / (hi - lo)) * H
+    const line = pts.map((p, i) => `${(i / (pts.length - 1)) * W},${y(p).toFixed(1)}`).join(' ')
+    const ask = c.kind === 'live' ? `<polyline class="a" points="0,${y(c.now).toFixed(1)} ${W},${y(c.now).toFixed(1)}"/>` : ''
+    return `<section class="fl mark" aria-label="Price history for ${c.name}">
+      <span class="today">Today: floating history card (spec 9c), simplified</span>
+      <span class="fl-caret" data-caret></span>
+      <div class="fl-head"><span class="fl-name">${c.name}</span><button class="bn-icon-btn iconb" type="button" tabindex="-1" aria-label="Close" title="Close (Esc)">${svg('close')}</button></div>
+      <svg class="fl-chart" viewBox="0 0 ${W} ${H + 12}" preserveAspectRatio="none" aria-hidden="true">
+        <line class="gd" x1="0" x2="${W}" y1="${H}" y2="${H}"/><line class="gd" x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}"/>
+        ${ask}<polyline class="m" points="${line}"/>
+        <text x="0" y="${H + 12}">90 days ago</text><text x="${W}" y="${H + 12}" text-anchor="end">Today</text></svg>
+      <dl class="fl-facts">
+        <div><dt>Market</dt><dd>${$(c.market)}</dd></div>
+        <div><dt>Lowest, shipped</dt><dd>${$(c.low)}</dd></div>
+        <div><dt>${c.kind === 'live' ? 'Your live price' : 'Rule price'}</dt><dd>${$(c.kind === 'live' ? c.now : c.price)}</dd></div>
+      </dl>
+    </section>`
+  }
+  /* The full read, in the row opened by Alt+Enter. */
+  function openPanel(c, fid) {
+    const g = shown(c)
+    const turn = c.must && !c.old && !FAILED ? `What would change it: <b>${c.must}</b>.` : ''
+    return `<div class="op mark" ${fid ? 'id="play-open"' : ''} role="region" aria-label="Full play read for ${c.name}">
+      <span class="today new">New: full read, opened by Alt+Enter</span>
+      <div class="op-read">
+        <div class="op-head">${sgSpan(c)}<span class="pr-g">${GNAME[g]}</span>${dirSpan(c)}
+          <button class="bn-icon-btn iconb" type="button" aria-label="Close the full read" title="Close (Esc)">${svg('close')}</button></div>
+        <div class="op-col">
+          <p class="op-say">${say(c)}</p>
+          ${rarLine(c) ? `<p class="pr-rar">${rarLine(c)}</p>` : ''}
+          ${turn ? `<p class="op-turn">${turn}</p>` : ''}
+        </div>
+        <dl class="pr-facts">
+          ${c.beat ? `<dt>Better card</dt><dd>${c.beat}, ${c.beatNo}</dd>` : ''}
+          ${c.tie ? `<dt>Legend tie</dt><dd>${c.tie}</dd>` : ''}
+          <dt>This week</dt><dd>${decks(c.d7, D7)}</dd>
+          <dt>3 months</dt><dd>${decks(c.d3, D3)}</dd>
+          <dt>Confidence</dt><dd>${c.conf}</dd>
+          <dt>Read</dt><dd>${readAge(c)}</dd>
+        </dl>
+      </div>
+      <div class="op-slot mark" data-opt="reprice" ${fid ? 'id="play-reprice"' : ''}>
+        <span class="today new">New: the place for a later lane</span>
+        <button class="bn-btn" type="button" aria-disabled="true" aria-describedby="rp-why-${c.id}" title="Comes in a later build">${svg('reprice')}Reprice this card</button>
+        <small id="rp-why-${c.id}">Comes in a later build. It will ask the suggestion rule about this one card. The play read is shown beside it, never fed into it.</small>
+      </div>
+    </div>`
+  }
+
+  /* ---- a row: list.html's PricingRow, plus the mark after the name ---- */
+  const SRC_WORD = { Rule: 'Rule', You: 'You', Floor: 'Floor', Suggested: 'Suggested', Live: 'Live' }
+  function spark(p) {
+    if (!p) return '<span class="dash">—</span>'
+    const max = Math.max(...p) + 1, min = Math.min(...p) - 1
+    return `<svg viewBox="0 0 56 20"><polyline points="${p.map((v, i) => `${(i / (p.length - 1)) * 56},${20 - ((v - min) / (max - min)) * 20}`).join(' ')}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`
+  }
+  const marked = (c) => !FAILED && (c.old || c.g === 'outclassed' || c.g === 'banned')
+  function row(c, ctx) {
+    const isOpen = OPEN === c.name, isFocus = ctx.focus === c.name || isOpen
+    const ref = (v) => (v == null ? '<span class="dash">—</span>' : $(v))
+    const tick = c.tick == null ? '<span></span>'
+      : `<label class="tick bn-check" title="Send this price"><input type="checkbox" ${c.tick ? 'checked' : ''} aria-label="Send the new price for ${c.name}" /></label>`
+    const was = c.kind === 'live' && !c.still ? `<span class="was">Now ${$(c.now)}</span><svg class="to" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PATH.arrow}"/></svg>` : ''
+    const what = c.kind === 'live' ? 'Live' : c.copies ? `${c.copies} new copies` : 'New'
+    const chip = `<span class="bn-pill bn-pill-outline">${SRC_WORD[c.src]}</span>`
+    let mk = ''
+    if (marked(c) && on('marks')) {
+      const label = c.old ? `Old read: last read ${c.read} days ago` : GNAME[c.g]
+      mk = `<span class="sg mk" ${ctx.firstMark ? 'id="play-mark"' : ''} data-g="${c.g}" ${c.old ? 'data-old' : ''} data-mk="${c.id}" role="img" aria-label="${label}" title="${label}. Focus the price to read why.">${glyph(c.g, c.old)}</span>`
+      ctx.firstMark = false
+    }
+    const ev = c.ev && c.ev[0] ? `<span class="ev">${c.ev[0]} sold on TCGplayer in 30 days, ${$(c.ev[1])} to ${$(c.ev[2])}.</span>` : ''
+    const why = c.why ? `<span class="why" data-tone="${c.tone || ''}">${c.why()}${ev}</span>` : ''
+    return `<div class="cols row${isFocus ? ' is-focus' : ''}" data-src="${c.src}" data-row="${c.id}">
+      ${tick}
+      <span class="thumb" aria-hidden="true"></span>
+      <div class="item">
+        <span class="nl"><a class="name" href="#" title="Open its price history">${c.name}</a>${mk}</span>
+        <span class="meta"><span>Near Mint</span><span>${c.rar}</span><span class="numb">${c.no}</span><span>${what}</span></span>
+      </div>
+      <span class="meta refs-inline"><span>Market ${ref(c.market)}</span><span>Lowest, shipped ${ref(c.low)}</span>${c.pct ? `<span>${c.pct} in 30 days</span>` : ''}</span>
+      <span class="ref c-market">${ref(c.market)}</span>
+      <span class="ref c-low">${ref(c.low)}</span>
+      <span class="trend c-trend">${spark(c.spark)}${c.pct || ''}</span>
+      <div class="price"><span class="price-line">${was}<label class="field"><span>$</span><input type="text" inputmode="decimal" data-price="${c.id}" aria-label="Price for ${c.name}" ${isFocus ? `aria-describedby="${ctx.readId}"` : ''} value="${c.price.toFixed(2)}" /></label></span><span class="src src-inline" data-src="${c.src}">${chip}</span></div>
+      <span class="src c-src" data-src="${c.src}">${chip}</span>
+      <button class="bn-icon-btn iconb" type="button" aria-label="Price history for ${c.name}" title="Price history">${svg('history')}</button>
+      <button class="bn-icon-btn iconb" type="button" aria-label="Keep ${c.name} off TCGplayer" title="Keep off TCGplayer">${svg('lock')}</button>
+      ${why}
+      ${isOpen && on('open') ? openPanel(c, ctx.ids) : ''}
+    </div>`
+  }
+
+  /* ---- the facet, its menu, the list-level line ---- */
+  const ORDER = ['staple', 'meta', 'outclassed', 'banned', 'unknown', 'old', 'none']
+  function counts() { const n = {}; for (const c of C) { const g = shown(c); n[g] = (n[g] || 0) + 1 } return n }
+  const inFilter = (c) => !FILTER || shown(c) === FILTER
+  function facet(f, ids) {
+    const b = f.querySelector('[data-facet]'), m = f.querySelector('[data-fmenu]')
+    if (ids) b.id = 'play-facet'
+    b.innerHTML = FILTER ? `Play: ${GNAME[FILTER]}${svg('chev', 14)}` : `Play${svg('chev', 14)}`
+    b.setAttribute('aria-pressed', FILTER ? 'true' : 'false')
+    b.disabled = FAILED
+    if (FAILED) b.title = 'The play signal did not load.'
+    const n = counts()
+    m.innerHTML = `<button class="fopt" type="button" role="menuitemradio" aria-checked="${!FILTER}"><span></span><span>Every card</span><span class="n">${C.length}</span></button>` +
+      ORDER.map((g) => `<button class="fopt" type="button" role="menuitemradio" aria-checked="${FILTER === g}"><span class="sg" data-g="${g === 'old' ? 'staple' : g}" ${g === 'old' ? 'data-old' : ''}>${glyph(g === 'old' ? 'staple' : g, g === 'old')}</span><span>${GNAME[g]}</span><span class="n">${n[g] || 0}</span></button>`).join('') +
+      '<p class="fmenu-foot">Play read 2 days ago. Card play only, never a price.</p>'
+    m.hidden = !FILTER
+    b.setAttribute('aria-expanded', FILTER ? 'true' : 'false')
+  }
+  function legend(f, ids) {
+    const p = f.querySelector('[data-lgd]')
+    if (FAILED) {
+      p.dataset.failed = ''
+      p.innerHTML = '<span class="today new">New: the failed-load line (spec 9d)</span><span>Play signal not loaded: the file is 12 days old. Every row shows No read until it loads.</span><button class="bn-btn" type="button">Read the file again</button>'
+      if (ids) p.id = 'play-failed'
+      return
+    }
+    p.dataset.opt = 'legend'
+    if (ids) p.id = 'play-legend'
+    const g = (k, old) => `<span class="sg" data-g="${k}" ${old ? 'data-old' : ''}>${glyph(k, old)}</span>`
+    p.innerHTML = `<span class="today new">New: what a mark means, and what no mark means</span>
+      <span>A mark after a name flags</span>${g('outclassed')}<span>outclassed,</span>${g('banned')}<span>banned or</span>${g('staple', true)}<span>an old read.</span>
+      <span>No mark means nothing is flagged, not a clean read. A row’s read shows when its price takes focus.</span>
+      ${on('jump') ? '<span><kbd>Alt</kbd> <kbd>↓</kbd> goes to the next mark.</span>' : ''}`
+  }
+
+  /* ---- what one Send carries (as list.html) ---- */
+  function sendBar(f) {
+    let fresh = 0, freshCash = 0, up = 0, upCash = 0, down = 0, downCash = 0
+    for (const c of C) {
+      if (c.still || c.tick === false) continue
+      const n = c.copies || 1
+      if (c.kind === 'new') { fresh += n; freshCash += c.price * n }
+      else if (c.price > c.now) { up += n; upCash += (c.price - c.now) * n }
+      else { down += n; downCash += (c.now - c.price) * n }
+    }
+    const units = fresh + up + down
+    f.querySelector('[data-send-parts]').innerHTML = `<span><b>${fresh}</b> new, listing for ${$(freshCash)}</span><span><b>${up}</b> ${up === 1 ? 'rise' : 'rises'}, up ${$(upCash)} in all</span><span><b>${down}</b> ${down === 1 ? 'fall' : 'falls'}, down ${$(downCash)} in all</span>`
+    f.querySelector('[data-send-press]').innerHTML = `${svg('send')}Send ${units} copies to TCGplayer`
+  }
+
+  /* ---- build one frame ---- */
+  function build(f, w, ids) {
+    const focus = OPEN || FILTER || S === 'rest' ? null : FOCUS[S]
+    const ctx = { focus, firstMark: ids, ids, readId: ids ? 'play-read' : 'play-read-' + w }
+    f.querySelector('[data-side]').innerHTML = `<span class="brand">${w === '820' ? 'B' : 'Banchi'}</span>` + NAV.map(([i, l]) =>
+      `<a class="nav" href="#" ${l === 'Pricing' ? 'aria-current="page"' : ''} title="${l}">${svg(i, 20)}<span>${l}</span></a>`).join('')
+    f.querySelector('[data-groups]').innerHTML = PG.map(([k, title, lede]) => {
+      const rows = C.filter((c) => c.pg === k && inFilter(c))
+      if (!rows.length) return ''
+      return `<section class="group" data-g="${k}"><h2 class="group-head"><span class="group-title">${title}</span><span class="group-count">${rows.length}</span><span class="group-lede">${lede}</span></h2>${rows.map((c) => row(c, ctx)).join('')}</section>`
+    }).join('')
+    facet(f, ids); legend(f, ids); sendBar(f)
+    const shownRows = C.filter(inFilter)
+    const cnt = f.querySelector('[data-count]')
+    if (FILTER && on('hint')) {
+      const cash = shownRows.reduce((s, c) => s + c.market * (c.copies || 1), 0)
+      cnt.innerHTML = `<b>${shownRows.length}</b> cards, ${$(cash)} at market. Nothing here lowers a price.`
+    } else cnt.textContent = `${shownRows.length} items`
+    for (const el of f.querySelectorAll('[data-opt]')) el.hidden = hidden.has(el.dataset.opt)
+    drawFloat(f, focus ? byName(focus) : null, ctx)
+  }
+  function drawFloat(f, c, ctx) {
+    const layer = f.querySelector('[data-flt]')
+    if (!c) { layer.hidden = true; layer.innerHTML = ''; return }
+    layer.innerHTML = (on('read') ? readCard(c, ctx.ids).replace('id="play-read"', `id="${ctx.readId}"`) : '') + historyCard(c)
+    if (!ctx.ids) { const pr = layer.querySelector('.pr'); if (pr) pr.id = ctx.readId }
+    layer.hidden = false
+    place(f)
+  }
+  /* Above the focused row, over rows already priced; the caret points at the price field (spec 9c). */
+  function place(f) {
+    const layer = f.querySelector('[data-flt]'), r = f.querySelector('.row.is-focus')
+    if (!r || layer.hidden) return
+    layer.style.top = (r.offsetTop - layer.offsetHeight - 10) + 'px'
+    const fl = layer.querySelector('.fl'), field = r.querySelector('.field'), caret = fl.querySelector('[data-caret]')
+    caret.style.left = (field.getBoundingClientRect().left + field.offsetWidth / 2 - fl.getBoundingClientRect().left - 6) + 'px'
+  }
+
+  /* ---- mockup strips: states and culls. Every href and label comes from the fixed lists above ---- */
+  function strips(f) {
+    const keep = [has('t=dark') ? 't=dark' : has('t=light') ? 't=light' : '', has('f=1440') ? 'f=1440' : has('f=820') ? 'f=820' : ''].filter(Boolean)
+    f.querySelector('[data-states]').innerHTML = '<span>States:</span>' + STATES.map(([k, l]) =>
+      `<a class="bn-btn bn-btn-sm" href="#${['s=' + k, ...keep].join('&')}" ${k === S ? 'aria-current="true"' : ''}>${l}</a>`).join('')
+    f.querySelector('[data-cull]').innerHTML = '<span>Options to judge. One press hides one.</span>' + OPTIONS.map(([k, l]) =>
+      `<button class="bn-btn bn-btn-sm" type="button" data-hide="${k}" aria-pressed="${hidden.has(k)}">${l}</button>`).join('')
+  }
+
+  const one = has('f=1440') ? '1440' : has('f=820') ? '820' : null
+  if (has('notes=off')) document.body.classList.add('nonotes')
+  if (one) document.body.classList.add('one')
+  const frames = document.getElementById('frames')
+  ;(one ? [one] : ['1440', '820']).forEach((w, i) => {
+    const f = document.createElement('div')
+    f.className = 'frame'; f.dataset.w = w
+    f.innerHTML = `<p class="frame-cap">Frame ${w}</p>`
+    f.appendChild(document.getElementById('page').content.cloneNode(true))
+    frames.appendChild(f)
+    strips(f)
+    build(f, w, i === 0)
+  })
+  const all = () => document.querySelectorAll('.frame').forEach((f) => place(f))
+  if (document.fonts) document.fonts.ready.then(all)
+  addEventListener('resize', all)
+  addEventListener('hashchange', () => location.reload())
+
+  /* ---- live behaviour: focus a price and the read follows; Alt+Down jumps; Alt+Enter opens; Esc closes ---- */
+  document.addEventListener('focusin', (e) => {
+    const id = e.target.dataset && e.target.dataset.price
+    if (!id) return
+    const f = e.target.closest('.frame'), c = C.find((x) => x.id === id)
+    f.querySelectorAll('.row.is-focus').forEach((r) => r.classList.remove('is-focus'))
+    e.target.closest('.row').classList.add('is-focus')
+    const ids = f === document.querySelector('.frame')
+    const readId = ids ? 'play-read' : 'play-read-' + f.dataset.w
+    f.querySelectorAll('[data-price]').forEach((i) => i.removeAttribute('aria-describedby'))
+    e.target.setAttribute('aria-describedby', readId)
+    drawFloat(f, c, { ids, readId })
+  })
+  document.addEventListener('keydown', (e) => {
+    const id = e.target.dataset && e.target.dataset.price
+    if (!id) return
+    const f = e.target.closest('.frame')
+    if (e.key === 'Escape') { f.querySelector('[data-flt]').hidden = true; return }
+    if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && on('jump')) {
+      e.preventDefault()
+      const inputs = [...f.querySelectorAll('[data-price]')].filter((i) => i.closest('.row').querySelector('.mk'))
+      const all2 = [...f.querySelectorAll('[data-price]')], at = all2.indexOf(e.target)
+      const next = e.key === 'ArrowDown' ? inputs.find((i) => all2.indexOf(i) > at) : inputs.reverse().find((i) => all2.indexOf(i) < at)
+      if (next) next.focus()
+    }
+  })
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-theme-toggle]')
+    if (t) { const d = document.documentElement; d.setAttribute('data-theme', d.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'); return }
+    const mk = e.target.closest('[data-mk]')
+    if (mk) { mk.closest('.row').querySelector('[data-price]').focus(); return }
+    const b = e.target.closest('[data-hide]')
+    if (!b) return
+    const k = b.dataset.hide
+    hidden.has(k) ? hidden.delete(k) : hidden.add(k)
+    const rest = RAW.filter((p) => !p.startsWith('hide=') && p)
+    const keys = OPTIONS.map(([x]) => x).filter((x) => hidden.has(x))
+    location.hash = [...rest.filter((p) => STATES.some(([s]) => p === 's=' + s) || ['t=dark', 't=light', 'f=1440', 'f=820', 'notes=off'].includes(p)), ...(keys.length ? ['hide=' + keys.join(',')] : [])].join('&')
+  })
+</script>
+</body>
+</html>

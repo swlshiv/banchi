@@ -1,0 +1,712 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Riftbound play signal</title>
+<!-- The mockup builds on the product's own design files, and nothing else (the pattern of pricing-suggest/list.html). -->
+<link rel="stylesheet" href="../../../app/src/fonts.css" />
+<link rel="stylesheet" href="../../../app/src/tokens.css" />
+<link rel="stylesheet" href="../../../app/src/base.css" />
+<link rel="stylesheet" href="../../../app/src/kit.css" />
+<script>
+  /* Hash keys, joined by &:
+       t=dark | t=light | dark | light      theme (default: prefers-color-scheme)
+       f=1440 | f=820 | f=both               frame (default: one frame, laid out for the window width)
+       s=open | list | sorted | outclassed | missing | empty   the state (default: open)
+       hide=strip,bar,...                    options the owner culled (see the cull strip)
+       notes=off                             hides the dashed Today: and New: tags */
+  const HASH = new Map(location.hash.slice(1).split('&').filter(Boolean).map((p) => {
+    const [k, v] = p.split('='); return v === undefined ? (k === 'dark' || k === 'light' ? ['t', k] : [k, '']) : [k, v]
+  }))
+  const dark = HASH.has('t') ? HASH.get('t') === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
+</script>
+<style>
+  /* Mockup-local rules. Every colour is a --bn-* token. */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bn-bg); color: var(--bn-ink); font-family: var(--bn-font-ui);
+         font-size: var(--bn-fs-base); line-height: 1.5; padding: var(--bn-6); }
+  body.one { padding: 0; }
+  .frames { display: flex; flex-direction: column; gap: var(--bn-10); align-items: flex-start; }
+  .frame-cap { font-family: var(--bn-font-mono); font-size: var(--bn-fs-xs); color: var(--bn-ink-3); margin-bottom: var(--bn-2); }
+  .frame { flex: none; background: var(--bn-bg); }
+  .frame[data-w='1440'] { width: 1440px; }
+  .frame[data-w='820'] { width: 820px; }
+  body.one .frame { width: 100%; }
+  body.one .frame-cap { display: none; }
+
+  /* ---------- mockup-only layer: ribbon, designer line, cull strip, Today:/New: tags ---------- */
+  .mock-ribbon { position: sticky; top: 0; z-index: 6; min-height: 40px; display: flex; align-items: center; gap: var(--bn-3);
+                 padding: 0 var(--bn-6); background: linear-gradient(var(--bn-warn-tint), var(--bn-warn-tint)), var(--bn-bg);
+                 color: var(--bn-ink); font-size: var(--bn-fs-sm); font-weight: 600; box-shadow: 0 1px 0 var(--bn-line); }
+  .mock-ribbon .bn-pill { flex: none; }
+  .designer { display: flex; flex-wrap: wrap; gap: var(--bn-1) var(--bn-3); padding: var(--bn-2) var(--bn-6);
+              font-size: var(--bn-fs-sm); color: var(--bn-ink-2); border-bottom: 1px dashed var(--bn-line-strong); }
+  .designer b { color: var(--bn-ink); }
+  .states { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); padding: var(--bn-2) var(--bn-6);
+            font-size: var(--bn-fs-sm); color: var(--bn-ink-3); border-bottom: 1px dashed var(--bn-line-strong); }
+  .states a { color: var(--bn-accent); }
+  .states a[aria-current='true'] { color: var(--bn-ink); font-weight: 700; text-decoration: none; }
+  .cull { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); padding: var(--bn-3) var(--bn-6);
+          border-bottom: 1px dashed var(--bn-line-strong); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .cull button[aria-pressed='true'] { text-decoration: line-through; color: var(--bn-ink-3); }
+  .mark { position: relative; }
+  .tag { position: absolute; z-index: 2; bottom: calc(100% + 2px); right: 0; padding: 0 var(--bn-1-5);
+         font-family: var(--bn-font-mono); font-size: var(--bn-fs-xs); line-height: 16px;
+         color: var(--bn-accent); background: var(--bn-bg); border: 1px dashed var(--bn-accent); border-radius: var(--bn-r-xs);
+         white-space: nowrap; pointer-events: none; }
+  .tag.new { color: var(--bn-warn); border-color: var(--bn-warn); }
+  .tag.left { right: auto; left: 0; }
+  .tag.inside { bottom: var(--bn-1); right: var(--bn-1); }
+  body.nonotes .tag, body.nonotes .gone-note { display: none; }
+  .ring-new { outline: 1px dashed var(--bn-warn); outline-offset: 3px; border-radius: var(--bn-r); }
+  .ph { font-family: var(--bn-font-mono); font-size: var(--bn-fs-xs); color: var(--bn-warn); font-weight: 700; }
+
+  /* ---------- shell: sidebar at 1440, rail at 820 (as list.html) ---------- */
+  .app { display: flex; align-items: stretch; }
+  .side { align-self: stretch; flex: none; width: 236px;
+          background: var(--bn-surface); border-right: 1px solid var(--bn-line);
+          padding: var(--bn-4) var(--bn-3); display: flex; flex-direction: column; gap: var(--bn-1); }
+  .frame[data-l='820'] .side { width: 64px; align-items: center; }
+  .brand { font-family: var(--bn-font-display); font-weight: 800; font-size: var(--bn-fs-lg); padding: 0 var(--bn-2) var(--bn-4); }
+  .nav { height: 40px; display: flex; align-items: center; gap: var(--bn-3); padding: 0 var(--bn-2); border-radius: var(--bn-r);
+         color: var(--bn-ink-2); font-weight: 500; text-decoration: none; }
+  .nav svg { width: 20px; height: 20px; flex: none; }
+  .nav[aria-current='page'] { background: var(--bn-accent-tint); color: var(--bn-accent); font-weight: 600; }
+  .frame[data-l='820'] .nav { width: 40px; justify-content: center; padding: 0; }
+  .frame[data-l='820'] .nav span { display: none; }
+  .main { flex: 1; min-width: 0; }
+
+  /* ---------- page ---------- */
+  .pg { padding: var(--bn-6); display: flex; flex-direction: column; gap: var(--bn-5); }
+  .pg-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--bn-4); }
+  .pg-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-h1); font-weight: 800;
+              letter-spacing: var(--bn-tracking-tight); line-height: var(--bn-lh-tight); }
+  .pg-lede { color: var(--bn-ink-3); font-size: var(--bn-fs-md); margin-top: var(--bn-1); }
+  .asof { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); white-space: nowrap; }
+  .settings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--bn-3); }
+  .set { min-height: 72px; padding: var(--bn-3) var(--bn-4); border-radius: var(--bn-r-lg); background: var(--bn-surface);
+         box-shadow: inset 0 0 0 1px var(--bn-line); display: flex; flex-direction: column; gap: var(--bn-0-5);
+         text-align: left; font: inherit; color: inherit; }
+  .set-top { display: flex; align-items: center; justify-content: space-between; gap: var(--bn-2); }
+  .set-val { font-family: var(--bn-font-display); font-size: var(--bn-fs-xl); font-weight: 800; line-height: 1.2; }
+  .set-val .bn-money { font-size: inherit; }
+  .set-says { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .send { position: sticky; top: 40px; z-index: 5; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+          gap: var(--bn-4); padding: var(--bn-4) var(--bn-5); border-radius: var(--bn-r-xl); background: var(--bn-surface); box-shadow: var(--bn-shadow-2); }
+  .send-says { display: flex; flex-direction: column; gap: var(--bn-1-5); min-width: 0; }
+  .send-head { font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 800; }
+  .send-parts { display: flex; flex-wrap: wrap; gap: var(--bn-1) var(--bn-5); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+  .send-parts b { color: var(--bn-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .send-press { --btn-h: 48px; min-width: 264px; }
+  .gone-note { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); border: 1px dashed var(--bn-line-strong); border-radius: var(--bn-r); padding: var(--bn-2) var(--bn-3); }
+  .gone-note b { font-family: var(--bn-font-mono); font-weight: 600; color: var(--bn-ink-2); }
+
+  /* FilterBar, as today, with the Play Signal sort added to its Sort field. */
+  .filters { display: flex; align-items: center; gap: var(--bn-2); flex-wrap: wrap; }
+  .filters .bn-input { height: 40px; width: 260px; }
+  .filters .chip { --btn-h: 40px; }
+  .filters .chip.set-on { box-shadow: inset 0 0 0 1px var(--bn-accent); background: var(--bn-accent-tint); color: var(--bn-pill-ink-accent); }
+  .filters .count { margin-left: auto; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
+
+  /* ---------- NEW: the play signal strip. Its chips filter the list; its bar is the stock at a glance. ---------- */
+  .sig-strip { display: flex; flex-direction: column; gap: var(--bn-2); padding: var(--bn-3) var(--bn-4); border-radius: var(--bn-r-lg);
+               background: var(--bn-surface); box-shadow: inset 0 0 0 1px var(--bn-line); }
+  .sig-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--bn-1) var(--bn-3); }
+  .sig-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-md); font-weight: 800; }
+  .sig-says { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .sig-age { margin-left: auto; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .sig-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); }
+  .sig-chips .bn-chip { --btn-h: 40px; height: 40px; }
+  .sig-chips .glyph { height: 20px; width: auto; }
+  .sig-money { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .sig-money .bn-money { color: var(--bn-ink-2); font-weight: 500; }
+  .sig-bar { display: flex; height: 8px; border-radius: var(--bn-r-full); overflow: hidden; gap: 2px; }
+  .sig-bar > span { min-width: 6px; transition: opacity var(--bn-t-fast) var(--bn-ease); }
+  .sig-bar[data-filtered] > span:not([data-on]) { opacity: 0.25; }
+  .seg-staple { background: var(--bn-ink-2); }
+  .seg-meta { background: var(--bn-ink-4); }
+  .seg-outclassed { background: var(--bn-warn); }
+  .seg-banned { background: var(--bn-danger); }
+  .seg-unknown, .seg-old, .seg-none { background: repeating-linear-gradient(135deg, var(--bn-ink-4) 0 2px, transparent 2px 5px); box-shadow: inset 0 0 0 1px var(--bn-ink-4); }
+
+  /* ---------- the one list (columns as list.html, plus the Play column after the thumb) ---------- */
+  .list { display: flex; flex-direction: column; }
+  .cols { display: grid; column-gap: var(--bn-3);
+          grid-template-columns: 40px 36px 40px minmax(0, 1fr) 72px 92px 116px 200px 84px 40px 40px; }
+  .caption { align-items: end; padding-bottom: var(--bn-2); font-size: var(--bn-fs-xs); font-weight: 600; color: var(--bn-ink-3);
+             letter-spacing: var(--bn-tracking-caps); text-transform: uppercase; border-bottom: 1px solid var(--bn-line); line-height: 1.3; }
+  .caption .num { text-align: right; }
+  .caption .c-play { position: relative; }
+  .group { padding-top: var(--bn-5); }
+  .group-head { display: flex; align-items: baseline; gap: var(--bn-2); padding-bottom: var(--bn-2); }
+  .group-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-h3); font-weight: 800; }
+  .group-count { font-size: var(--bn-fs-sm); font-weight: 700; color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
+  .group-lede { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); margin-left: var(--bn-2); }
+  .group[data-g='needs'] .group-title { color: var(--bn-warn); }
+  [hidden] { display: none !important; }
+
+  .row { grid-template-rows: auto auto auto; align-items: center; padding: var(--bn-2) 0; border-bottom: 1px solid var(--bn-line); }
+  .row:hover { background: var(--bn-hover); }
+  .row > * { grid-row: 1 / 4; }
+  .row > .item, .row > .c-market, .row > .c-low, .row > .c-trend { grid-row: 1; }
+  .row > .why { grid-row: 2; grid-column: 4 / 8; }
+  .row > .sigwhy { grid-row: 3; grid-column: 4 / 8; }
+  .tick { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .thumb { width: 36px; aspect-ratio: 5 / 7; border-radius: var(--bn-r-xs); background: var(--bn-surface-3); box-shadow: inset 0 0 0 1px var(--bn-line); }
+  .item { min-width: 0; display: flex; flex-direction: column; }
+  .name { min-height: 40px; display: flex; align-items: center; font-weight: 600; color: var(--bn-ink); text-decoration: none;
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-self: flex-start; max-width: 100%; }
+  .meta { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .meta > span + span::before { content: ''; display: inline-block; width: 3px; height: 3px; border-radius: var(--bn-r-full);
+           background: var(--bn-ink-4); margin: 0 var(--bn-2); vertical-align: middle; }
+  .meta .numb { font-family: var(--bn-font-mono); }
+  .why { font-size: var(--bn-fs-sm); font-weight: 600; color: var(--bn-ink-2); padding-top: var(--bn-0-5); }
+  .why[data-tone='warn'] { color: var(--bn-warn); }
+  .why .bn-money { font-size: inherit; color: inherit; }
+  .sigwhy { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); padding-top: var(--bn-0-5); display: flex; gap: var(--bn-1-5); align-items: baseline; }
+  .sigwhy .glyph { width: 21px; height: 15px; flex: none; align-self: center; }
+  .refs-inline { display: none; }
+  .ref { text-align: right; font-size: var(--bn-fs-md); }
+  .dash { color: var(--bn-ink-3); }
+  .trend { display: flex; align-items: center; gap: var(--bn-1-5); justify-content: flex-end; font-size: var(--bn-fs-xs); font-variant-numeric: tabular-nums; color: var(--bn-ink-3); }
+  .trend svg { width: 56px; height: 20px; }
+  .price { display: flex; align-items: center; justify-content: flex-end; gap: var(--bn-2); }
+  .was { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); white-space: nowrap; }
+  .was .bn-money { color: var(--bn-ink-3); font-weight: 500; }
+  .to { width: 14px; height: 14px; color: var(--bn-ink-4); flex: none; }
+  .field { display: inline-flex; align-items: center; gap: 2px; height: 40px; width: 104px; padding: 0 var(--bn-2);
+           border-radius: var(--bn-r); background: var(--bn-surface); box-shadow: inset 0 0 0 1px var(--bn-field-edge);
+           font-family: var(--bn-font-mono); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .field > span { color: var(--bn-ink-3); }
+  .field input { all: unset; width: 100%; min-width: 0; color: var(--bn-money); }
+  .field input::placeholder { color: var(--bn-ink-3); font-family: var(--bn-font-ui); font-weight: 500; }
+  .row[data-src='Suggested'] .field { box-shadow: inset 0 0 0 1px var(--bn-accent); background: var(--bn-accent-tint); }
+  .src { justify-self: start; }
+  .src .bn-pill { height: var(--bn-pill-h-sm); }
+  .src[data-src='Suggested'] .bn-pill { color: var(--bn-pill-ink-accent); background: var(--bn-accent-tint); box-shadow: none; }
+  .src[data-src='none'] .bn-pill { color: var(--bn-ink-3); }
+  .iconb { width: 40px; height: 40px; color: var(--bn-ink-3); }
+  .iconb svg { width: 18px; height: 18px; }
+  .price-line { display: contents; }
+  .src-inline { display: none; }
+
+  /* The Play cell: one glyph, a button that opens the read. No word on the row (the strip names it once). */
+  .play { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: var(--bn-r);
+          background: transparent; cursor: pointer; color: var(--bn-ink-2); }
+  .play:hover { background: var(--bn-hover); }
+  .play[aria-expanded='true'] { background: var(--bn-accent-tint); box-shadow: inset 0 0 0 1px var(--bn-accent); }
+  .play .glyph { width: 28px; height: 20px; }
+  .row.is-open { background: var(--bn-surface); border-bottom-color: transparent; }
+
+  /* The opened read, under its row, from the Item column to the row's end. */
+  .read { grid-column: 4 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--bn-4) var(--bn-6);
+          padding: var(--bn-4); margin: 0 0 var(--bn-3); border-radius: var(--bn-r-lg); background: var(--bn-surface-2); }
+  .read-wrap { display: grid; grid-template-columns: 40px 36px 40px minmax(0, 1fr); column-gap: var(--bn-3);
+               background: var(--bn-surface); border-bottom: 1px solid var(--bn-line); }
+  .read-main { display: flex; flex-direction: column; gap: var(--bn-3); min-width: 0; }
+  .read-top { display: flex; align-items: center; gap: var(--bn-3); flex-wrap: wrap; }
+  .read-top .glyph { width: 42px; height: 30px; }
+  .read-group { font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 800; }
+  .read-sub { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .read-say { font-size: var(--bn-fs-md); color: var(--bn-ink); max-width: 68ch; }
+  .read .bn-kv { max-width: 72ch; }
+  .read .bn-kv dd { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+  .read a { color: var(--bn-accent); }
+  .read details { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .read summary { cursor: pointer; min-height: 32px; display: inline-flex; align-items: center; color: var(--bn-ink-2); font-weight: 600; }
+  .read details p { max-width: 72ch; padding-top: var(--bn-1); }
+  .read-side { display: flex; flex-direction: column; gap: var(--bn-3); padding-left: var(--bn-6); border-left: 1px solid var(--bn-line); }
+  .read-side .bn-label { display: block; }
+  .read-side .side-why { font-size: var(--bn-fs-sm); font-weight: 600; color: var(--bn-warn); }
+  .read-side .side-why[data-tone=''] { color: var(--bn-ink-2); }
+  .read-side .bn-btn { --btn-h: 40px; justify-content: flex-start; }
+  .slot { display: flex; flex-direction: column; gap: var(--bn-1); }
+  .slot-note { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
+
+  .empty { padding: var(--bn-8) var(--bn-4); display: flex; flex-direction: column; align-items: flex-start; gap: var(--bn-2); }
+  .empty-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 800; }
+  .empty-body { color: var(--bn-ink-3); }
+
+  /* ---------- 820: rail, refs fold under the name, the price keeps its column (as list.html) ---------- */
+  .frame[data-l='820'] .pg { padding: var(--bn-6) var(--bn-4); }
+  .frame[data-l='820'] .cols { grid-template-columns: 40px 36px 40px minmax(0, 1fr) 176px 40px 40px; }
+  .frame[data-l='820'] .c-market, .frame[data-l='820'] .c-low, .frame[data-l='820'] .c-trend, .frame[data-l='820'] .c-src { display: none; }
+  .frame[data-l='820'] .row { grid-template-rows: auto auto auto auto; }
+  .frame[data-l='820'] .row > .price, .frame[data-l='820'] .row > .iconb { grid-row: 1; }
+  .frame[data-l='820'] .row > .refs-inline { grid-row: 2; grid-column: 4 / -1; display: block; }
+  .frame[data-l='820'] .row > .why { grid-row: 3; grid-column: 4 / -1; }
+  .frame[data-l='820'] .row > .sigwhy { grid-row: 4; grid-column: 4 / -1; }
+  .frame[data-l='820'] .row > .tick, .frame[data-l='820'] .row > .thumb { grid-row: 1 / 5; }
+  .frame[data-l='820'] .price { flex-direction: column; align-items: flex-end; gap: var(--bn-1); }
+  .frame[data-l='820'] .price .to { display: none; }
+  .frame[data-l='820'] .price-line { display: flex; align-items: center; gap: var(--bn-2); }
+  .frame[data-l='820'] .src-inline { display: inline-flex; }
+  .frame[data-l='820'] .settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .frame[data-l='820'] .send { padding: var(--bn-3) var(--bn-4); gap: var(--bn-3); }
+  .frame[data-l='820'] .send-head { display: none; }
+  .frame[data-l='820'] .send-press { min-width: 0; }
+  .frame[data-l='820'] .group-head { flex-wrap: wrap; }
+  .frame[data-l='820'] .group-lede { display: block; margin: 0; width: 100%; }
+  .frame[data-l='820'] .filters .bn-input { width: 200px; }
+  .frame[data-l='820'] .pg-head { flex-direction: column; align-items: flex-start; }
+  .frame[data-l='820'] .sig-age { margin-left: 0; width: 100%; }
+  .frame[data-l='820'] .read { grid-template-columns: minmax(0, 1fr); }
+  .frame[data-l='820'] .read-side { padding-left: 0; padding-top: var(--bn-3); border-left: 0; border-top: 1px solid var(--bn-line); }
+  .frame[data-l='820'] .mock-ribbon, .frame[data-l='820'] .designer, .frame[data-l='820'] .states, .frame[data-l='820'] .cull { padding-left: var(--bn-4); padding-right: var(--bn-4); }
+</style>
+</head>
+<body>
+<template id="page">
+  <div class="mock-ribbon"><span class="bn-pill bn-pill-warn">Sample</span>No figure on this page is real: prices, play counts, ages and groups are samples.</div>
+  <p class="designer"><b>Designer kind: directed</b><span>Direction: filter-first and sort-first. The signal is a control before it is a label: a top strip of group counts that filters, and a sort by bet quality. Rows stay quiet.</span></p>
+  <nav class="states" aria-label="Mockup states" data-states></nav>
+  <div class="cull" data-cull></div>
+  <div class="app">
+    <nav class="side" aria-label="Main" data-side></nav>
+    <div class="main">
+      <main class="pg">
+        <header class="pg-head">
+          <div>
+            <h1 class="pg-title">Pricing</h1>
+            <p class="pg-lede">One list. Every row says where its price comes from. Nothing live changes until you send.</p>
+          </div>
+          <p class="asof">Prices read this morning at 7:02.</p>
+        </header>
+
+        <section class="settings" aria-label="Your settings">
+          <div class="set"><span class="set-top"><span class="bn-label">Your rule</span></span><span class="set-val">Market less 5%</span><span class="set-says">New copies and live listings both price from it.</span></div>
+          <div class="set"><span class="set-top"><span class="bn-label">Floor</span><span class="ph">You set it</span></span><span class="set-val"><span class="bn-money">$0.10</span></span><span class="set-says">Nothing lists for less.</span></div>
+          <div class="set"><span class="set-top"><span class="bn-label">Suggestion limit</span><span class="ph">You set it</span></span><span class="set-val">25% either way</span><span class="set-says">A bigger move waits for you in Needs you.</span></div>
+          <div class="set"><span class="set-top"><span class="bn-label">Value line</span><span class="ph">You set it</span></span><span class="set-val"><span class="bn-money">$25.00</span></span><span class="set-says">A card worth this or more waits for you.</span></div>
+        </section>
+
+        <aside class="send" aria-label="Send to TCGplayer">
+          <div class="send-says"><p class="send-head" data-send-head></p><p class="send-parts" data-send-parts></p></div>
+          <button class="bn-btn bn-btn-primary bn-btn-lg send-press" type="button" data-send-press></button>
+        </aside>
+
+        <p class="gone-note">Drawn as signed off in <b>pricing-suggest/list.html</b>: the settings, the send bar, the groups and the row. New here: the <b>Play Signal</b> strip, the <b>Play</b> column, the <b>Play Signal</b> sort and the opened read. The play signal never sets, moves or suggests a price.</p>
+
+        <div class="filters mark">
+          <span class="tag left">Today: FilterBar</span>
+          <input class="bn-input" type="search" placeholder="Name, set, number or SKU…" aria-label="Search This List" />
+          <button class="bn-btn chip set-on" type="button" data-typed>Game: Riftbound</button>
+          <button class="bn-btn chip" type="button">Set</button>
+          <button class="bn-btn chip" type="button">Market Price</button>
+          <button class="bn-btn chip" type="button" id="sort-field" data-sort></button>
+          <span class="count" data-count></span>
+        </div>
+
+        <section class="sig-strip mark" id="signal-strip" aria-label="Play signal" data-opt="strip">
+          <span class="tag new">New: Play Signal strip. One press filters the list</span>
+          <div class="sig-head">
+            <h2 class="sig-title">Play Signal</h2>
+            <span class="sig-says">How much Standard decks play each card. Card play, never a price.</span>
+            <span class="sig-age">Read 3 days ago, from public deck lists.</span>
+          </div>
+          <div class="sig-chips" role="group" aria-label="Show only" data-chips></div>
+          <div class="sig-bar" aria-hidden="true" data-bar data-opt="bar"></div>
+          <p class="sig-money" data-money></p>
+        </section>
+
+        <div class="list mark">
+          <span class="tag">Today: PricingRow, one per row. New: the Play column</span>
+          <div class="cols caption" role="row">
+            <span>Send</span><span></span><span class="c-play">Play</span><span>Item</span>
+            <span class="num c-market">Market</span>
+            <span class="num c-low">Lowest, shipped</span>
+            <span class="num c-trend">Trend, 30 days</span>
+            <span class="num">Price</span>
+            <span class="c-src">From</span>
+            <span></span><span></span>
+          </div>
+          <div data-groups></div>
+        </div>
+      </main>
+    </div>
+  </div>
+</template>
+
+<div class="frames" id="frames"></div>
+
+<script>
+  /* ---- icons, from the kit's one idiom: 24 grid, 1.75 stroke, round caps ---- */
+  const PATH = {
+    history: 'M3 3v18h18 M7 15l4-4 3 3 6-6', lock: 'M6 11h12v9H6z M8.5 11V7.5a3.5 3.5 0 0 1 7 0V11',
+    send: 'M4 12l16-8-6 16-2.5-6.5z', arrow: 'M4 12h14 M13 7l5 5-5 5', home: 'M4 11l8-7 8 7v9H4z',
+    camera: 'M4 8h4l2-3h4l2 3h4v11H4z M12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', review: 'M5 4h14v16H5z M9 12l2 2 4-4',
+    box: 'M4 7h16v13H4z M4 7l2-3h12l2 3 M10 11h4', tag: 'M3 12V4h8l10 10-8 8z M8 8h.01',
+    truck: 'M3 6h11v10H3z M14 10h4l3 3v3h-7 M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+    chart: 'M4 20V10 M10 20V4 M16 20v-7 M22 20H2', search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M16 16l4 4',
+  }
+  const svg = (n, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PATH[n]}"/></svg>`
+  const $ = (v) => `<span class="bn-money">$${v.toFixed(2)}</span>`
+  const NAV = [['home', 'Home'], ['camera', 'Capture'], ['review', 'Review'], ['box', 'Inventory'], ['tag', 'Pricing'], ['truck', 'Orders'], ['chart', 'Revenue']]
+
+  /* ---- the signal groups. rank: the Play Signal sort, strongest first. missing: sorts last in both directions. ---- */
+  const GROUP = {
+    staple:     { label: 'Staple',         rank: 5 },
+    meta:       { label: 'Meta-Dependent', rank: 4 },
+    outclassed: { label: 'Outclassed',     rank: 2 },
+    banned:     { label: 'Banned',         rank: 1 },
+    unknown:    { label: 'Unknown',        rank: 0, missing: 1 },
+    old:        { label: 'Old Read',       rank: 0, missing: 2 },
+    none:       { label: 'No Read',        rank: 0, missing: 3 },
+  }
+  const ORDER = ['staple', 'meta', 'outclassed', 'banned', 'unknown', 'old', 'none']
+
+  /* The glyph: three bars, filled by how much Standard plays the card. Shape carries the group; colour only adds.
+     Dashed bars are a read that cannot be leaned on: unknown, old, low confidence. */
+  function glyph(g, dir, inChip) {
+    const X = [2, 8, 14], H = [7, 11, 15], B = 17
+    const tone = (t) => (inChip ? 'currentColor' : t)
+    const solid = (i, c) => `<rect x="${X[i]}" y="${B - H[i]}" width="4" height="${H[i]}" rx="1" fill="${c}"/>`
+    const hollow = (i, dash) => `<rect x="${X[i] + 0.5}" y="${B - H[i] + 0.5}" width="3" height="${H[i] - 1}" rx="1" fill="none" stroke="${tone(dash ? 'var(--bn-ink-2)' : 'var(--bn-ink-3)')}" stroke-width="1"${dash ? ' stroke-dasharray="2 1.5"' : ''}/>`
+    let body = ''
+    if (g === 'staple') body = [0, 1, 2].map((i) => solid(i, tone('var(--bn-ink-2)'))).join('')
+    if (g === 'meta') body = solid(0, tone('var(--bn-ink-2)')) + solid(1, tone('var(--bn-ink-2)')) + hollow(2)
+    if (g === 'outclassed') body = solid(0, tone('var(--bn-warn)')) + hollow(1) + hollow(2)
+    if (g === 'banned') body = hollow(0) + hollow(1) + hollow(2) + `<path d="M1 19 L19 1" stroke="${tone('var(--bn-danger)')}" stroke-width="2" stroke-linecap="round"/>`
+    if (g === 'unknown') body = [0, 1, 2].map((i) => hollow(i, true)).join('')
+    if (g === 'old') body = [0, 1, 2].map((i) => hollow(i, true)).join('') + `<circle cx="23" cy="5" r="3" fill="${tone('var(--bn-warn)')}"/>`
+    if (g === 'none') body = X.map((x) => `<rect x="${x}" y="${B - 2}" width="4" height="2" rx="1" fill="${tone('var(--bn-ink-3)')}"/>`).join('')
+    if (dir === 'up') body += `<path d="M23 16V5 M19.5 8.5L23 5l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>`
+    if (dir === 'down') body += `<path d="M23 4v11 M19.5 11.5L23 15l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>`
+    /* In a chip the glyph is trimmed to what it draws; in a row it keeps one box, so the column aligns. */
+    const vb = !inChip ? '0 0 28 20' : g === null ? '17 0 11 20' : g === 'old' ? '0 0 28 20' : '0 0 20 20'
+    return `<svg class="glyph" viewBox="${vb}" aria-hidden="true">${body}</svg>`
+  }
+
+  /* ---- cards. Signal fields are the fixture's (riftbound-signal/fixture.json); 7d of 500 decks, 3m of 12000.
+     Hidden Blade and Trifarian War Camp carry an old read; Long Sword and Punch First have no signal row: the designer's own samples. ---- */
+  const S = (g, o = {}) => Object.assign({ g }, o)
+  const G = [
+    { g: 'needs', title: 'Needs you', lede: 'Nothing here goes until you tick it or type a price.', rows: [
+      { name: 'Astral Heron', no: 'VEN-044', rar: 'Epic', type: 'Unit', kind: 'new', market: 48.92, low: 49.75, src: 'Rule', tick: false, trend: 'down', pct: '−6.8%',
+        why: `Worth ${$(25)} or more. Check the price before it goes.`, tone: 'warn',
+        sig: S('staple', { conf: 'Medium', d7: 94, d3: 4732, note: 'Played in 12 of 111 decks across 6 legends, top legend 25%; passes staple test; ramp finisher.' }) },
+      { name: 'Primal Strength', no: 'OGN-154', rar: 'Rare', type: 'Spell', kind: 'live', market: 0.29, low: 0.34, now: 0.55, src: 'Suggested', tick: false, trend: 'down', pct: '−31.0%',
+        why: 'Market down 47% since listed, past your 25% limit.', tone: 'warn', cap: true,
+        sig: S('outclassed', { conf: 'High', beaten: 'Punch First', legend: 'Master Yi, Wuju Bladesman', note: 'Punch First gives +5 for 1 energy and is in 21 W3 decks; Primal Strength costs 4 for +7, falling from 5 decks to 1.' }) },
+      { name: 'Long Sword', no: 'SFD-022', type: 'Gear', kind: 'new', market: null, low: null, src: 'none', tick: null, trend: null,
+        why: 'No market price yet. Type a price to send it.', tone: 'warn', sig: null },
+    ] },
+    { g: 'suggested', title: 'Suggested changes', lede: 'Ticked rows go with the next send. Untick one to keep its live price.', rows: [
+      { name: 'Spinning Axe', no: 'SFD-186', rar: 'Epic', type: 'Signature Gear', kind: 'live', market: 0.89, low: 0.95, now: 1.05, src: 'Suggested', tick: true, trend: 'down', pct: '−9.4%',
+        why: 'Market down 15% since listed.',
+        sig: S('meta', { conf: 'Medium', d7: 7, d3: 227, legend: 'Draven, Glorious Executioner', must: 'Draven must recover (it is in 18 of 19 Draven decks), via an unban or new enabler.', note: '11%, 4%, 3%, 3%; tracks Draven’s drop after the 31 Mar bans.' }) },
+      { name: 'Lee Sin, Ascetic', no: 'OGN-078', rar: 'Epic', type: 'Champion Unit', kind: 'live', market: 0.73, low: 0.79, now: 0.62, src: 'Suggested', tick: true, trend: 'up', pct: '+8.1%',
+        why: 'Market up 18% since listed.',
+        sig: S('unknown', { conf: 'Low', must: 'Needs a Lee Sin legend deck.', note: 'Shield body that buffs itself every turn with no cap; played Calm buff comes from the legend, not a unit that grows alone.' }) },
+      { name: 'Up from the Deep', no: 'VEN-100', rar: 'Common', type: 'Spell', kind: 'live', market: 0.08, low: 0.12, now: 0.11, src: 'Suggested', tick: true, trend: 'down', pct: '−11.0%',
+        why: 'Market down 27% since listed.',
+        sig: S('staple', { conf: 'High', d7: 22, d3: 1071, note: '20% of W3, 11% of W4 decks across 6 legends, top legend 37%; staple test passes.' }) },
+      { name: 'Hunker Down', no: 'RAD-034', rar: 'Uncommon', type: 'Spell', kind: 'live', market: 0.21, low: 0.25, now: 0.18, src: 'Suggested', tick: true, trend: 'up', pct: '+16.7%',
+        why: 'Market up 17% since listed.',
+        sig: S('unknown', { conf: 'Low', d7: 98, d3: 405, note: 'No qualifier since release, so no play to read. Price is still in its release drop.' }) },
+    ] },
+    { g: 'rule', title: 'Going at the rule', lede: 'New copies go at your rule, the floor or a price you typed. Live listings here keep their price.', rows: [
+      { name: 'Stupefy', no: 'OGN-095', rar: 'Common', type: 'Spell', kind: 'new', market: 0.30, low: 0.35, src: 'Rule', tick: null, trend: 'flat', pct: '+1.0%',
+        sig: S('staple', { conf: 'High', d7: 344, d3: 5957, note: 'Passes staple test: 22.5/22.7/16.7% W2/W3/W4, 15 legends, top legend 14%.' }) },
+      { name: 'First Mate', no: 'OGN-132', rar: 'Common', type: 'Unit', kind: 'new', copies: 3, market: 0.23, low: 0.28, src: 'Rule', tick: null, trend: 'flat', pct: '0.0%',
+        sig: S('staple', { conf: 'High', d7: 159, d3: 3786, note: 'Passes staple test: 31/14/6 decks across 10 legends; stable 14-19% of decks W3 on. Sells 276 a week.' }) },
+      { name: 'Charm', no: 'OGN-043', rar: 'Common', type: 'Spell', kind: 'live', market: 0.41, low: 0.45, now: 0.40, src: 'Live', still: true, tick: null, trend: 'flat', pct: '+0.5%',
+        why: 'Live at the price it listed at. Nothing to change.',
+        sig: S('staple', { conf: 'High', d7: 317, d3: 6238, note: 'Passes staple test: 24.7/20.0/16.7% W2/W3/W4, 14 legends, top legend 17%.' }) },
+      { name: 'Inferna', no: 'UNL-002', rar: 'Common', type: 'Unit', kind: 'new', market: 0.12, low: 0.15, src: 'Rule', tick: null, trend: 'flat', pct: '−1.2%',
+        sig: S('staple', { conf: 'Medium', d7: 65, d3: 2272, note: 'Common in 20/166/7/4-deck windows across 12 legends, top legend 23%, sells 185 a week; passes staple test.' }) },
+      { name: 'Smoke Screen', no: 'OGN-093', rar: 'Common', type: 'Spell', kind: 'new', market: 0.18, low: 0.22, src: 'Rule', tick: null, trend: 'flat', pct: '0.0%',
+        sig: S('meta', { conf: 'Medium', d7: 92, d3: 2073, must: 'Needs wider play than 8 legends; currently 27 decks since W2, below the 8% staple line.', note: '27 top decks since W2 (7.5/9.3/8.3% W2/W3/W4), 8 legends; below staple threshold, so it follows the meta.' }) },
+      { name: 'Clockwork Keeper', no: 'OGN-044', rar: 'Common', type: 'Unit', kind: 'new', market: 0.10, low: 0.14, src: 'Floor', tick: null, trend: 'flat', pct: '0.0%',
+        sig: S('meta', { conf: 'Medium', d7: 24, d3: 645, must: 'Needs wider play than 8 legends; currently 15 decks since W2, below the 8% staple line.', note: '15 top decks since W2 (4.4/4.0/5.6% W2/W3/W4), 8 legends; below staple threshold, so it follows the meta.' }) },
+      { name: 'Frigid Jewel', no: 'UNL-074', rar: 'Uncommon', type: 'Gear', kind: 'new', market: 0.18, low: 0.21, src: 'Rule', tick: null, trend: 'up', pct: '+5.9%',
+        sig: S('meta', { conf: 'Medium', d7: 62, d3: 288, legend: 'Diana, Scorn of the Moon', must: 'Diana, Scorn of the Moon must be winning and played, or more legends must adopt it.', note: 'Pumps a unit when you draw your second card; works only with Diana’s extra draws.' }) },
+      { name: 'Altar of Blood', no: 'UNL-206', rar: 'Uncommon', type: 'Battlefield', kind: 'new', market: 0.06, low: 0.10, src: 'Floor', tick: null, trend: 'flat', pct: '0.0%',
+        sig: S('outclassed', { conf: 'Medium', beaten: 'Trifarian War Camp', note: 'Pays 3 Runes to save a unit dying in combat, for either side; Trifarian War Camp (+1 Might free) wins combats without the toll.' }) },
+      { name: 'Pendulum Blade', no: 'VEN-011', rar: 'Uncommon', type: 'Gear', kind: 'new', market: 0.07, low: 0.10, src: 'Floor', tick: null, trend: 'flat', pct: '0.0%',
+        sig: S('outclassed', { conf: 'Medium', beaten: 'Long Sword', note: 'Equip Fury, +1 Might (+2 more on a move) for 3; Long Sword gives a flat +2 for 2 and attaches as a Reaction.' }) },
+      { name: 'King’s Edict', no: 'OGN-237', rar: 'Rare', type: 'Spell', kind: 'new', market: 0.16, low: 0.19, src: 'Rule', tick: null, trend: 'down', pct: '−4.0%',
+        sig: S('outclassed', { conf: 'Medium', beaten: 'Hidden Blade', note: '6 energy: opponents choose which of their units die, so you cannot aim it; Hidden Blade OGN-213 kills your pick for 2.' }) },
+      { name: 'The Dreaming Tree', no: 'OGN-292', rar: 'Uncommon', type: 'Battlefield', kind: 'new', market: 0.13, low: 0.17, src: 'Rule', tick: null, trend: 'flat', pct: '0.0%',
+        sig: S('banned', { conf: 'High', note: 'Banned in Standard.' }) },
+      { name: 'Aspirant’s Climb', no: 'OGN-276', rar: 'Uncommon', type: 'Battlefield', kind: 'live', market: 0.20, low: 0.24, now: 0.20, src: 'Live', still: true, tick: null, trend: 'flat', pct: '0.0%',
+        why: 'Live at the price it listed at. Nothing to change.',
+        sig: S('banned', { conf: 'High', note: 'Banned in Standard.' }) },
+      { name: 'Dune Devourer', no: 'RAD-125', rar: 'Uncommon', type: 'Unit', kind: 'new', market: 0.12, low: 0.16, src: 'Rule', tick: null, trend: 'down', pct: '−8.0%',
+        sig: S('unknown', { conf: 'Low', note: 'No qualifier since release, so no play to read. Price is still in its release drop.' }) },
+      { name: 'Siren of the Shallows', no: 'RAD-097', rar: 'Common', type: 'Unit', kind: 'new', market: 0.08, low: 0.11, src: 'Floor', tick: null, trend: 'down', pct: '−9.0%',
+        sig: S('unknown', { conf: 'Low', note: 'No qualifier since release, so no play to read. Price is still in its release drop.' }) },
+      { name: 'Skystrike Squadron', no: 'RAD-075', rar: 'Common', type: 'Unit', kind: 'new', market: 0.10, low: 0.13, src: 'Floor', tick: null, trend: 'up', pct: '+4.0%',
+        sig: S('unknown', { conf: 'Low', d7: 54, d3: 251, note: 'No qualifier since release, so no play to read. Price is still in its release drop.' }) },
+      { name: 'Hidden Blade', no: 'OGN-213', type: 'Spell', kind: 'new', market: 1.84, low: 1.95, src: 'Rule', tick: null, trend: 'flat', pct: '+0.8%',
+        sig: S('old', { was: 'staple', age: 41, conf: 'High' }) },
+      { name: 'Trifarian War Camp', no: 'OGN-294', type: 'Battlefield', kind: 'live', market: 0.60, low: 0.66, now: 0.62, src: 'Live', still: true, tick: null, trend: 'flat', pct: '−0.4%',
+        why: 'Live at the price it listed at. Nothing to change.',
+        sig: S('old', { was: 'staple', age: 38, conf: 'Medium' }) },
+      { name: 'Punch First', no: 'SFD-097', type: 'Spell', kind: 'new', market: 2.10, low: 2.24, src: 'Rule', tick: null, trend: 'flat', pct: '+1.5%', sig: null },
+    ] },
+  ]
+
+  /* ---- prices: the rule as list.html draws it, with this mockup's sample floor ---- */
+  const FLOOR = 10, CAP = 0.25, KEPT = 0, VALUE = 25
+  const rulePrice = (m) => Math.max(FLOOR, Math.floor((Math.round(m * 100) * 95 + 50) / 100)) / 100
+  const pct = (n, of) => Math.round((n / of) * 100)
+  for (const g of G) for (const r of g.rows) {
+    r.group = g
+    if (r.market !== null && r.src !== 'Live') r.price = rulePrice(r.market)
+    if (r.src === 'Live') r.price = r.now
+    if (r.market === null) r.price = null
+    if (r.src !== 'Live' && r.src !== 'none' && r.kind === 'new') r.src = r.price === FLOOR / 100 ? 'Floor' : 'Rule'
+    /* the play direction: 7-day share of decks against the 3-month share, a sample rule (notes, item 6) */
+    const s = r.sig
+    if (s && s.d7 != null) {
+      const ratio = (s.d7 / 500) / (s.d3 / 12000)
+      s.dir = ratio > 1.25 ? 'up' : ratio < 0.8 ? 'down' : null
+      s.p7 = pct(s.d7, 500); s.p3 = pct(s.d3, 12000)
+    }
+    r.gk = s ? s.g : 'none'
+  }
+  const ROWS = G.flatMap((g) => g.rows)
+  ROWS.forEach((r, i) => { r.id = `r${i}` })
+
+  /* ---- the one-line reason. Plain words, no group word (the strip names the group once). Never "cannot rise". ---- */
+  function share(s) { return `in ${s.p7 < 1 ? 'under 1' : s.p7}% of decks this week, ${s.p3 < 1 ? 'under 1' : s.p3}% over 3 months` }
+  function reason(r) {
+    const s = r.sig
+    if (!s) return 'No play signal for this card. The next deck read adds one.'
+    if (s.g === 'old') return `Read ${s.age} days ago, when it read as ${GROUP[s.was].label.toLowerCase()}. Treat it as unknown until the next read.`
+    if (s.g === 'staple') return `${share(s).replace(/^in/, 'In')}.`
+    if (s.g === 'meta') return s.legend ? `Follows ${s.legend.split(',')[0]}: ${share(s)}.` : `Follows the meta: ${share(s)}.`
+    if (s.g === 'outclassed') return `${s.beaten} does the same job better. Unlikely to rise unless ${s.beaten} is banned or leaves Standard.`
+    if (s.g === 'banned') return 'Banned in Standard.'
+    if (s.d7 != null) return `Too soon to group: ${share(s)}.`
+    if (s.must) return `Too soon to group. ${s.must}`
+    return 'Too soon to group: no deck play to read yet.'
+  }
+  const dirWord = (d) => (d === 'up' ? 'Play rising' : d === 'down' ? 'Play falling' : 'Play steady')
+
+  /* ---- options the owner judges; one press hides one ---- */
+  const OPTIONS = [
+    ['strip', 'Play Signal strip'], ['bar', 'Stock bar under the strip'], ['money', 'Market total per group'],
+    ['dir', 'Play rising and falling'], ['sort', 'Play Signal sort'], ['col', 'Play column on rows'],
+    ['whyf', 'Reason lines when filtered'], ['how', 'How this was read'], ['keep', 'Keep Off in the read'],
+    ['reprice', 'Reprice slot'],
+  ]
+  const hidden = new Set((HASH.get('hide') || '').split(',').filter(Boolean))
+  const on = (k) => !hidden.has(k)
+
+  /* ---- the state: s=open (default) | list | sorted | outclassed | missing | empty ---- */
+  const STATES = [['open', 'One row opened'], ['list', 'Full list'], ['sorted', 'Sorted by Play Signal'], ['outclassed', 'Outclassed only'], ['missing', 'Unknown, old and no read'], ['empty', 'A filter empties the list']]
+  const state = HASH.get('s') || 'open'
+  const pick = new Set(state === 'outclassed' ? ['outclassed'] : state === 'missing' ? ['unknown', 'old', 'none'] : state === 'empty' ? ['banned'] : [])
+  const dirPick = new Set(state === 'empty' ? ['up'] : [])
+  let sortOn = state === 'sorted'
+  let openId = state === 'open' ? ROWS.find((r) => r.name === 'Primal Strength').id : null
+
+  const shown = (r) => (!on('strip') || ((pick.size === 0 || pick.has(r.gk)) && (dirPick.size === 0 || (r.sig && dirPick.has(r.sig.dir)))))
+  function sortKey(r) {
+    const gr = GROUP[r.gk]
+    if (gr.missing) return [1, gr.missing, 0]
+    const s = r.sig
+    return [0, -(gr.rank + (s.dir === 'up' ? 0.5 : s.dir === 'down' ? -0.5 : 0)), -(s.p7 ?? -1)]
+  }
+  const cmp = (a, b) => { const x = sortKey(a), y = sortKey(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0 }
+
+  const SRC_WORD = { Rule: 'Rule', Floor: 'Floor', Suggested: 'Suggested', Live: 'Live', none: 'No price yet' }
+  const SPARK = { up: [4, 4, 5, 5, 5, 6, 6, 7], down: [7, 7, 6, 6, 5, 5, 4, 4], flat: [5, 5, 5, 5, 5, 5, 5, 5] }
+  function spark(t) {
+    if (!t) return '<span class="dash">—</span>'
+    const p = SPARK[t], max = 8, min = 3
+    return `<svg viewBox="0 0 56 20" aria-hidden="true"><polyline points="${p.map((v, i) => `${(i / 7) * 56},${20 - ((v - min) / (max - min)) * 18}`).join(' ')}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`
+  }
+
+  function row(r) {
+    const ref = (v) => (v === null ? '<span class="dash">—</span>' : $(v))
+    const tick = r.tick === null ? '<span></span>'
+      : `<label class="tick bn-check" title="Send this price"><input type="checkbox" ${r.tick ? 'checked' : ''} aria-label="Send the new price for ${r.name}" /></label>`
+    const was = r.kind === 'live' && !r.still ? `<span class="was">Now ${$(r.now)}</span><svg class="to" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PATH.arrow}"/></svg>` : ''
+    const what = r.kind === 'live' ? 'Live' : r.copies ? `${r.copies} new copies` : 'New'
+    const chip = `<span class="bn-pill bn-pill-outline">${SRC_WORD[r.src]}</span>`
+    const gl = GROUP[r.gk].label, d = r.sig && r.sig.dir && on('dir') ? r.sig.dir : null
+    const isOpen = openId === r.id
+    const play = on('col')
+      ? `<button class="play" type="button" data-open="${r.id}" aria-expanded="${isOpen}" aria-label="Play signal: ${gl}${d ? `, ${dirWord(d).toLowerCase()}` : ''}. Open the read for ${r.name}" title="${gl}${d ? `, ${dirWord(d).toLowerCase()}` : ''}">${glyph(r.gk, d)}</button>`
+      : '<span></span>'
+    const sigwhy = on('whyf') && pick.size + dirPick.size > 0 && on('strip') && !isOpen
+      ? `<span class="sigwhy">${reason(r)}</span>` : ''
+    return `<div class="cols row${isOpen ? ' is-open' : ''}" data-src="${r.src}" ${isOpen ? 'id="open-row"' : ''}>
+      ${tick}
+      <span class="thumb" aria-hidden="true"></span>
+      ${play}
+      <div class="item">
+        <a class="name" href="#" title="Open its price history">${r.name}</a>
+        <span class="meta"><span>Near Mint</span><span data-typed>${r.type}</span><span class="numb">${r.no}</span><span>${what}</span></span>
+      </div>
+      <span class="meta refs-inline"><span>Market ${ref(r.market)}</span><span>Lowest, shipped ${ref(r.low)}</span>${r.pct ? `<span>${r.pct} in 30 days</span>` : ''}</span>
+      <span class="ref c-market">${ref(r.market)}</span>
+      <span class="ref c-low">${ref(r.low)}</span>
+      <span class="trend c-trend">${spark(r.trend)}${r.pct || ''}</span>
+      <div class="price"><span class="price-line">${was}<label class="field"><span>$</span><input type="text" inputmode="decimal" aria-label="Price for ${r.name}" value="${r.price === null ? '' : r.price.toFixed(2)}" placeholder="${r.price === null ? 'Price' : ''}" /></label></span><span class="src src-inline" data-src="${r.src}">${chip}</span></div>
+      <span class="src c-src" data-src="${r.src}">${chip}</span>
+      <button class="bn-icon-btn iconb" type="button" aria-label="Price history for ${r.name}" title="Price history">${svg('history')}</button>
+      <button class="bn-icon-btn iconb" type="button" aria-label="Keep ${r.name} off TCGplayer" title="Keep off TCGplayer">${svg('lock')}</button>
+      ${r.why ? `<span class="why" data-tone="${r.tone || ''}">${r.why}</span>` : ''}
+      ${sigwhy}
+    </div>${isOpen ? read(r) : ''}`
+  }
+
+  /* ---- the opened read: the signal in full, beside the row's own price reason. It never shows a price of its own. ---- */
+  function read(r) {
+    const s = r.sig, gk = r.gk, d = s && s.dir && on('dir') ? s.dir : null
+    const sub = !s ? 'No read for this card' : s.g === 'old' ? `Old read, ${s.age} days ago` : `Read 3 days ago, ${s.conf.toLowerCase()} confidence${d ? `, ${dirWord(d).toLowerCase()}` : ''}`
+    const kv = []
+    if (s && s.beaten) kv.push(['Does its job better', `<a href="#" data-typed>${s.beaten}</a> <span class="read-sub">(shows its row)</span>`])
+    if (s && s.legend) kv.push(['Tied to legend', `<span data-typed>${s.legend}</span>`])
+    if (s && s.d7 != null) kv.push(['Decks', `${s.d7} of 500 this week, ${s.d3.toLocaleString('en-US')} of 12,000 over 3 months`])
+    else if (s && s.g !== 'old') kv.push(['Decks', 'No deck counts in this read.'])
+    if (s && s.must) kv.push(['What would change it', s.must])
+    if (s && s.g === 'outclassed') kv.push(['What would change it', `${s.beaten} is banned or leaves Standard.`])
+    return `<div class="read-wrap"><span></span><span></span><span></span>
+      <section class="read mark" aria-label="Play signal for ${r.name}">
+        <span class="tag new inside">New: the opened read. The glyph opens and closes it</span>
+        <div class="read-main">
+          <div class="read-top">${glyph(gk, d)}<div><p class="read-group">${GROUP[gk].label}</p><p class="read-sub">${sub}</p></div></div>
+          <p class="read-say">${reason(r)}</p>
+          ${kv.length ? `<dl class="bn-kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>` : ''}
+          ${s && s.note && s.note !== reason(r) && on('how') ? `<details data-opt="how"><summary>How this was read</summary><p>${s.note}</p></details>` : ''}
+        </div>
+        <div class="read-side">
+          <span class="bn-label">For this card</span>
+          <div class="slot mark ring-new" data-opt="reprice">
+            <button class="bn-btn" type="button" disabled aria-disabled="true" title="Not built yet. A later lane adds it; today the next send carries this row's price.">${svg('tag')}Reprice This One Card</button>
+            <span class="slot-note">Not built yet. Its place, for a later lane.</span>
+          </div>
+          <div class="slot" data-opt="keep">
+            <button class="bn-btn bn-btn-ghost" type="button">${svg('lock')}Keep Off TCGplayer</button>
+            <span class="slot-note">Today’s hold, the same as the row’s lock.</span>
+          </div>
+        </div>
+      </section></div>`
+  }
+
+  /* ---- what one Send carries (as list.html) ---- */
+  function tally() {
+    const t = { fresh: 0, freshCash: 0, up: 0, upCash: 0, down: 0, downCash: 0 }
+    for (const r of ROWS) {
+      if (r.still || r.price === null || r.tick === false) continue
+      const n = r.copies || 1
+      if (r.kind === 'new') { t.fresh += n; t.freshCash += r.price * n }
+      else if (r.price > r.now) { t.up += n; t.upCash += (r.price - r.now) * n }
+      else { t.down += n; t.downCash += (r.price - r.now) * n }
+    }
+    t.units = t.fresh + t.up + t.down
+    return t
+  }
+  const copies = (n) => `${n} ${n === 1 ? 'copy' : 'copies'}`
+
+  function paint(f) {
+    const t = tally()
+    f.querySelector('[data-send-head]').textContent = `${copies(t.units)} ready to send.`
+    f.querySelector('[data-send-parts]').innerHTML =
+      `<span><b>${t.fresh}</b> new, listing for ${$(t.freshCash)}</span><span><b>${t.up}</b> rises, up ${$(t.upCash)} in all</span><span><b>${t.down}</b> falls, down ${$(-t.downCash)} in all</span>`
+    f.querySelector('[data-send-press]').innerHTML = `${svg('send')}Send ${copies(t.units)} to TCGplayer`
+
+    /* sort field: Play Signal joins today's options, and orders within each group */
+    const sf = f.querySelector('[data-sort]')
+    sf.hidden = false
+    sf.innerHTML = sortOn && on('sort') ? 'Sort: Play Signal, Strongest First' : 'Sort: Suggested'
+    sf.classList.toggle('set-on', sortOn && on('sort'))
+    sf.classList.toggle('mark', true)
+    if (on('sort') && !f.querySelector('.sort-tag')) sf.insertAdjacentHTML('beforeend', '<span class="tag new sort-tag">New: Play Signal sort</span>')
+    if (!on('sort')) f.querySelector('.sort-tag')?.remove()
+
+    /* the strip */
+    const strip = f.querySelector('[data-opt="strip"]')
+    strip.hidden = !on('strip')
+    const count = (k) => ROWS.filter((r) => r.gk === k).length
+    const money = (k) => ROWS.filter((r) => r.gk === k && r.market !== null).reduce((a, r) => a + r.market * (r.copies || 1), 0)
+    const dcount = (d) => ROWS.filter((r) => r.sig && r.sig.dir === d).length
+    const chip = (k, inner, pressed, extra = '') =>
+      `<button class="bn-chip" type="button" aria-pressed="${pressed}" ${extra}>${inner}</button>`
+    f.querySelector('[data-chips]').innerHTML =
+      chip('all', `All <span class="bn-chip-count">${ROWS.length}</span>`, pick.size === 0 && dirPick.size === 0, 'data-all') +
+      ORDER.map((k) => chip(k, `${glyph(k, null, true)}${GROUP[k].label} <span class="bn-chip-count">${count(k)}</span>`,
+        pick.has(k), `data-pick="${k}" title="Show only ${GROUP[k].label.toLowerCase()} cards"`)).join('') +
+      (on('dir') ?
+        ['up', 'down'].map((d) => chip(d, `${glyph(null, d, true)}${dirWord(d).replace('Play r', 'Play R').replace('Play f', 'Play F')} <span class="bn-chip-count">${dcount(d)}</span>`,
+          dirPick.has(d), `data-dir="${d}"`)).join('') : '')
+    const bar = f.querySelector('[data-bar]')
+    bar.hidden = !on('bar')
+    bar.toggleAttribute('data-filtered', pick.size > 0)
+    const mo = f.querySelector('[data-money]')
+    mo.hidden = !on('money')
+    mo.innerHTML = 'At market, all copies: ' + ORDER.map((k) => `${GROUP[k].label.toLowerCase()} ${$(money(k))}`).join(', ') + '. A sum of market prices, not a price for any card.'
+    bar.innerHTML = ORDER.map((k) => `<span class="seg-${k}" style="flex:${count(k)}" ${pick.has(k) ? 'data-on' : ''} title="${GROUP[k].label}: ${count(k)}"></span>`).join('')
+
+    /* the Play caption follows the column */
+    f.querySelector('.c-play').textContent = on('col') ? 'Play' : ''
+
+    /* the groups */
+    const groups = G.map((g) => {
+      let rows = g.rows.filter(shown)
+      if (sortOn && on('sort')) rows = [...rows].sort(cmp)
+      if (!rows.length) return ''
+      return `<section class="group" data-g="${g.g}"><h2 class="group-head"><span class="group-title">${g.title}</span><span class="group-count">${rows.length}</span><span class="group-lede">${g.lede}</span></h2>${rows.map(row).join('')}</section>`
+    }).join('')
+    const n = ROWS.filter(shown).length
+    f.querySelector('[data-groups]').innerHTML = groups ||
+      `<div class="empty" id="empty-state"><p class="empty-title">Nothing matches</p><p class="empty-body">No card is both banned and played more this week. Loosen a filter.</p><button class="bn-btn" type="button" data-all>Show All Cards</button></div>`
+    f.querySelector('[data-count]').textContent = n === ROWS.length ? `${n} items` : `${n} of ${ROWS.length} items`
+  }
+
+  function chrome(f) {
+    f.querySelector('[data-cull]').innerHTML = '<span>Options to judge. One press hides one.</span>' + OPTIONS.map(([k, label]) =>
+      `<button class="bn-btn bn-btn-sm" type="button" data-hide="${k}" aria-pressed="${hidden.has(k)}">${label}</button>`).join('')
+    f.querySelector('[data-states]').innerHTML = '<span>States:</span>' + STATES.map(([k, label]) =>
+      `<a href="#s=${k}${HASH.get('t') === 'dark' ? '&t=dark' : HASH.get('t') === 'light' ? '&t=light' : ''}${fsel ? `&f=${fsel}` : ''}" aria-current="${k === state}" data-state>${label}</a>`).join('')
+  }
+
+  function setHash() {
+    HASH.set('hide', [...hidden].join(',')); if (!HASH.get('hide')) HASH.delete('hide')
+    history.replaceState(null, '', '#' + [...HASH].map(([k, v]) => (v === '' ? k : `${k}=${v}`)).join('&'))
+  }
+
+  /* ---- frames: f=1440|820|both; with no f, one frame laid out for the window ---- */
+  const fsel = HASH.get('f') === 'both' ? 'both' : HASH.get('f') === '1440' ? '1440' : HASH.get('f') === '820' ? '820' : null
+  if (HASH.get('notes') === 'off') document.body.classList.add('nonotes')
+  const widths = fsel === 'both' ? ['1440', '820'] : fsel ? [fsel] : [innerWidth >= 1100 ? '1440' : '820']
+  if (fsel !== 'both') document.body.classList.add('one')
+  const frames = document.getElementById('frames')
+  for (const w of widths) {
+    const f = document.createElement('div')
+    f.className = 'frame'; f.dataset.w = w; f.dataset.l = w
+    f.innerHTML = `<p class="frame-cap">Frame ${w}</p>`
+    f.appendChild(document.getElementById('page').content.cloneNode(true))
+    f.querySelector('[data-side]').innerHTML = `<span class="brand">${w === '820' ? 'B' : 'Banchi'}</span>` + NAV.map(([i, label]) =>
+      `<a class="nav" href="#" ${label === 'Pricing' ? 'aria-current="page"' : ''} title="${label}">${svg(i, 20)}<span>${label}</span></a>`).join('')
+    chrome(f)
+    frames.appendChild(f)
+  }
+  const all = () => document.querySelectorAll('.frame').forEach(paint)
+  all()
+
+  document.addEventListener('click', (e) => {
+    const h = e.target.closest('[data-hide]')
+    if (h) { const k = h.dataset.hide; hidden.has(k) ? hidden.delete(k) : hidden.add(k)
+      document.querySelectorAll(`[data-hide="${k}"]`).forEach((el) => el.setAttribute('aria-pressed', hidden.has(k))); setHash(); all(); return }
+    if (e.target.closest('[data-state]')) { setTimeout(() => location.reload(), 0); return }
+    const o = e.target.closest('[data-open]')
+    if (o) { openId = openId === o.dataset.open ? null : o.dataset.open; all(); return }
+    const p = e.target.closest('[data-pick]')
+    if (p) { const k = p.dataset.pick; pick.has(k) ? pick.delete(k) : pick.add(k); all(); return }
+    const d = e.target.closest('[data-dir]')
+    if (d) { const k = d.dataset.dir; dirPick.has(k) ? dirPick.delete(k) : dirPick.add(k); all(); return }
+    if (e.target.closest('[data-all]')) { pick.clear(); dirPick.clear(); all(); return }
+    if (e.target.closest('[data-sort]')) { sortOn = !sortOn; all(); return }
+    if (e.target.closest('a[href="#"]')) e.preventDefault()
+  })
+</script>
+</body>
+</html>
