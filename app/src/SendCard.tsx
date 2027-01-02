@@ -185,8 +185,8 @@ export function SendCap({
   return (
     <div className="send-cap">
       <InlineField
-        before="At most"
-        after="of each"
+        before="At Most"
+        after="Of Each"
         className="send-cap-input"
         inputMode="numeric"
         aria-label="At most this many of each card live"

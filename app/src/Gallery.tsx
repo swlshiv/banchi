@@ -12,7 +12,7 @@ import {
   Button, CheckTable, Chip, ConfirmSheet, EmptyState, FactFilter, Icon, IconButton, Kbd, Loading, Lockup, Logo, Modal, Money, Notice, Page, PageUndo, Pill, Popover, Refusal, ReloadButton, Retry, Slot,
   KeyHint, Meter, Section, SectionPicker, Segmented, Select, Sheet, Stat, StatusSlot, Tile, Toolbar, Verdict, VARIANTS as LOGO_VARIANTS,
   DidYouMean, EmptyFrame, FailureNotice, PageHeader, QueuedMark, QueuedNote, ServerSaid, ShipTo, Skeleton, SkeletonText, UnreadLine,
-  Switch, WrapInput,
+  Checkbox, InlineField, Switch, WrapInput,
   type ButtonSize, type ButtonVariant, type IconName, type PillTone,
 } from './kit'
 import { MARKS } from './kit/markPalettes'
@@ -1705,14 +1705,17 @@ export function Gallery() {
                   <input name="bn-input" className="bn-input" defaultValue="Not editable" disabled />
                 </label>
               </Spec>
-              <Spec label="checks" says="Two checkboxes, one ticked at rest.">
+              <Spec label="checks" says="Three checkboxes: one ticked, one clear, one off.">
                 <div className="kit-row kit-row-wrap">
-                  <label className="bn-check">
-                    <input type="checkbox" defaultChecked /> Listed only
-                  </label>
-                  <label className="bn-check">
-                    <input type="checkbox" /> Split by game
-                  </label>
+                  <Checkbox checked onChange={noop}>Listed only</Checkbox>
+                  <Checkbox checked={false} onChange={noop}>Split by game</Checkbox>
+                  <Checkbox checked={false} onChange={noop} disabled>Take copies down</Checkbox>
+                </div>
+              </Spec>
+              <Spec label="inline fields" says="A short field in a line of words, on and off.">
+                <div className="kit-row kit-row-wrap">
+                  <InlineField before="At Most" after="Of Each" aria-label="Cap" value="4" onChange={noop} />
+                  <InlineField before="At Most" after="Of Each" aria-label="Cap, off" value="" placeholder="no cap" onChange={noop} disabled />
                 </div>
               </Spec>
               <Spec label="switches" says="Two switches, one on and one off.">
