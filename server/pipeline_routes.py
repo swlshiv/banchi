@@ -5113,6 +5113,7 @@ def _live_wire(
                     product_name=reading.name if reading else None,
                 ),
                 "live": True,
+                "copies": live_now[sku][1],
                 "asking": money(asking),
                 "market": money(reading.market) if reading else None,
                 "low": money(reading.low) if reading else None,
@@ -5207,6 +5208,8 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
     if not root.is_dir():
         # A CORPUS THAT CANNOT BE READ IS SAID, NEVER REPLACED BY THE DEFAULT POLICY: the owner's
         # settings decide which listing is a suggestion, so defaults would draw a guess.
+        # THE TICKS' DIGEST IS TAKEN BEFORE THEY ARE READ, so a write between the two reads is one the screen reads again.
+        ticks_revision = corpus.ticks_revision()
         try:
             live, unreadable = worklist.with_ticks(_live_wire(None, corpus.Corpus.read(), images), corpus.read_ticks()), {}
         except (decisions.MalformedDecisions, ValueError):
@@ -5222,6 +5225,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             "floor": None,
             "unreachable": {"captured": 0, "in_review": 0, "unjoined": [], "reallocated": []},
             "live": live,
+            "ticks_revision": ticks_revision,
         }
 
     names = _box_names()
@@ -5789,6 +5793,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         row["live_now"] = _live_now(live_name, live_now, str(row.get("sku")))
 
     # EVERY LIVE LISTING, with its asking price, last sale and suggestion (`_live_wire`).
+    ticks_revision = corpus.ticks_revision()
     live = worklist.with_ticks(_live_wire(snapshot, book, images), corpus.read_ticks())
     if ledger is not None:
         _owe_ruleless(roster, read_by_run, ledger, merged, book, {one["sku"] for one in live if one["ticked"] is True})
@@ -5829,6 +5834,8 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         # over a reallocated drawer are each a door to another screen rather than a row here.
         "unreachable": unreachable,
         "live": live,
+        # The digest of the kept ticks `live` carries, which a tick press names as `seen` (`do_pricing_ticks`).
+        "ticks_revision": ticks_revision,
         # `remembered_sub_threshold` IS GONE, HERE AND FROM THE PER-RUN ROUTE (D86, amended
         # 2026-09-02). It walked up to five sibling run directories for the newest answer to a
         # question each run had to be asked separately, and offered it as a LABEL because D9
@@ -8568,11 +8575,10 @@ def do_pricing_corpus_write(payload: dict) -> dict:
     }
 
 
-#: The most SKUs one clear or one restore may name. The corpus is hundreds of answers — the
-#: owner's largest ever is 430 — and a worklist scope is a subset of it, so a request naming
-#: ten thousand is not a press from this screen. `MAX_QUANTITIES` bounds the emit route for the
-#: same reason and this is deliberately the same order of magnitude.
-MAX_CLEAR_SKUS = 5000
+#: The most SKUs one press may name: a clear, a restore, a tick press, and a send's named prices
+#: and moves. The screen draws every card it has and each of these is one press with one Undo, so
+#: the cap stands far past any list it can draw. It only bounds a request that no screen sends.
+MAX_CLEAR_SKUS = 100_000
 
 
 def _clear_revision_guard(payload: dict) -> None:
@@ -8938,6 +8944,13 @@ def do_pricing_ticks(payload: dict) -> dict:
 
     WHETHER A KEPT TICK STILL HOLDS IS NOT DECIDED HERE: `GET /pipeline/pricing` answers it per row
     (`worklist.with_ticks`), so the browser holds no tolerance of its own.
+
+    `ticked` IS THE TICK OF EACH CARD SENT, AS IT IS NOW KEPT: its press, or `None` for a dropped one. No other card is
+    in it. The screen lays it on the rows it holds, so a press reads no worklist.
+
+    UNLESS ANOTHER WRITER CHANGED THE KEPT TICKS. `seen` is the digest of the kept ticks the screen last laid, `revision`
+    answers their digest after this write, and `moved` is true where they were not `seen` before it: another tab or device
+    wrote one, so the screen reads the worklist, which says which ticks hold.
     """
     raw = payload.get("ticks")
     drop = payload.get("drop")
@@ -8980,11 +8993,15 @@ def do_pricing_ticks(payload: dict) -> dict:
         raise PipelineRefusal(HTTPStatus.BAD_REQUEST, "ticks_invalid", "The drop list holds TCGplayer ids.")
     with files.exclusive(files.inventory_dir()):
         held = corpus.read_ticks()
+        before = corpus.ticks_revision()
         corpus.change_ticks(keep, drop)
+        revision = corpus.ticks_revision()
         ticks_file = str(corpus.ticks_path())
         _DROPPED_TICKS.update((ticks_file, sku) for sku in drop if sku in held)
         _DROPPED_TICKS.difference_update((ticks_file, sku) for sku in keep)
-    return {"ok": True, "kept": len(keep), "dropped": len(drop)}
+    ticked = {**dict.fromkeys(drop), **{sku: row["on"] for sku, row in keep.items()}}
+    moved = payload.get("seen") not in (None, before)
+    return {"ok": True, "kept": len(keep), "dropped": len(drop), "ticked": ticked, "revision": revision, "moved": moved}
 
 
 def _clear_holds(stored: dict, answers: dict) -> bool:
@@ -9045,9 +9062,11 @@ def _cap_flag(payload: dict) -> list:
     return ["--cap", str(asked)]
 
 
-#: The most SKUs one send may name a quantity for. The worklist is hundreds of rows at most and
-#: every named pair is two argv entries; a request naming thousands is not a press.
-MAX_QUANTITIES = 2000
+#: The most SKUs one send may name a quantity for. The screen names a 0 for every row it holds out, one that waits
+#: for a tick or a price, so one press can name the whole list and the cap stands past any list it draws. It is
+#: under `MAX_CLEAR_SKUS` because every pair is two argv entries of the child, and the Mac's argument list holds
+#: fewer than 30,000 pairs.
+MAX_QUANTITIES = 20_000
 
 
 def _quantity_flags(payload: dict) -> list:

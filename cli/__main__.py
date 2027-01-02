@@ -561,6 +561,12 @@ def build_parser() -> argparse.ArgumentParser:
         "cap, which is the default since the standing bound was retired. Refuses a SKU while a "
         "sent copy is still pending: run `reconcile --live` first",
     )
+    emit.add_argument(
+        "--take-down",
+        action="store_true",
+        help="with --cap N: also take listed copies down to N, off a fresh --live-guard read. One "
+        "take-off row per SKU with more than N live, at the price TCGplayer shows",
+    )
     # A QUANTITY FOR ONE CARD, THIS PRESS ONLY (D7, amended 2026-09-11, on the operator's
     # ruling). A send quantity and not a ceiling: `--quantity 8608859=2` puts two copies of
     # that SKU in the file whatever TCGplayer already holds, bounded by the copies on hand

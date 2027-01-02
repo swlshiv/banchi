@@ -170,7 +170,7 @@ import { HistoryFloat } from './HistoryFloat'
 import { fillsFor } from './ProductHistory'
 import './Pricing.css'
 import { boxTitle, count } from './kit/dataRules'
-import { copiesTaken, HeldOffList, PricesList, receiptWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs, useUnsettledPress, type NoFileCard, type NoFileWhy, type PressCarries, type PricesRead } from './SendCard'
+import { copiesTaken, HeldOffList, PricesList, receiptWaiting, refusalTitle, RestingLabel, SendCap, SendCard, UnreadSlot, useOwedTakeOffs, useUnsettledPress, type NoFileCard, type NoFileWhy, type PressCarries, type PricesRead } from './SendCard'
 import { MarkdownCheckEnd, markdownCheckClass, MarkdownCheckLine, PressResultLine, useMarkdownCheck, why as whyNotSent, type PressResult, type PriceRow } from './markdownResult'
 import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState, type LiveCheckState } from './liveCheck'
 import { useHoldUnsavedWork, useLeaveWarning } from './useLeaveWarning'
@@ -468,6 +468,9 @@ function restoreSkipBody(skipped: PricingRestoreSkip[]): string {
   }
   return `${answered} answered again since, ${newer} held by a later clear.`
 }
+
+/** One value while no worklist is read, so the send card's count keeps its memo. */
+const NOTHING_LISTED: readonly never[] = []
 
 /** What TCGplayer holds of a row NOW: the newest live export on disk (`live_now`, round 7), or
  *  the join's own figures where no live export was ever fetched. */
@@ -1575,6 +1578,10 @@ export function Pricing() {
 
   const inputs = useRef(new Map<string, HTMLInputElement>())
   const loadWalk = useRef(0)
+  /** Whether a load is out. Its worklist may have been read before a write that has since answered (`writeTicks`). */
+  const loadOut = useRef(false)
+  /** The digest of the kept ticks this screen last laid on its rows, which a tick press names (`writeTicks`). */
+  const ticksSeen = useRef<string | undefined>(undefined)
   /** The digest of `inventory/prices.json` as this screen last saw it (D86's stale-write guard). */
   const revision = useRef<string>('')
   /* EVERY BOOK THE FILE MAY HOLD BECAUSE ITS SAVE GOT NO ANSWER, with the digest that save named. A later refusal does
@@ -1684,6 +1691,7 @@ export function Pricing() {
   const load = useCallback(async (wanted: ReadonlySet<string>, markdown: string | null, dropUnsaved = false) => {
     loadWalk.current += 1
     const mine = loadWalk.current
+    loadOut.current = true
     setLoading(true)
     const answeredSaves = figureSaves.current.answered
     const savesBefore = savesAnswered.current
@@ -1719,6 +1727,8 @@ export function Pricing() {
       const answer = worked
       const table = markdown === null ? newestTable : readTable
       if (reads !== null) setMarkdowns(reads.markdowns)
+      loadOut.current = false
+      ticksSeen.current = answer?.ticks_revision
       setWork(answer)
       setLanded(mine)
       setRepriced(null)
@@ -1776,7 +1786,10 @@ export function Pricing() {
       setClearable(null)
       setFailure(describeFailure(err))
     } finally {
-      if (mine === loadWalk.current) setLoading(false)
+      if (mine === loadWalk.current) {
+        loadOut.current = false
+        setLoading(false)
+      }
     }
   }, [takeRead])
 
@@ -1836,8 +1849,9 @@ export function Pricing() {
    *  suggestion is gone keeps its line with a sentence that says so. It leaves the answers, the undo stack and a
    *  failed save to `load`, which a Reload or a send runs whole. */
   const rereadTicks = useCallback(async (kind: WriteKind) => {
-    /* A READ OPENED BY ITS STAMP HAS NO TICKS TO LAY, but a write that may have gone live still reads the worklist (`other`). */
-    if ((readView && kind !== 'other') || (kind !== 'tick' && kind !== 'other')) return
+    /* A READ OPENED BY ITS STAMP HAS NO TICKS TO LAY, but a write that may have gone live still reads the worklist (`other`).
+       An answered tick is not read for (`layTicks`). */
+    if ((readView && kind !== 'other') || (kind !== 'hold' && kind !== 'other')) return
     const walk = loadWalk.current
     const answeredSaves = figureSaves.current.answered
     /* Only a read of all of it, begun after the last such save answered, says whether the figures are current. */
@@ -1847,13 +1861,14 @@ export function Pricing() {
       throw err
     })
     if (figuresCurrent()) setPricesRead('read')
+    ticksSeen.current = fresh.ticks_revision
     /* THE FRESH FIGURES LIE OVER THE ROWS. Nothing is laid where no figure differs, or over a newer load. */
     const figuresOf = (one: Pick<PricingSku, 'presets' | 'rule_price'>) => JSON.stringify([one.presets, one.rule_price])
     const drawnNow = new Map(latestRows.current.map((one) => [one.sku, figuresOf(one)]))
     const figuresMoved = fresh.skus.some((one) => drawnNow.has(one.sku) && drawnNow.get(one.sku) !== figuresOf(one))
     if (figuresMoved && walk === loadWalk.current) setRepriced(new Map(fresh.skus.map((one) => [one.sku, one])))
     const readNow = new Map((fresh.live ?? []).map((one) => [one.sku, one]))
-    /* A TICK PRESS MOVES NO SUGGESTION, so its read lays the tick alone. Nor do a suggestion's figures lie over a newer load. */
+    /* A HOLD OR A TICK PRESS MOVES NO SUGGESTION, so its read lays no listing's figures. Nor do they lie over a newer load. */
     const figuresRead = kind === 'other' && walk === loadWalk.current
     const filed = groupAtLoadNow.current
     const laid = (one: LiveListing): LiveListing => {
@@ -1927,6 +1942,20 @@ export function Pricing() {
     })
   }, [readView, picked])
   useRereadOnWrite(rereadTicks)
+
+  /** AN ANSWERED TICK LAYS ITSELF (D73): the reply holds the tick of each card sent, so no worklist is read for it. As in
+   *  the re-read above, a listing the load filed at the rule keeps what it has. */
+  const layTicks = useCallback((ticked: Readonly<Record<string, boolean | null>>) => {
+    const filed = groupAtLoadNow.current
+    setWork((held) => {
+      if (held?.live === undefined) return held
+      const live = held.live.map((one) => {
+        const now = ticked[one.sku]
+        return now === undefined || now === one.ticked || filed?.get(one.sku) === 'at_rule' ? one : { ...one, ticked: now }
+      })
+      return live.some((one, at) => one !== held.live?.[at]) ? { ...held, live } : held
+    })
+  }, [])
 
   /* "Refresh now" brings the rows, the saved strips and the price moves current; when a run ends all are read again.
      A visit only reads where it is, and presses nothing. */
@@ -2015,10 +2044,24 @@ export function Pricing() {
   const writeTicks = useCallback((keep: Readonly<Record<string, KeptTick>>, drop: readonly string[], failed: (err: unknown) => void) => {
     setTicksPending((n) => n + 1)
     /* `afterWrite` calls this at once, so it reads the queue's tail before the next line moves it. */
-    const turn = afterWrite(() => tickQueue.current.then(() => keepTicks(keep, drop)), 'tick')
+    /* A TICK THE SERVER KEPT READS NOTHING. One refused or unanswered reads the worklist, which says what the server
+       holds, and so does one answered while a load is out, whose rows may be from before it. So does one whose answer
+       says another tab or device changed the kept ticks (`moved`): the read lays theirs and takes their digest, and a
+       read that fails leaves the old one, so the next press reads again. */
+    let moved = false
+    const turn = afterWrite(
+      () =>
+        tickQueue.current.then(async () => {
+          const kept = await keepTicks(keep, drop, ticksSeen.current)
+          moved = kept.moved
+          if (!moved) ticksSeen.current = kept.revision
+          return kept.ticked
+        }),
+      (failure) => (failure || moved || loadOut.current ? 'hold' : 'tick'),
+    )
     tickQueue.current = turn.catch(() => {})
-    void turn.catch(failed).finally(() => setTicksPending((n) => n - 1))
-  }, [])
+    void turn.then(layTicks).catch(failed).finally(() => setTicksPending((n) => n - 1))
+  }, [layTicks])
   const pressTick = useCallback(
     (sku: string, on: boolean) => {
       const one = listed.get(sku) ?? liveBySku.get(sku)
@@ -2721,7 +2764,7 @@ export function Pricing() {
   const oneList = listed.size > 0 || offeredAtLoad.size > 0 || offeredWhenBare.size > 0
   /** THE TRACK BEFORE THE PRICE, decided by the load: what TCGplayer holds now stands in it, and on
    *  a narrower page so do the copies orders have bought (`BoughtPart`). */
-  const nowTrack = oneList || (source.copies && source.rows.some((row) => (row.bought ?? 0) > 0 || boughtAtLoad?.has(row.sku)))
+  const nowTrack = oneList || (source.copies && source.rows.some((row) => (row.bought ?? 0) > 0 || boughtAtLoad?.has(row.sku) || (!readView && liveBySku.has(row.sku))))
   /** THE SEND COLUMN is drawn where any row can carry a tick: a live listing's suggestion, or a new copy that can wait for one. */
   const sendOn = useMemo(() => oneList || rows.some(canTick), [oneList, rows, canTick])
   /* THE SEND AND NOW COLUMNS TAKE THE RANGE COLUMN'S ROOM: with either, the item column would shrink to a few letters and its facts line run over three. */
@@ -4160,7 +4203,7 @@ export function Pricing() {
       setUnholding(sku.sku)
       try {
         /* THE WORKLIST IS READ AGAIN WHATEVER THE UNHOLD CAME TO (`afterWrite`, D73): an Unhold the server failed may still have gone. */
-        const done = await afterWrite(() => unholdCopies(sku.sku), 'tick')
+        const done = await afterWrite(() => unholdCopies(sku.sku), 'hold')
         reload()
         toast({
           kind: 'receipt',
@@ -4170,7 +4213,7 @@ export function Pricing() {
           action: {
             label: 'Undo',
             onPress: () =>
-              void afterWrite(() => reholdCopies(sku.sku, done.unheld, done.pushed), 'tick')
+              void afterWrite(() => reholdCopies(sku.sku, done.unheld, done.pushed), 'hold')
                 .then(() => {
                   reload()
                   toast({ kind: 'ok', title: `Kept ${sku.name} off TCGplayer again` })
@@ -4380,7 +4423,7 @@ export function Pricing() {
     setClearable(answer.clearable ?? null)
     setKept(keptOf(answer))
   }, [])
-  /* A WRITE'S RE-READ (`afterWrite`, D73): a save, a clear, its Undo or a Refresh Now, whatever it came to, reads the clearable list and the kept clears again. A tick or a send leaves them as read. */
+  /* A WRITE'S RE-READ (`afterWrite`, D73): a save, a clear, its Undo or a Refresh Now, whatever it came to, reads the clearable list and the kept clears again. A tick, a hold or a send leaves them as read. */
   useRereadOnWrite(refreshCorpus)
 
   /** UN-11: put back the newest clear, off the server's own memory of it rather than a
@@ -5363,6 +5406,7 @@ export function Pricing() {
               <Button variant="quiet" icon="refresh" className="send-door" disabled>
                 Refresh
               </Button>
+              <SendCap disabled />
               <UnreadSlot />
             </div>
             <PricesList pending prices={[]} moves={[]} cards={cards} />
@@ -5385,6 +5429,7 @@ export function Pricing() {
             saveFailed={saveFailed}
             saveUnconfirmed={saveUnconfirmed}
             quantities={quantitiesAsked}
+            listed={work?.live ?? NOTHING_LISTED}
             unsettled={unsettledPress}
             owed={owedTakeOffs}
             revision={readRevision}
@@ -5811,10 +5856,11 @@ export function Pricing() {
                     boughtAtLoad={boughtAtLoad?.get(sku.sku)}
                     unpriced={!readView && behindLine(sku) === null && sku.bucket === 'listable' && owesPrice(sku) ? lacks(sku) : null}
                     was={!nowTrack ? undefined : (() => {
-                      const one = own ?? offer
+                      /* EVERY CARD WITH A LIVE LISTING, whether or not this row prices from it. */
+                      const one = own ?? (readView ? undefined : liveBySku.get(sku.sku))
                       if (one === undefined) return null
                       const value = shownOn(sku)
-                      const shown = typeof value === 'string' && value.trim() !== '' ? (moneyField(value) ?? value.trim()) : moneyField(own === undefined ? suggestionFor(sku) : one.price)
+                      const shown = typeof value === 'string' && value.trim() !== '' ? (moneyField(value) ?? value.trim()) : moneyField(own === undefined ? (offered ?? suggestionFor(sku)) : one.price)
                       return shown !== null && centsOf(shown) !== centsOf(one.asking) ? moneyField(one.asking) : null
                     })()}
                     fresh={
@@ -6157,6 +6203,47 @@ function useAtLoad<T>(load: string, value: T): T {
   return first.load === load ? first.value : value
 }
 
+/* REASON LINES ARE CUT IN ONE PASS: every line asked for is reset, then every one is read, then every cut is written. A
+   read after a write lays the page out again, so lines cut one by one cost a layout for each row of the list. */
+const linesToCut = new Set<HTMLElement>()
+
+/** Cut `line`, with every other line asked for, before the next paint. */
+function cutSoon(line: HTMLElement): void {
+  if (linesToCut.size === 0) queueMicrotask(cutLines)
+  linesToCut.add(line)
+}
+
+/* THE CUT SHOWS: words that run past the line's size end with an ellipsis at its last line. Only words that overflow by
+   half a line or more are cut, so words that fit are never held to an old line count. */
+function cutLines(): void {
+  const lines = [...linesToCut].filter((line) => line.parentElement?.dataset['held'] !== undefined)
+  linesToCut.clear()
+  for (const line of lines) {
+    delete line.dataset['cut']
+    line.style.webkitLineClamp = ''
+  }
+  const clamps = lines.map((line) => {
+    const height = parseFloat(getComputedStyle(line).lineHeight)
+    return line.scrollHeight - line.clientHeight >= height / 2 ? Math.round(line.clientHeight / height) || 1 : 0
+  })
+  lines.forEach((line, at) => {
+    if (!clamps[at]) return
+    line.dataset['cut'] = 'true'
+    line.style.webkitLineClamp = String(clamps[at])
+  })
+}
+
+/* A LINE'S BOX TAKES ITS WIDTH FROM THE LIST, so a window made narrower or wider, or a turned screen, cuts it anew. */
+let lineSizes: ResizeObserver | null = null
+
+function watchLine(line: HTMLElement): () => void {
+  lineSizes ??= new ResizeObserver((entries) => {
+    for (const entry of entries) cutSoon(entry.target as HTMLElement)
+  })
+  lineSizes.observe(line)
+  return () => lineSizes?.unobserve(line)
+}
+
 /** A row's one reason line. A rule press or a floor save reads the words again, and no row under it may move (D313). So
  *  the line's size is taken at the load: the load's words and `room`, the longest words a press can bring, size it
  *  unseen, and the current words lie over them. A line the load drew keeps its place when its words go. `load` names the
@@ -6174,7 +6261,19 @@ function ReasonLine({
   readonly room: readonly Words[]
   readonly children: ReactNode
 }) {
-  const line = useRef<HTMLSpanElement>(null)
+  const line = useRef<HTMLSpanElement | null>(null)
+  /* The load and the words the line was last cut for. */
+  const cutFor = useRef<string | null>(null)
+  const watch = useCallback((node: HTMLSpanElement | null) => {
+    if (node === null) return undefined
+    line.current = node
+    const stop = watchLine(node)
+    return () => {
+      stop()
+      line.current = null
+      cutFor.current = null
+    }
+  }, [])
   const empty = children === null || children === undefined || children === false
   const [first, setFirst] = useState<{ load: string; words: string; drawn: readonly Words[]; room: readonly Words[] } | null>(null)
   const [changed, setChanged] = useState<string | null>(null)
@@ -6188,19 +6287,13 @@ function ReasonLine({
       setFirst({ load, words, drawn, room })
       setChanged(null)
     } else setChanged(words === first.words ? null : words)
-    /* THE CUT SHOWS: words that run past the line's size end with an ellipsis at its last line. Only words that
-       overflow by half a line or more are cut, so words that fit are never held to an old line count. */
+    /* A LINE IS CUT WHERE ITS WORDS OR ITS LOAD CHANGED, OR ITS SIZED BOX CAME ON (which `changed` can do): a redraw
+       of the row with the same line cuts nothing. A change of the box's size is the observer's (`watchLine`). */
     const text = line.current
-    if (text?.parentElement?.dataset['held'] !== undefined) {
-      delete text.dataset['cut']
-      text.style.webkitLineClamp = ''
-      const height = parseFloat(getComputedStyle(text).lineHeight)
-      if (text.scrollHeight - text.clientHeight >= height / 2) {
-        text.dataset['cut'] = 'true'
-        text.style.webkitLineClamp = String(Math.round(text.clientHeight / height) || 1)
-      }
-    }
-    /* `changed` can turn the sized box on, so the cut is read again after it. */
+    if (text === null) return
+    const now = text.parentElement?.dataset['held'] === undefined ? null : `${load}\n${words}`
+    if (now !== null && now !== cutFor.current) cutSoon(text)
+    cutFor.current = now
   }, [changed, children, first, load, room])
   const held = first?.load === load && first.words !== ''
   if (empty && !held) return null
@@ -6209,7 +6302,7 @@ function ReasonLine({
     <span className="pricing-reason" data-tone={tone} id={id} data-held={sized ? 'true' : undefined} title={sized && changed ? changed : undefined}>
       {sized ? <ReasonGhost words={first.drawn} /> : null}
       {sized && first.room.length > 0 ? <ReasonGhost words={first.room} /> : null}
-      <span className="pricing-reason-words" ref={line}>
+      <span className="pricing-reason-words" ref={watch}>
         {children}
       </span>
     </span>

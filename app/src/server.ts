@@ -2159,8 +2159,8 @@ export async function masterTakeOff(at: CardAim): Promise<MasterTakeOffAnswer> {
  *  once it is sent and settled, the listing matches, or the retirement is undone.
  *  `held_take_offs` is the held cards still for sale, which the next send takes off, and
  *  `held_unfiled` the ones no send can, their game having no list; the demo answers neither. */
-export async function getOwedTakeOffs(): Promise<{ owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[]; held_unfiled?: HeldTakeOff[] }> {
-  return (await request('/pipeline/sends/owed')) as { owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[]; held_unfiled?: HeldTakeOff[] }
+export async function getOwedTakeOffs(): Promise<{ owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[]; held_unfiled?: HeldTakeOff[]; outstanding?: string[] }> {
+  return (await request('/pipeline/sends/owed')) as { owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[]; held_unfiled?: HeldTakeOff[]; outstanding?: string[] }
 }
 
 // ------------------------------------------------------------------ search, and the boxes
@@ -3278,6 +3278,10 @@ export async function sendCopies(
     download?: boolean
     splitThreshold?: boolean
     quantities?: Record<string, number>
+    /** At most this many of each card live (D7). Absent is no cap. */
+    cap?: number
+    /** With `cap`: also take listed copies down to it (D100). */
+    takeDown?: boolean
     /** The price changes the button named. Only these may ride the send (round 6). */
     prices?: readonly PriceChange[]
     /** The live copies the button said listing rows move (round 7). */
@@ -3298,6 +3302,7 @@ export async function sendCopies(
       ...(options.download ? { download: true } : { confirm: true }),
       ...(options.download && options.splitThreshold ? { split_threshold: true } : {}),
       ...quantitiesClaim(options.quantities),
+      ...(options.cap === undefined ? {} : { cap: options.cap, ...(options.takeDown ? { take_down: true } : {}) }),
       ...(options.prices !== undefined && options.prices.length > 0 ? { prices: options.prices } : {}),
       ...(options.moves !== undefined && options.moves.length > 0
         ? { moves: options.moves.map((move) => ({ sku: move.sku, price: move.price, copies: move.copies, was: move.was })) }
@@ -3700,16 +3705,22 @@ export async function restoreLastClear(
  * Keep the ticks the owner pressed on suggestions, and forget the ticks of `drop`. The server holds
  * them beside the price file, so they survive a reload; the worklist's `live` rows answer which still
  * hold (`LiveListing.ticked`), and no tolerance is worked out here. No revision: this is not the corpus.
+ *
+ * Answers `ticked`, the tick of each card sent as it is now kept: its press, or null for a dropped one. `seen` is the
+ * digest of the kept ticks the screen last laid. `revision` is their digest after this write, and `moved` says another
+ * writer changed them since `seen`, so `ticked` is not the whole change.
  */
 export async function keepTicks(
   ticks: Readonly<Record<string, KeptTick>>,
   drop: readonly string[] = [],
-): Promise<void> {
-  await request('/pricing/ticks', {
+  seen?: string,
+): Promise<{ ticked: Readonly<Record<string, boolean | null>>; revision: string | undefined; moved: boolean }> {
+  const answer = (await request('/pricing/ticks', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ticks, drop }),
-  })
+    body: JSON.stringify({ ticks, drop, seen }),
+  })) as { ticked?: Readonly<Record<string, boolean | null>>; revision?: string; moved?: boolean }
+  return { ticked: answer.ticked ?? {}, revision: answer.revision, moved: answer.moved === true }
 }
 
 /**

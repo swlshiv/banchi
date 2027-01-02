@@ -390,6 +390,55 @@ export function Switch({
   )
 }
 
+/** A checkbox with its label, painted by `.bn-check` (kit.css). The label is the accessible name. */
+export function Checkbox({
+  checked,
+  onChange,
+  children,
+  ...rest
+}: Omit<InputHTMLAttributes<HTMLInputElement>, 'checked' | 'onChange' | 'type' | 'children'> & {
+  readonly checked: boolean
+  readonly onChange: (next: boolean) => void
+  readonly children: ReactNode
+}) {
+  return (
+    <label className="bn-check">
+      <input {...rest} type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+      <span>{children}</span>
+    </label>
+  )
+}
+
+/** A short text field set in a line of words, as in "At most [ ] of each", painted by `.bn-inline-field` (kit.css). */
+export function InlineField({
+  before,
+  after,
+  value,
+  onChange,
+  className,
+  ...rest
+}: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'> & {
+  readonly before?: ReactNode
+  readonly after?: ReactNode
+  readonly value: string
+  readonly onChange: (next: string) => void
+}) {
+  return (
+    <label className="bn-inline-field">
+      {before}
+      <input
+        name="bn-input"
+        {...rest}
+        className={['bn-input', className].filter(Boolean).join(' ')}
+        type="text"
+        value={value}
+        onChange={(event) => onChange(event.currentTarget.value)}
+      />
+      {after}
+    </label>
+  )
+}
+
 /** A one-value field that grows to show the whole value, for a list that runs past the field's width: what is about to
  *  be saved is read whole. Enter adds no line, as in a one-line field. The mirror behind the box holds the same words,
  *  and it sets the height. */

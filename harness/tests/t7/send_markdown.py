@@ -57,6 +57,7 @@ from harness.tests.t7.common import (
     _live_export_bytes,
     _seed_sku_table,
     _spawn_server,
+    answers,
     attempt,
     capture_payload,
     command,
@@ -2020,6 +2021,92 @@ def check_send_hold_takes_off(checks: Checks) -> None:
         checks.equal(rows.get(DUNSPARCE_SKU), "-1", "AND THE HELD CARD COMES OFF IN THE SAME FILE")
         claim = Store().read().send_claims.get((answer.get("send") or {}).get("stamp"))
         checks.ok(claim is not None and DUNSPARCE_SKU in claim.skus, "and the press claimed the card it takes off")
+
+    # ------------------------------------------------ this send's cap takes listed copies down
+    third = next(
+        tcgcsv.sku_cell(row)
+        for row in tcgcsv.read_export(FIXTURE_EXPORT).rows
+        if tcgcsv.sku_cell(row) not in (ARTICUNO_SKU, DUNSPARCE_SKU) and row.get(tcgcsv.MARKET_PRICE_COLUMN)
+    )
+    def down(names=(), **extra):
+        return send(list(names), take_down=True, **extra)
+
+    with _case(checks, "a cap with no take-down choice"), send_portal() as portal, synced_home():
+        run_dir = _settled_live(checks, portal)
+        portal["rows"].clear()
+        bare = send([], cap=1)
+        loaded = press(run_dir, cap=1)
+        checks.equal(
+            (bare.get("refused"), "refused" in loaded, portal["rows"]),
+            ("runs_required", True, []),
+            "A CAP ALONE TAKES NOTHING OFF: with no take-down choice no row reaches TCGplayer",
+        )
+
+    for label, loaded in (("no run", False), ("a run with no ready copy", True)):
+        with _case(checks, f"taken down to the cap, {label}"), send_portal() as portal, synced_home():
+            run_dir = _settled_live(checks, portal)
+            start = _listing_counts()
+            names = [run_dir.name] if loaded else []
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 3, DUNSPARCE_SKU: 2})
+            portal["rows"].clear()
+            answer = down(names, cap=1)
+            checks.equal(
+                _portal_rows(portal),
+                {ARTICUNO_SKU: "-2", DUNSPARCE_SKU: "-1"},
+                f"{label}: EACH CARD COMES DOWN TO THE CAP AND NO FURTHER. Press: {answer.get('refused', 'sent')}",
+            )
+            checks.equal(
+                (taken(answer), (answer.get("send") or {}).get("taken_down"), _listing_counts()),
+                (3, 3, start),
+                f"{label}: the receipt counts them as taken down, and the store waits for the check",
+            )
+            checks.equal(
+                send_routes.do_owed_take_offs().get("outstanding"),
+                sorted([ARTICUNO_SKU, DUNSPARCE_SKU]),
+                f"{label}: and the server names the cards whose take-off waits",
+            )
+            # A THIRD CARD IS NOW OVER THE CAP, so the next press has a file of its own and no double-send guard stops it.
+            with Store().write() as writable:
+                _seed_sku_table(writable, [{"sku": third, "name": "Third"}])
+                writable.inventory.listing(third).live = 2
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 3, DUNSPARCE_SKU: 2, third: 2})
+            portal["rows"].clear()
+            again = down(names, cap=1)
+            checks.equal(
+                _portal_rows(portal),
+                {third: "-1"},
+                f"{label}: NO SECOND TAKE-OFF WHILE ONE IS OUTSTANDING: only the new card gets a row. "
+                f"Press: {again.get('refused', 'sent')}",
+            )
+
+    for label, live, cap in (("at the cap", 3, 3), ("under the cap", 1, 3), ("with none live", 0, 1)):
+        with _case(checks, f"a card {label}"), send_portal() as portal, synced_home():
+            _settled_live(checks, portal)
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: live})
+            portal["rows"].clear()
+            code, said = _refusal_text_route(
+                lambda cap=cap: send_routes.do_send(
+                    {"runs": [], "confirm": True, "cap": cap, "take_down": True}
+                )
+            ) or (None, "")
+            checks.equal(
+                (code, portal["rows"], "more listed than your number" in said),
+                ("nothing_to_take_off", [], True),
+                f"A CARD {label} GETS NO ROW, never one below the cap or 0. Said: {said}",
+            )
+
+    with _case(checks, "a held card beside a take-down"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 3, DUNSPARCE_SKU: 2})
+        hold(ARTICUNO_SKU, "keeping")
+        portal["rows"].clear()
+        answer = down(cap=1)
+        checks.equal(
+            (_portal_rows(portal), taken(answer), (answer.get("send") or {}).get("taken_down")),
+            ({ARTICUNO_SKU: "-3", DUNSPARCE_SKU: "-1"}, 4, 1),
+            f"A HELD CARD COMES OFF WHOLE, never only to the cap, and is not counted as taken down. "
+            f"Press: {answer.get('refused', 'sent')}",
+        )
 
     # ------------------------------------------------ a press that stops after `emit` counted it
     def stopped(name, **extra):
@@ -5792,8 +5879,20 @@ def check_send_review_r5(checks: Checks) -> None:
     with _case(checks, "M1: a mixed send"), send_portal() as portal, synced_home():
         run_dir, _ = seam_run(checks, cards)
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
-        send_routes.do_send(
-            {"runs": [run_dir.name], "quantities": {DUNSPARCE_SKU: 0}, "confirm": True}
+        # THE SCREEN NAMES A 0 FOR EVERY ROW IT HOLDS OUT, one that waits for a tick or a price, so a long list sends
+        # thousands beside the cards that go. Each pair reaches the real `emit` child as arguments.
+        held_out = {str(700000 + number): 0 for number in range(6000)}
+        checks.equal(
+            _route_refusal(lambda: send_routes.do_send(
+                {"runs": [run_dir.name], "quantities": {DUNSPARCE_SKU: 0, **held_out}, "confirm": True}
+            )),
+            None,
+            "M1: a send that holds out 6,001 rows at 0 is not refused for their number",
+        )
+        checks.equal(
+            (pushed(ARTICUNO_SKU), pushed(DUNSPARCE_SKU)),
+            (3, 0),
+            "M1: and it sends the three Articuno copies and none of a row held at 0",
         )
         # THE ARTICUNO WENT LIVE AT 22.03. The owner now types 30.00 for it, and the Dunsparce
         # is still unsent.
@@ -7908,8 +8007,42 @@ def check_pricing_clear(checks: Checks) -> None:
             "user, exactly as the PUT allows",
         )
 
+    _check_clear_names_any_list(checks)
     _check_clear_on_a_full_disk(checks)
     _check_clear_cut_short(checks)
+
+
+def _check_clear_names_any_list(checks: Checks) -> None:
+    """One press names every card of a list of 6,000, to clear it and to put it back, with no price or date lost.
+    The screen draws every card it has, so no list it can draw is too long for one Clear or one Undo."""
+    skus = [str(700000 + number) for number in range(6000)]
+    typed_at = "2026-01-02T03:04:05.000+00:00"
+    typed = {sku: ("4.50", typed_at) for sku in skus}
+
+    def held():
+        return {sku: (answer.value, answer.at) for sku, answer in corpus.Corpus.read().answers.items()}
+
+    for label, scope, way_back in (
+        ("On this list, undone from the toast", {"skus": skus},
+         lambda done: {"answers": done["cleared"], "clear": done["clear_id"]}),
+        ("Everywhere, restored from the notice", {}, lambda done: {"clear": done["clear_id"]}),
+    ):
+        with synced_home():
+            book = corpus.Corpus()
+            book.answers = {sku: corpus.Answer(value="4.50", at=typed_at) for sku in skus}
+            book.write()
+            done = answers(checks, lambda scope=scope: pipeline_routes.do_pricing_clear(scope),
+                           f"one Clear of 6,000 typed prices is answered ({label})")
+            if done is None:
+                continue
+            checks.equal((done["count"], len(held())), (6000, 0), f"and it takes every one of them ({label})")
+            back = answers(checks, lambda way_back=way_back, done=done: pipeline_routes.do_pricing_restore(way_back(done)),
+                           f"one Undo of 6,000 cleared prices is answered ({label})")
+            if back is None:
+                continue
+            after = held()
+            checks.ok(after == typed, f"and every price is back with the date it was typed on ({label})",
+                      f"{sum(after.get(sku) == typed[sku] for sku in skus)} of 6000 are back as typed")
 
 
 def _check_clear_cut_short(checks: Checks) -> None:

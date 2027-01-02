@@ -1020,6 +1020,7 @@ def _summary(
         "held": stamp in held,
         # THE COPIES THIS PRESS TOOK OFF TCGPLAYER for held cards (D100, the owner's ruling).
         "taken_off": sum((record.get("taken_off") or {}).values()),
+        "taken_down": sum((record.get("taken_off") or {}).get(sku, 0) for sku in record.get("taken_down") or []),
         # OF THOSE, WHAT MAY STILL BE FOR SALE: a settled one is off, and a lapsed one is owed again.
         "taken_off_outstanding": sum(_open_takes(record).values()),
         "taken_off_names": [
@@ -1743,7 +1744,8 @@ def _nothing_held_refusal(console: str, payload: dict, offered: bool, trimmed: l
     whose held cards the store named before the read. A press that held a copy back, or named a
     price, held more than take-offs. A held card no send can file may still be for sale, so the
     sentence then speaks only of what Banchi can take off."""
-    if not offered or trimmed or payload.get("prices") or _json_line(console, "send_outstanding"):
+    down = bool(pipeline_routes._cap_flag(payload)) and payload.get("take_down") is True
+    if not (offered or down) or trimmed or payload.get("prices") or _json_line(console, "send_outstanding"):
         return None
     unfiled = bool(_held_take_offs(Store().read(), _receipts())[1])
     said = (
@@ -1751,15 +1753,17 @@ def _nothing_held_refusal(console: str, payload: dict, offered: bool, trimmed: l
         if unfiled
         else "TCGplayer shows no copy of a held card for sale, so there is nothing to take off."
     )
+    if down:
+        said = "TCGplayer shows nothing to take off: no held card for sale, and no card with more listed than your number."
     return PipelineRefusal(
         HTTPStatus.CONFLICT,
         "nothing_to_take_off",
         f"Nothing was {step}. {said}{_beside_words(console)}",
-        data={"unfiled": unfiled},
+        data={"unfiled": unfiled, **({"down": True} if down else {})},
     )
 
 
-def _held_take_offs(snapshot, receipts) -> Tuple[List[dict], List[dict]]:
+def _held_take_offs(snapshot, receipts, outstanding: Optional[set] = None) -> Tuple[List[dict], List[dict]]:
     """`(takes, unfiled)`, each `[{sku, name, copies, set, number, condition}]` (the last three where the store's SKU list
     holds the SKU): the held SKUs with copies live, by the
     store's reckoning (D100). `takes` are the ones the next press takes off, for the send card's
@@ -1780,7 +1784,7 @@ def _held_take_offs(snapshot, receipts) -> Tuple[List[dict], List[dict]]:
         return [], []
     inventory = snapshot.inventory
     inventory.listings.load(held)
-    outstanding = _outstanding_takes(receipts)
+    outstanding = _outstanding_takes(receipts) if outstanding is None else outstanding
     live = {}
     for sku in held:
         listing = inventory.listings.get(sku)
@@ -1829,6 +1833,8 @@ def _do_send(payload: dict) -> dict:
         )
     pipeline_routes.refuse_oversize_runs(wanted)
     download = bool(payload.get("download"))
+    # THIS SEND'S CAP, and the choice to take listed copies down to it (D7, D100). Refused before anything is read.
+    take_down = bool(pipeline_routes._cap_flag(payload)) and payload.get("take_down") is True
     press_id = payload.get("press_id")
     # ONLY AN ID'S SHAPE IS STORED: it is written into the receipt and sent to every screen.
     press_id = press_id if isinstance(press_id, str) and 0 < len(press_id) <= 64 else None
@@ -1836,7 +1842,7 @@ def _do_send(payload: dict) -> dict:
     # NO RUN IS ENOUGH FOR TWO THINGS ONLY: named prices, each a price-only row on a listing that
     # is already live (`_checked_prices` gates them), and a held card still for sale, whose take-off
     # needs no run (D100). Neither has a copy for a run to carry.
-    if not wanted and not payload["prices"]:
+    if not wanted and not payload["prices"] and not take_down:
         pipeline_routes._refuse_lost_prices()  # a lost file holds no card, which is not "nothing to take off"
         receipts = _receipts()
         # A FILE THAT CANNOT BE READ goes on to `emit`, which names it and says how to restore it.
@@ -1902,14 +1908,15 @@ def _named_prices(payload: dict) -> List[dict]:
     named = payload.get("prices")
     if named is None:
         return []
-    if not isinstance(named, list) or len(named) > pipeline_routes.MAX_QUANTITIES:
+    if not isinstance(named, list) or len(named) > pipeline_routes.MAX_CLEAR_SKUS:
         raise PipelineRefusal(
             HTTPStatus.BAD_REQUEST,
             "prices_invalid",
-            f"`prices` must be a list of at most {pipeline_routes.MAX_QUANTITIES} "
+            f"`prices` must be a list of at most {pipeline_routes.MAX_CLEAR_SKUS} "
             f"{{sku, price, was}} objects.",
         )
     out: List[dict] = []
+    seen: Set[str] = set()
     for row in named:
         sku = str((row or {}).get("sku") or "") if isinstance(row, dict) else ""
         try:
@@ -1925,12 +1932,13 @@ def _named_prices(payload: dict) -> List[dict]:
                 "Each named price needs a TCGplayer id and a price above zero.",
             )
         # A SKU NAMED TWICE HAS NO ONE PRICE: a dict built from the list would keep the last row.
-        if any(done["sku"] == sku for done in out):
+        if sku in seen:
             raise PipelineRefusal(
                 HTTPStatus.BAD_REQUEST,
                 "prices_invalid",
                 f"{sku} is named twice in the named prices. Each card gets one price.",
             )
+        seen.add(sku)
         source = row.get("source")
         if source not in (None, "", postings.SUGGESTED):
             raise PipelineRefusal(
@@ -1964,11 +1972,11 @@ def _named_moves(payload: dict) -> List[dict]:
     named = payload.get("moves")
     if named is None:
         return []
-    if not isinstance(named, list) or len(named) > pipeline_routes.MAX_QUANTITIES:
+    if not isinstance(named, list) or len(named) > pipeline_routes.MAX_CLEAR_SKUS:
         raise PipelineRefusal(
             HTTPStatus.BAD_REQUEST,
             "moves_invalid",
-            f"`moves` must be a list of at most {pipeline_routes.MAX_QUANTITIES} {{sku, price}} "
+            f"`moves` must be a list of at most {pipeline_routes.MAX_CLEAR_SKUS} {{sku, price}} "
             f"objects.",
         )
     out: List[dict] = []
@@ -2650,6 +2658,10 @@ def _write_and_send(
     if download and payload.get("split_threshold"):
         argv.append("--split-threshold")
     argv += pipeline_routes._quantity_flags(payload)
+    cap = pipeline_routes._cap_flag(payload)
+    argv += cap
+    if cap and payload.get("take_down") is True:
+        argv.append("--take-down")
     # FROM HERE A DOWNLOAD'S FILE MAY STAND, until the store says no copy was counted.
     _ASKED.written = download
     code, console = pipeline_routes._run_sync(argv, pipeline_routes.STEP_TIMEOUT_S)
@@ -2730,6 +2742,8 @@ def _write_and_send(
             "copies": copies,
             "copies_total": sum(copies.values()),
             "taken_off": taken_off,
+            # OF THOSE, THE CARDS TAKEN DOWN TO THE CAP RATHER THAN HELD: their other copies stay listed.
+            "taken_down": sorted(set(taken_off) & set(_json_line(console, "send_takedown") or {})),
             # THE PRICE-ONLY ROWS, SKU -> the price the file carries and the live price it
             # replaces. The check past the wait compares TCGplayer's price with `price`, the
             # mark-down's own test (`_resolve_markdown`), and never offers one back.
@@ -3019,6 +3033,8 @@ def _back(record: dict) -> str:
     wording from here. A master pull's retirement stands; a send with no copy puts none back, so
     it says what is still for sale or still shown."""
     still = "the held card is still for sale" if _one_taken(record) else "the held cards are still for sale"
+    if record.get("taken_down"):
+        still = "the copies are still listed"
     return {
         CARRIES_MASTER: "the retirement stands",
         CARRIES_PRICES: f"TCGplayer still shows {_old_price(record)}",
@@ -3141,6 +3157,8 @@ def _unknown(
     carries = _carries(record)
     one_taken = _one_taken(record)
     held_cards = "the held card" if one_taken else "the held cards"
+    if record.get("taken_down"):
+        held_cards = "the copy" if one_taken else "the copies"
     went, counted = {
         CARRIES_MASTER: (f"the {'copy' if one_taken else 'copies'} came off", "wrote the take-off"),
         CARRIES_PRICES: (f"{change} went live", f"wrote {change}"),
@@ -5354,11 +5372,10 @@ def _master_take_off(box: int, index: int, card) -> dict:
 OWED_STATES = (TAKE_OFFERED, TAKE_FAILED, TAKE_NO_SESSION)
 
 
-def _owed_entries(snapshot, receipts) -> List[dict]:
+def _owed_entries(snapshot, receipts, outstanding: set) -> List[dict]:
     """One entry per SKU with a take-off owed, newest pull first. Two pulls of one SKU are one
     entry: the take-off is sized per SKU."""
     inventory = snapshot.inventory
-    outstanding = _outstanding_takes(receipts)
     session = _has_session()
     pulled = sorted(
         (
@@ -5392,5 +5409,12 @@ def do_owed_take_offs() -> dict:
     `no_session` entries are listed (with no press) so they show once a sign-in exists."""
     snapshot = Store().read()
     receipts = _receipts()
-    takes, unfiled = _held_take_offs(snapshot, receipts)
-    return {"owed": _owed_entries(snapshot, receipts), "held_take_offs": takes, "held_unfiled": unfiled}
+    outstanding = _outstanding_takes(receipts)
+    takes, unfiled = _held_take_offs(snapshot, receipts, outstanding)
+    return {
+        "owed": _owed_entries(snapshot, receipts, outstanding),
+        "held_take_offs": takes,
+        "held_unfiled": unfiled,
+        # ONE TAKE-OFF WAITS PER SKU (D100), so the screen leaves these out of what a press would take down.
+        "outstanding": sorted(outstanding),
+    }

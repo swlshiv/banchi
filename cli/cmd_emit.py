@@ -1257,7 +1257,11 @@ def _read_is_fresh(path) -> bool:
 
 
 def _takeoffs(resolved_list, withheld, inventory, args):
-    """`(takes, blocked, notes)`: the held SKUs whose live copies this press takes off TCGplayer.
+    """`(takes, blocked, notes)`: the SKUs whose live copies this press takes off TCGplayer.
+
+    WITH `--take-down`, a SKU not held with more than `--cap` N copies live also gets a row, down to N,
+    never further. It needs the fresh read. A SKU whose price or live copies the press names
+    (`--reprice-live`) is left for a later press: one row per SKU.
 
     THE OWNER'S RULING (D100's open question), AS REVIEWED: a SKU the owner holds (`bullish`,
     `keeping`, `next_batch`) gets ONE row, `Add to Quantity` minus the live quantity a FRESH
@@ -1288,6 +1292,20 @@ def _takeoffs(resolved_list, withheld, inventory, args):
         rows_by_sku = {tcgcsv.sku_cell(row): row for row in export.rows}
         live_price = sendguard.live_prices(export.rows)
     outstanding = {sku for sku in (getattr(args, "take_outstanding", None) or "").split(",") if sku}
+    trim = _take_down_to(args)
+    if trim is not None and not fresh:
+        raise PriceRefused(
+            "--take-down needs a --live-guard read made in the last hour",
+            "Banchi has no fresh read of what is live at TCGplayer, so nothing was sent. Try again.",
+        )
+    named = set()
+    if trim is not None and getattr(args, "reprice_live", None):
+        prices, moves, _suggested = _named_prices(args.reprice_live)
+        named = set(prices) | set(moves)
+    held = {sku for sku, hold in withheld.items() if hold.reason in decisions.WITHHOLD_REASONS}
+    over = set()
+    if trim is not None:
+        over = {sku for sku, n in read.items() if int(n) > trim} - held - named
     found = {}
     headers = {}
     for resolved in resolved_list:
@@ -1300,10 +1318,8 @@ def _takeoffs(resolved_list, withheld, inventory, args):
     unpriced: List[Tuple[str, str]] = []
     blocked: List[Tuple[str, str]] = []
     notes: List[Tuple[str, str, str]] = []
-    for sku in sorted(withheld):
-        hold = withheld[sku]
-        if hold.reason not in decisions.WITHHOLD_REASONS:
-            continue
+    for sku in sorted(held | over):
+        keep = 0 if sku in held else trim
         game, match = found.get(sku, (None, None))
         name = match.name if match is not None else (rows_by_sku.get(sku) or {}).get(tcgcsv.NAME_COLUMN) or sku
         if sku in outstanding:
@@ -1316,7 +1332,7 @@ def _takeoffs(resolved_list, withheld, inventory, args):
             else:
                 notes.append(("unread", sku, name))
             continue
-        count = max(0, int(read.get(sku, 0))) - _sold_since(inventory, sku, as_of)
+        count = max(0, int(read.get(sku, 0))) - _sold_since(inventory, sku, as_of) - keep
         if count <= 0:
             continue
         row = match.row if match is not None else rows_by_sku.get(sku)
@@ -1326,9 +1342,18 @@ def _takeoffs(resolved_list, withheld, inventory, args):
             # A SKU IN NO SELECTED RUN FILES UNDER ITS OWN GAME, read off its row's Product Line.
             game = games.game_for_product_line(row.get("Product Line"))
             if game is None:
-                notes.append(("ungamed", sku, name))
+                notes.append(("ungamed_over" if keep else "ungamed", sku, name))
                 continue
-        if match is None and (odd := _odd_columns(row, game, headers)):
+        odd = _odd_columns(row, game, headers) if match is None else None
+        price_shown = live_price.get(sku) or row.get(tcgcsv.PRICE_COLUMN)
+        if keep and (odd or not price_shown):
+            # NEVER A GUESSED PRICE OR FILE: the press is refused, since the screen counted this card.
+            raise PriceRefused(
+                f"{name} ({sku}) has more than {keep} live and its take-off row cannot be written",
+                f"{name} cannot be taken down to {keep}, so nothing was sent. Untick Also take listed copies down, "
+                "then take its copies off at TCGplayer.",
+            )
+        if odd:
             unfiled.append((sku, name, game, odd))
             continue
         # THE PRICE IS THE ONE TCGPLAYER ALREADY SHOWS, so the row moves nothing but the
@@ -1338,11 +1363,25 @@ def _takeoffs(resolved_list, withheld, inventory, args):
             unpriced.append((sku, name))
             continue
         takes[sku] = _Take(sku, name, game, price, count, row)
+        takes[sku].trimmed = bool(keep)
     if unfiled:
         raise _take_off_unfiled(unfiled)
     if unpriced:
         raise _take_off_unpriced(unpriced)
     return takes, blocked, notes
+
+
+def _take_down_to(args) -> Optional[int]:
+    """The live count `--take-down` takes listed copies down to (`--cap` N), or None where not asked."""
+    if not getattr(args, "take_down", False):
+        return None
+    cap = _cap_for(args)
+    if cap is None:
+        raise PriceRefused(
+            "--take-down needs --cap N",
+            "Taking listed copies down needs a number to stop at, so nothing was sent. Type one, then try again.",
+        )
+    return cap
 
 
 def _take_off_unpriced(cards) -> PriceRefused:
@@ -1411,6 +1450,8 @@ def _say_take_notes(notes, say) -> None:
     for kind, sku, name in notes[:8]:
         if kind == "outstanding":
             say(f"{name} ({sku}) already has a take-off outstanding, so no second one is written.")
+        elif kind == "ungamed_over":
+            say(f"{name} ({sku}) has more live than asked, and its Product Line is no game Banchi files, so nothing is taken off it.")
         elif kind == "ungamed":
             say(f"{name} ({sku}) is held and live, and its Product Line is no game Banchi files, so nothing is taken off it.")
         else:
@@ -1447,10 +1488,12 @@ def _say_takeoffs(takes, say) -> None:
     total = sum(t.count for t in takes.values())
     say("")
     say(f"{'take off':<16} the file takes {total} {'copy' if total == 1 else 'copies'} off TCGplayer "
-        "(held cards, Add to Quantity below 0)")
+        "(Add to Quantity below 0)")
     for take in list(takes.values())[:8]:
         say(f"{'':<16} {take.sku} {take.name} — minus {take.count}")
     say(json.dumps({"send_takeoff": {t.sku: t.count for t in takes.values()}}, sort_keys=True))
+    if down := {t.sku: t.count for t in takes.values() if t.trimmed}:
+        say(json.dumps({"send_takedown": down}, sort_keys=True))
 
 
 def _keep_listed(changes, sub_skus, args, say):

@@ -165,13 +165,13 @@
    put in it, so a row with no qty box still keeps the qty column's place rather than the price
    column sliding over to fill it, and `align-items: center` below centers every track to the
    row's own height independently, whatever that row's other columns run to. */
-/* THE THUMBNAIL IS A BUTTON, SO ON A THUMB IT IS 40px WIDE (F8: it drew 36). One variable feeds the
-   caption, the row and the photo button, so the columns can never disagree with the control. */
+/* THE CARD PICTURE, 3 by 4, wider on a touch screen. One variable feeds the caption, the row and the photo
+   button, so the columns can never disagree with the control. */
 .pricing-caption,
-.pricing-row { --pricing-thumb-w: 36px; --pricing-price-w: 112px; --pricing-to-w: calc(14px + var(--bn-2)); }
+.pricing-row { --pricing-thumb-w: 50px; --pricing-price-w: 112px; --pricing-to-w: calc(14px + var(--bn-2)); }
 @media (hover: none) and (pointer: coarse) {
   .pricing-caption,
-  .pricing-row { --pricing-thumb-w: 40px; }
+  .pricing-row { --pricing-thumb-w: 56px; }
 }
 .pricing-caption,
 .pricing-row {
@@ -207,6 +207,11 @@
 .pricing-list[data-range='some'][data-now='some'] .pricing-caption,
 .pricing-list[data-range='some'][data-now='some'] .pricing-row {
   grid-template-columns: var(--pricing-send,) var(--pricing-thumb-w) [item] minmax(0, 1fr) [item-end] 72px 72px 116px 128px [reason-end] 60px [now] auto [now-end] var(--pricing-price-w) 84px 80px;
+}
+/* The Now track takes its room from the gaps, so the item column keeps its width beside the picture. A phone keeps its own gap. */
+@container bn-page (min-width: 560px) {
+  .pricing-list[data-now='some'] .pricing-caption,
+  .pricing-list[data-now='some'] .pricing-row { column-gap: var(--bn-1-5); }
 }
 .pricing-list[data-range='some'][data-copies='none'] .pricing-caption,
 .pricing-list[data-range='some'][data-copies='none'] .pricing-row {
@@ -269,7 +274,7 @@
 .pricing-thumb {
   position: relative;
   width: var(--pricing-thumb-w);
-  height: 48px;
+  height: calc(var(--pricing-thumb-w) * 4 / 3);
   padding: 0;
   border: 0;
   border-radius: var(--bn-r-sm);
