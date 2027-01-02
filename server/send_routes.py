@@ -1763,7 +1763,7 @@ def _nothing_held_refusal(console: str, payload: dict, offered: bool, trimmed: l
     )
 
 
-def _held_take_offs(snapshot, receipts) -> Tuple[List[dict], List[dict]]:
+def _held_take_offs(snapshot, receipts, outstanding: Optional[set] = None) -> Tuple[List[dict], List[dict]]:
     """`(takes, unfiled)`, each `[{sku, name, copies, set, number, condition}]` (the last three where the store's SKU list
     holds the SKU): the held SKUs with copies live, by the
     store's reckoning (D100). `takes` are the ones the next press takes off, for the send card's
@@ -1784,7 +1784,7 @@ def _held_take_offs(snapshot, receipts) -> Tuple[List[dict], List[dict]]:
         return [], []
     inventory = snapshot.inventory
     inventory.listings.load(held)
-    outstanding = _outstanding_takes(receipts)
+    outstanding = _outstanding_takes(receipts) if outstanding is None else outstanding
     live = {}
     for sku in held:
         listing = inventory.listings.get(sku)
@@ -5372,11 +5372,10 @@ def _master_take_off(box: int, index: int, card) -> dict:
 OWED_STATES = (TAKE_OFFERED, TAKE_FAILED, TAKE_NO_SESSION)
 
 
-def _owed_entries(snapshot, receipts) -> List[dict]:
+def _owed_entries(snapshot, receipts, outstanding: set) -> List[dict]:
     """One entry per SKU with a take-off owed, newest pull first. Two pulls of one SKU are one
     entry: the take-off is sized per SKU."""
     inventory = snapshot.inventory
-    outstanding = _outstanding_takes(receipts)
     session = _has_session()
     pulled = sorted(
         (
@@ -5410,11 +5409,12 @@ def do_owed_take_offs() -> dict:
     `no_session` entries are listed (with no press) so they show once a sign-in exists."""
     snapshot = Store().read()
     receipts = _receipts()
-    takes, unfiled = _held_take_offs(snapshot, receipts)
+    outstanding = _outstanding_takes(receipts)
+    takes, unfiled = _held_take_offs(snapshot, receipts, outstanding)
     return {
-        "owed": _owed_entries(snapshot, receipts),
+        "owed": _owed_entries(snapshot, receipts, outstanding),
         "held_take_offs": takes,
         "held_unfiled": unfiled,
         # ONE TAKE-OFF WAITS PER SKU (D100), so the screen leaves these out of what a press would take down.
-        "outstanding": sorted(_outstanding_takes(receipts)),
+        "outstanding": sorted(outstanding),
     }
